@@ -719,7 +719,7 @@ One workflow, `ci.yml`, on pull requests and pushes to `main`: `fmt`, `clippy`, 
 
 ### Release pipeline
 
-1. Merging conventional commits to `main` makes `release-please` open or update a release pull request that bumps the version in `Cargo.toml`, `Cargo.lock` and the PKGBUILD, and edits `CHANGELOG.md`.
+1. Merging conventional commits to `main` makes `release-please` open or update a release pull request that bumps the version in `Cargo.toml` and the PKGBUILD, and edits `CHANGELOG.md`. A follow-up job refreshes `Cargo.lock` on the release branch, because release-please cannot update workspace crates in it.
 2. Merging that pull request creates the tag and GitHub release. In the same workflow run, build jobs produce: a source tarball, a statically described `x86_64` binary tarball of `pamd` and `pamctl`, and an Arch package built with `makepkg` in an `archlinux` container.
 3. Every artifact gets a SHA-256 checksum file and a build provenance attestation (`gh attestation verify` works on them). The PKGBUILD attached to the release has its checksum filled in.
 4. Publishing to the AUR is a later step (M6): it needs an SSH key secret and an AUR account, so it is not automated yet.
