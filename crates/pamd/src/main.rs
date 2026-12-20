@@ -64,11 +64,35 @@ async fn main() -> std::process::ExitCode {
         PulseGraph::disconnected("Priority Audio Mixer")
     });
     let state_path = args.state.or_else(files::default_state_path);
-    run(Daemon::new(graph, config, state_path)).await;
+    // Hotkeys register in the background: the portal may wait for the user to confirm a dialog,
+    // and ducking must not wait with it.
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let plan = pam_hotkeys::plan(&config);
+    for (id, why) in &plan.invalid {
+        tracing::warn!("hotkey `{id}` ignored: {why}");
+    }
+    tokio::spawn(async move {
+        let started = pam_hotkeys::start(&plan, tx).await;
+        tracing::info!(
+            portal = ?started.portal,
+            evdev = ?started.evdev,
+            keyboards = pam_hotkeys::evdev_backend::readable_keyboards(),
+            "hotkeys registered"
+        );
+        if !started.evdev.is_empty() && pam_hotkeys::evdev_backend::readable_keyboards() == 0 {
+            tracing::warn!(
+                "evdev hotkeys need read access to /dev/input: add yourself to the `input` group"
+            );
+        }
+    });
+    run(Daemon::new(graph, config, state_path), rx).await;
     std::process::ExitCode::SUCCESS
 }
 
-async fn run<G: Graph>(mut daemon: Daemon<G>) {
+async fn run<G: Graph>(
+    mut daemon: Daemon<G>,
+    mut hotkeys: tokio::sync::mpsc::UnboundedReceiver<pam_hotkeys::KeyEvent>,
+) {
     let (Ok(mut term), Ok(mut int)) = (
         signal(SignalKind::terminate()),
         signal(SignalKind::interrupt()),
@@ -84,6 +108,10 @@ async fn run<G: Graph>(mut daemon: Daemon<G>) {
             _ = ticker.tick() => {
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                 daemon.step(ms);
+            }
+            Some(event) = hotkeys.recv() => {
+                let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                daemon.hotkey(&event, ms);
             }
             _ = term.recv() => break,
             _ = int.recv() => break,

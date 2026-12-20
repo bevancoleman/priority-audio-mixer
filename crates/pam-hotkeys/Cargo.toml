@@ -1,0 +1,21 @@
+[package]
+name = "pam-hotkeys"
+description = "Global hotkey backends (XDG portal and evdev) for Priority Audio Mixer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+ashpd = { workspace = true, features = ["global_shortcuts"] }
+evdev.workspace = true
+futures-util = "0.3"
+pam-config = { path = "../pam-config" }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
