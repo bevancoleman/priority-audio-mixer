@@ -97,12 +97,23 @@ pub fn load_state(path: &Path) -> State {
 /// # Errors
 /// The I/O error. The caller logs it and carries on, because ducking matters more than the file.
 pub fn save_state(path: &Path, state: &State) -> io::Result<()> {
+    write_atomic(path, state.to_json().as_bytes())
+}
+
+/// Write `bytes` so a reader sees either the old file or the new one, never half of it.
+///
+/// # Errors
+/// Any I/O error. The old file is left as it was.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let tmp = path.with_file_name(format!(".{name}.tmp"));
     let mut f = fs::File::create(&tmp)?;
-    f.write_all(state.to_json().as_bytes())?;
+    f.write_all(bytes)?;
     f.sync_all()?;
     fs::rename(&tmp, path)
 }

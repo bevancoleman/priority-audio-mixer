@@ -140,8 +140,19 @@ With the daemon running, in another terminal:
 | T29 | `pamctl status` with no daemon running. | `pamd is not running. Start it with pamd.` |
 | T30 | `busctl --user introspect io.github.bevancoleman.PriorityAudioMixer1 /io/github/bevancoleman/PriorityAudioMixer1` | Lists the methods and the properties `ActiveProfile`, `TalkTarget`, `Paused`, `Version`. |
 
-A profile switched with `pamctl` lasts until the daemon restarts. Saving it to the config comes
-with the settings commands.
+A profile switched with `pamctl` is saved to the config, so it is still the profile after a restart.
+
+### Tuning without editing the file
+
+| # | Do | Expected |
+| --- | --- | --- |
+| T31 | `pamctl set speech_start 0.2`, then check `~/.config/priority-audio-mixer/config.toml`. | Log: `ops.speech_start = 0.2`. The file has the new number and all of your comments are still there. It applies at once, with no restart. |
+| T32 | `pamctl set speech_keep 0.9` | Refused with `speech levels must satisfy ...`, and the file is unchanged. |
+| T33 | `pamctl set duck.media 0.1 --profile casual` | Saved for that profile only. |
+| T34 | Type, then speak, adjusting `speech_start` and `speech_min_ms` with `pamctl set` until typing is ignored and your voice is not. | Each change takes effect on the next sound. The GUI will replace this with a live meter. |
+
+Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`, `release_ms`,
+`duck.chat`, `duck.game`, `duck.media`. Levels are 0 to 1 and times are milliseconds.
 
 ### Things that do not work yet (do not report these)
 
