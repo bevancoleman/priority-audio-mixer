@@ -26,7 +26,7 @@ fn healthy() -> Inputs {
     Inputs {
         audio_server: true,
         wireplumber: Some(true),
-        portal: Portal::Ready,
+        portal: Some(Portal::Ready),
         keyboards_readable: 2,
         hotkeys: vec![hotkey("talk", Backend::Portal { bound: "F9".into() }, true)],
         apps: vec![app("mumble", 1), app("music", 2)],
@@ -84,7 +84,7 @@ fn s2_wireplumber_down_is_an_error_and_unknown_says_nothing() {
 #[test]
 fn s4_a_missing_portal_is_a_warning_if_the_keyboards_can_be_read_and_an_error_if_not() {
     let mut i = healthy();
-    i.portal = Portal::Unavailable("no GlobalShortcuts".into());
+    i.portal = Some(Portal::Unavailable("no GlobalShortcuts".into()));
     i.keyboards_readable = 2;
     let f = evaluate(&i);
     assert_eq!(only(&f, "S4").severity, Severity::Warn);
@@ -93,10 +93,10 @@ fn s4_a_missing_portal_is_a_warning_if_the_keyboards_can_be_read_and_an_error_if
     i.keyboards_readable = 0;
     assert_eq!(only(&evaluate(&i), "S4").severity, Severity::Error);
 
-    i.hotkeys.clear();
+    i.portal = None;
     assert!(
         find(&evaluate(&i), "S4").is_empty(),
-        "no hotkeys, nothing to deliver"
+        "no hotkey uses the portal"
     );
 }
 
@@ -203,6 +203,7 @@ fn s9_mumble_states() {
     };
     assert_eq!(sev(MumbleState::NotNeeded), None);
     assert_eq!(sev(MumbleState::NotRunning), Some(Severity::Info));
+    assert_eq!(sev(MumbleState::Untested), Some(Severity::Info));
     assert_eq!(sev(MumbleState::Works), Some(Severity::Ok));
     assert_eq!(
         sev(MumbleState::Fails("exit 1".into())),
