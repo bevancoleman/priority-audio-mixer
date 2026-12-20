@@ -329,6 +329,44 @@ impl<G: Graph> Daemon<G> {
                 }
                 let _ = reply.send(result);
             }
+            Request::AddProfile(name, reply) => {
+                let mut id = String::new();
+                let result = self
+                    .edit_config(now_ms, |text| {
+                        let (out, new) = pam_config::edit::add_profile(text, &name)?;
+                        id = new;
+                        Ok(out)
+                    })
+                    .map(|()| id);
+                log_profile_change("added", &name, &result);
+                let _ = reply.send(result);
+            }
+            Request::CloneProfile(source, name, reply) => {
+                let mut id = String::new();
+                let result = self
+                    .edit_config(now_ms, |text| {
+                        let (out, new) = pam_config::edit::clone_profile(text, &source, &name)?;
+                        id = new;
+                        Ok(out)
+                    })
+                    .map(|()| id);
+                log_profile_change("cloned", &name, &result);
+                let _ = reply.send(result);
+            }
+            Request::RenameProfile(profile, name, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    pam_config::edit::rename_profile(text, &profile, &name)
+                });
+                log_profile_change("renamed", &profile, &result);
+                let _ = reply.send(result);
+            }
+            Request::DeleteProfile(profile, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    pam_config::edit::delete_profile(text, &profile)
+                });
+                log_profile_change("deleted", &profile, &result);
+                let _ = reply.send(result);
+            }
             Request::GetFindings(reply) => {
                 let findings = if self.findings.is_empty() {
                     self.check_now()
@@ -440,6 +478,13 @@ fn log_finding(f: &Finding) {
 #[cfg(test)]
 pub fn snapshot<G: Graph>(d: &Daemon<G>) -> pam_runtime::State {
     d.runtime.snapshot()
+}
+
+fn log_profile_change<T>(what: &str, which: &str, result: &Result<T, String>) {
+    match result {
+        Ok(_) => tracing::info!("profile `{which}` {what}"),
+        Err(e) => tracing::warn!("profile `{which}` not {what}: {e}"),
+    }
 }
 
 #[cfg(test)]
@@ -691,6 +736,79 @@ mod tests {
         ] {
             assert!(set_field(&mut d, key, value).is_err(), "{key}");
         }
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+
+    fn ask<T>(
+        d: &mut Daemon<FakeGraph>,
+        make: impl FnOnce(tokio::sync::oneshot::Sender<T>) -> Request,
+    ) -> T {
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        d.request(make(tx), 0);
+        rx.try_recv().expect("answered at once")
+    }
+
+    #[test]
+    fn profiles_are_added_cloned_renamed_and_deleted_and_each_change_is_saved() {
+        let (mut d, file) = saved_rig("profiles");
+        let saved =
+            |file: &PathBuf| files::parse_config(&std::fs::read_to_string(file).unwrap()).unwrap();
+
+        let added = ask(&mut d, |r| Request::AddProfile("Night raid".into(), r)).unwrap();
+        assert_eq!(added, "night-raid");
+        let cloned = ask(&mut d, |r| {
+            Request::CloneProfile("ops".into(), "Ops but quiet".into(), r)
+        })
+        .unwrap();
+        assert_eq!(cloned, "ops-but-quiet");
+        ask(&mut d, |r| {
+            Request::RenameProfile(cloned.clone(), "Quiet ops".into(), r)
+        })
+        .unwrap();
+        let ids: Vec<_> = saved(&file).profiles.iter().map(|p| p.id.clone()).collect();
+        assert_eq!(ids, ["ops", "casual", "night-raid", "ops-but-quiet"]);
+        assert_eq!(
+            d.config.profiles.len(),
+            4,
+            "the running daemon sees them at once"
+        );
+        assert_eq!(d.config.profiles[3].label, "Quiet ops");
+
+        // Deleting the one in use moves to another and saves that too.
+        assert!(ask(&mut d, |r| Request::SetProfile("night-raid".into(), r)));
+        ask(&mut d, |r| Request::DeleteProfile("night-raid".into(), r)).unwrap();
+        assert_eq!(d.status(0).profile, "ops");
+        let c = saved(&file);
+        assert_eq!(c.active_profile, "ops");
+        assert_eq!(c.profiles.len(), 3);
+    }
+
+    #[test]
+    fn a_refused_profile_change_leaves_the_file_as_it_was() {
+        let (mut d, file) = saved_rig("profiles-refused");
+        let before = std::fs::read(&file).unwrap();
+        assert!(ask(&mut d, |r| Request::AddProfile(" ".into(), r)).is_err());
+        assert!(
+            ask(&mut d, |r| Request::CloneProfile(
+                "nope".into(),
+                "x".into(),
+                r
+            ))
+            .is_err()
+        );
+        assert!(
+            ask(&mut d, |r| Request::RenameProfile(
+                "nope".into(),
+                "x".into(),
+                r
+            ))
+            .is_err()
+        );
+        assert!(
+            ask(&mut d, |r| Request::DeleteProfile("casual".into(), r))
+                .unwrap_err()
+                .contains("hotkeys still switch"),
+        );
         assert_eq!(std::fs::read(&file).unwrap(), before);
     }
 
