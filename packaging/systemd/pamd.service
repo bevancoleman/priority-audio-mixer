@@ -1,0 +1,17 @@
+[Unit]
+Description=Priority Audio Mixer daemon
+Documentation=https://github.com/bevancoleman/priority-audio-mixer
+After=pipewire.service pipewire-pulse.service wireplumber.service
+Wants=pipewire.service pipewire-pulse.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/pamd
+Restart=on-failure
+RestartSec=2
+# On stop the daemon restores every base volume and unmutes, so give it time.
+TimeoutStopSec=10
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=default.target

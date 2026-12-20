@@ -1,0 +1,42 @@
+# Maintainer: Bevan Coleman
+pkgname=priority-audio-mixer
+pkgver=0.0.0 # x-release-please-version
+pkgrel=1
+pkgdesc='Automatic priority-based audio ducking and talk-target switching for PipeWire (KDE Plasma)'
+arch=('x86_64')
+url='https://github.com/bevancoleman/priority-audio-mixer'
+license=('MIT OR Apache-2.0')
+depends=('libpulse' 'pipewire-pulse')
+makedepends=('cargo')
+optdepends=('mumble: talk-target control through mumble rpc'
+            'discord: supported voice chat app')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP') # filled in by `updpkgsums` in the release workflow
+
+prepare() {
+	cd "$pkgname-$pkgver"
+	export RUSTUP_TOOLCHAIN=stable
+	cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+	cd "$pkgname-$pkgver"
+	export RUSTUP_TOOLCHAIN=stable
+	export CARGO_TARGET_DIR=target
+	cargo build --frozen --release --workspace
+}
+
+check() {
+	cd "$pkgname-$pkgver"
+	export RUSTUP_TOOLCHAIN=stable
+	cargo test --frozen --workspace
+}
+
+package() {
+	cd "$pkgname-$pkgver"
+	install -Dm755 target/release/pamd -t "$pkgdir/usr/bin/"
+	install -Dm755 target/release/pamctl -t "$pkgdir/usr/bin/"
+	install -Dm644 packaging/systemd/pamd.service -t "$pkgdir/usr/lib/systemd/user/"
+	install -Dm644 LICENSE-MIT LICENSE-APACHE -t "$pkgdir/usr/share/licenses/$pkgname/"
+	install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
+}

@@ -1,0 +1,38 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Australia/Sydney
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "chore(deps)"
+    labels: [dependencies, rust]
+    groups:
+      # Everything that is safe to batch. Major bumps stay as their own PRs.
+      rust-minor-patch:
+        update-types: [minor, patch]
+        exclude-patterns: ["cxx-qt*", "pipewire*"]
+      # These break between minor releases, so they get individual PRs and no auto-merge.
+      qt-bridge:
+        patterns: ["cxx-qt*"]
+      pipewire:
+        patterns: ["pipewire*", "libspa*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Australia/Sydney
+    commit-message:
+      prefix: "chore(ci)"
+    labels: [dependencies, github-actions]
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
