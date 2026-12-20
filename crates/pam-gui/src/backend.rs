@@ -1,0 +1,107 @@
+//! The object QML talks to. Everything it shows arrives as JSON text in properties, which QML
+//! parses, so the pages can change without touching Rust.
+
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
+    unsafe extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[qproperty(QString, status_json, cxx_name = "statusJson")]
+        #[qproperty(QString, findings_json, cxx_name = "findingsJson")]
+        #[qproperty(QString, levels_json, cxx_name = "levelsJson")]
+        #[qproperty(QString, last_error, cxx_name = "lastError")]
+        #[qproperty(bool, connected)]
+        type Backend = super::BackendRust;
+
+        /// Connect to the daemon and keep the properties current.
+        #[qinvokable]
+        fn start(self: Pin<&mut Backend>);
+
+        #[qinvokable]
+        #[cxx_name = "setProfile"]
+        fn set_profile(self: &Backend, name: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "setPaused"]
+        fn set_paused(self: &Backend, paused: bool);
+
+        #[qinvokable]
+        #[cxx_name = "setField"]
+        fn set_field(self: &Backend, profile: &QString, key: &QString, value: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "runChecks"]
+        fn run_checks(self: &Backend);
+
+        #[qinvokable]
+        #[cxx_name = "watchLevels"]
+        fn watch_levels(self: &Backend, on: bool);
+    }
+
+    impl cxx_qt::Threading for Backend {}
+}
+
+use core::pin::Pin;
+
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::QString;
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::worker::{self, Command};
+
+#[derive(Default)]
+pub struct BackendRust {
+    status_json: QString,
+    findings_json: QString,
+    levels_json: QString,
+    last_error: QString,
+    connected: bool,
+    commands: Option<UnboundedSender<Command>>,
+}
+
+impl BackendRust {
+    fn send(&self, command: Command) {
+        if let Some(tx) = &self.commands {
+            let _ = tx.send(command);
+        }
+    }
+}
+
+impl qobject::Backend {
+    pub fn start(mut self: Pin<&mut Self>) {
+        if self.rust().commands.is_some() {
+            return;
+        }
+        let tx = worker::spawn(self.qt_thread());
+        self.as_mut().rust_mut().commands = Some(tx);
+    }
+
+    pub fn set_profile(&self, name: &QString) {
+        self.rust().send(Command::SetProfile(name.to_string()));
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.rust().send(Command::SetPaused(paused));
+    }
+
+    pub fn set_field(&self, profile: &QString, key: &QString, value: &QString) {
+        self.rust().send(Command::SetField(
+            profile.to_string(),
+            key.to_string(),
+            value.to_string(),
+        ));
+    }
+
+    pub fn run_checks(&self) {
+        self.rust().send(Command::RunChecks);
+    }
+
+    pub fn watch_levels(&self, on: bool) {
+        self.rust().send(Command::WatchLevels(on));
+    }
+}

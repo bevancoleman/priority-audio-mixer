@@ -22,6 +22,24 @@ updates:
       pipewire:
         patterns: ["pipewire*", "libspa*"]
 
+  # The GUI is its own workspace (it needs Qt to build), so it has its own lock file.
+  - package-ecosystem: cargo
+    directory: /crates/pam-gui
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Australia/Sydney
+    commit-message:
+      prefix: "chore(deps)"
+    labels: [dependencies, rust]
+    groups:
+      rust-minor-patch:
+        update-types: [minor, patch]
+        exclude-patterns: ["cxx-qt*", "cxx"]
+      qt-bridge:
+        patterns: ["cxx-qt*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

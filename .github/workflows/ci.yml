@@ -92,10 +92,35 @@ jobs:
           su builder -c 'cd /build && makepkg -f --noconfirm --nodeps --skipchecksums'
           namcap /build/PKGBUILD /build/*.pkg.tar.zst || true
 
+  gui:
+    # The Kirigami GUI needs Qt and KDE's Kirigami, so it is built in Arch like the package is.
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm git cargo clang qt6-base qt6-declarative qt6-svg kirigami libpulse dbus ttf-dejavu
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/pam-gui
+      - name: Format, lint and build
+        working-directory: crates/pam-gui
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo build --locked
+      - name: Start the window with no daemon and with warnings fatal
+        working-directory: crates/pam-gui
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_FATAL_WARNINGS: "1"
+        run: timeout 60 dbus-run-session -- ./target/debug/pam-gui --quit-after-ms 2000
+
   ci-success:
     # The single required status check. Fails if any job failed or was cancelled.
     if: always()
-    needs: [fmt, clippy, test, doc, deny, pkgbuild]
+    needs: [fmt, clippy, test, doc, deny, pkgbuild, gui]
     runs-on: ubuntu-latest
     steps:
       - run: |

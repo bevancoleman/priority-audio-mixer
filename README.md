@@ -26,6 +26,10 @@ systemctl --user enable --now pamd.service
 
 An AUR package is planned.
 
+## The window
+
+The Kirigami window shows what is playing and what is ducked, and switches profile. It needs Qt 6 and Kirigami, so it is built separately: `cd crates/pam-gui && cargo run` while `pamd` runs. It is only the Now page so far.
+
 ## Build from source
 
 ```sh
