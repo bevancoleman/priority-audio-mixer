@@ -86,7 +86,7 @@ about, with the log.
 . The log shows the level that started each speech:
 
 ```
-speech_start = 0.05    # raise (for example 0.12) so only louder sounds count
+speech_start = 0.05    # raise (default 0.12) so only louder sounds count
 speech_keep = 0.02     # raise (for example 0.05) so noise does not hold speech open; not above speech_start
 speech_min_ms = 150    # raise (for example 300) to ignore longer noises such as keystrokes
 ```

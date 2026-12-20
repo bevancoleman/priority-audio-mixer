@@ -187,7 +187,7 @@ fn a2_stream_added_while_a_trigger_is_active_is_ducked_at_once() {
 fn e2_speech_holds_then_releases_over_the_release_time() {
     let (mut r, [_, mumble, game, _]) = quartet();
     r.rt.graph().level(mumble, 0.5);
-    r.run(200); // speech from 150 ms
+    r.run(350); // speech from 250 ms
     r.rt.graph().level(mumble, 0.0);
     r.run(400); // 400 ms of silence, inside the 500 ms hold
     assert!(near(r.volume(game), 0.30), "still ducked during the hold");
