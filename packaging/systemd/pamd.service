@@ -1,17 +1,24 @@
 [Unit]
 Description=Priority Audio Mixer daemon
 Documentation=https://github.com/bevancoleman/priority-audio-mixer
-After=pipewire.service pipewire-pulse.service wireplumber.service
+# Hotkeys go through the desktop portal, which needs the graphical session. Audio comes from
+# PipeWire; the daemon also waits for it if it is late, so this only avoids a noisy first second.
+After=graphical-session.target pipewire.service pipewire-pulse.service wireplumber.service
 Wants=pipewire.service pipewire-pulse.service
+PartOf=graphical-session.target
 
 [Service]
 Type=simple
 ExecStart=/usr/bin/pamd
 Restart=on-failure
 RestartSec=2
+# Exit status 1 means something a restart cannot fix: the config is broken, or another pamd
+# already owns the bus name. Do not loop on it.
+RestartPreventExitStatus=1
 # On stop the daemon restores every base volume and unmutes, so give it time.
 TimeoutStopSec=10
 KillSignal=SIGTERM
+NoNewPrivileges=yes
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target
