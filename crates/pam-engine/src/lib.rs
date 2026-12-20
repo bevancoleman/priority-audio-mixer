@@ -5,6 +5,7 @@
 //!
 //! Volumes are on the Plasma slider (Pulse) scale, `0.0..=1.0`. Backends convert.
 
+pub mod calibrate;
 mod ducking;
 mod fade;
 mod speech;

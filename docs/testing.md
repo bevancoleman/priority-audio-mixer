@@ -166,6 +166,8 @@ gives `ok`, `info`, `warn` or `error`. Not built yet: S10 (read-back), S11 (stuc
 | T32 | `pamctl set speech_keep 0.9` | Refused with `speech levels must satisfy ...`, and the file is unchanged. |
 | T33 | `pamctl set duck.media 0.1 --profile casual` | Saved for that profile only. |
 | T35 | Run `pamctl levels`, then speak, then type. | A live bar per chat. `:` marks where speech is held and `\|` where it starts. Your voice should reach well past `\|` (the line says `over start`), your typing should stay left of it. |
+| T48 | `pamctl tune`, then follow it: type for 5 seconds without talking, then talk for 5 seconds. Accept the suggestion. | It prints the loudest noise and the voice level it heard, suggests `speech_start`, `speech_keep` and `speech_min_ms`, and saves them on `Y`. Typing then does not duck and talking does. Compare with what you found by hand (0.12 / 0.06 / 250). |
+| T49 | Run `pamctl tune` and type as loudly as you talk. | It refuses with `no level separates them`, and says to move the microphone away from the keyboard or lower its gain. Nothing is saved. |
 | T34 | Type, then speak, adjusting `speech_start` and `speech_min_ms` with `pamctl set` until typing is ignored and your voice is not. | Each change takes effect on the next sound. Keep `pamctl levels` open in a second terminal and the markers move as you `set`. |
 
 Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`, `release_ms`,

@@ -74,6 +74,10 @@ mod tests {
             .unwrap();
         while rx.try_recv().is_ok() {}
 
+        // Events from the rename can still be on their way: let them land and drop them.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        while rx.try_recv().is_ok() {}
+
         std::fs::write(dir.join("other.txt"), "x").unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(rx.try_recv().is_err(), "other files are ignored");

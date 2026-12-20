@@ -46,6 +46,17 @@ enum Command {
     /// Show a live level meter for each chat, with the speech thresholds drawn on it. Use it
     /// with `set` to tune detection: type, speak, and watch where each lands. Ctrl-C to stop.
     Levels,
+    /// Pick the speech thresholds for you. It listens for 5 seconds while you type (and make
+    /// the other noises that should not duck anything), then 5 seconds while you talk, and
+    /// sets the levels between the two.
+    Tune {
+        /// The profile to change. Defaults to the one in use.
+        #[arg(long)]
+        profile: Option<String>,
+        /// Apply the result without asking.
+        #[arg(long, short)]
+        yes: bool,
+    },
     /// Run the setup checks and say what is wrong. Exits 0 when all is well (or only notes),
     /// 1 for warnings and 2 for errors, so scripts can use it.
     Check,
@@ -117,6 +128,7 @@ async fn run(command: Command) -> Result<(), String> {
             println!("ducking resumed");
         }
         Command::Levels => return levels(&proxy).await,
+        Command::Tune { profile, yes } => return tune(&proxy, profile, yes).await,
         Command::Check => {
             proxy
                 .call::<_, _, ()>("RunChecks", &())
@@ -201,6 +213,124 @@ async fn levels(proxy: &Proxy<'_>) -> Result<(), String> {
         }
     }
     watch(false).await
+}
+
+/// Seconds of each recording.
+const TUNE_SECONDS: u64 = 5;
+
+type Samples = std::collections::HashMap<String, Vec<f32>>;
+
+/// Record each chat's level for `seconds`, starting now.
+async fn record(signals: &mut zbus::proxy::SignalStream<'_>, seconds: u64) -> Samples {
+    // Throw away whatever piled up while the user was reading.
+    while futures_util::FutureExt::now_or_never(signals.next())
+        .flatten()
+        .is_some()
+    {}
+    let mut samples = Samples::new();
+    let end = tokio::time::Instant::now() + std::time::Duration::from_secs(seconds);
+    while let Ok(Some(message)) = tokio::time::timeout_at(end, signals.next()).await {
+        if let Ok((peaks,)) = message.body().deserialize::<(Vec<(String, f64)>,)>() {
+            for (chat, level) in peaks {
+                #[allow(clippy::cast_possible_truncation)] // a level between 0 and 1
+                samples.entry(chat).or_default().push(level as f32);
+            }
+        }
+    }
+    samples
+}
+
+async fn countdown(what: &str) {
+    println!("\n{what}");
+    for n in (1..=3).rev() {
+        print!("  starting in {n} ...\r");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    println!("  recording for {TUNE_SECONDS} seconds ...   ");
+}
+
+async fn tune(proxy: &Proxy<'_>, profile: Option<String>, yes: bool) -> Result<(), String> {
+    let mut signals = proxy.receive_signal("Levels").await.map_err(explain)?;
+    proxy
+        .call::<_, _, ()>("WatchLevels", &(true,))
+        .await
+        .map_err(explain)?;
+    let text: String = proxy.call("GetState", &()).await.map_err(explain)?;
+    let profile = profile.unwrap_or(parse(&text)?.profile);
+
+    countdown(
+        "1/2  Type for a while, and make any other noise that should NOT duck your audio. Do not talk.",
+    )
+    .await;
+    let noise = record(&mut signals, TUNE_SECONDS).await;
+    countdown("2/2  Now talk normally, as you would in a call.").await;
+    let voice = record(&mut signals, TUNE_SECONDS).await;
+    proxy
+        .call::<_, _, ()>("WatchLevels", &(false,))
+        .await
+        .map_err(explain)?;
+
+    let (chat, s) = suggest_from(&noise, &voice)?;
+    println!(
+        "\nHeard on `{chat}`: noise up to {:.3}, voice around {:.3}.",
+        s.noise, s.voice
+    );
+    println!(
+        "Suggested for profile `{profile}`:  speech_start = {:.3}   speech_keep = {:.3}   speech_min_ms = {}",
+        s.start, s.keep, s.min_ms
+    );
+    if s.tight {
+        println!(
+            "Your voice is only a little louder than the noise, so expect some mistakes. Moving the microphone away from the keyboard would help more than any setting."
+        );
+    }
+    if !yes && !confirm("Apply these? [Y/n] ") {
+        println!("Not applied.");
+        return Ok(());
+    }
+    for (key, value) in [
+        ("speech_start", format!("{:.3}", s.start)),
+        ("speech_keep", format!("{:.3}", s.keep)),
+        ("speech_min_ms", s.min_ms.to_string()),
+    ] {
+        proxy
+            .call::<_, _, ()>("SetProfileField", &(profile.as_str(), key, value.as_str()))
+            .await
+            .map_err(explain)?;
+    }
+    println!("Saved. Check it with `pamctl levels`.");
+    Ok(())
+}
+
+/// Thresholds for the chat that heard the voice loudest, from the two recordings.
+fn suggest_from(
+    noise: &Samples,
+    voice: &Samples,
+) -> Result<(String, pam_engine::calibrate::Suggestion), String> {
+    let loudest = |samples: &Vec<f32>| samples.iter().copied().fold(0.0, f32::max);
+    let (chat, voice_samples) = voice
+        .iter()
+        .max_by(|a, b| {
+            loudest(a.1)
+                .total_cmp(&loudest(b.1))
+                .then_with(|| b.0.cmp(a.0))
+        })
+        .ok_or("no levels arrived: is a chat playing (for Mumble, turn on local loopback)?")?;
+    let no_samples = Vec::new();
+    let noise_samples = noise.get(chat).unwrap_or(&no_samples);
+    let suggestion =
+        pam_engine::calibrate::suggest(noise_samples, voice_samples).map_err(|e| e.to_string())?;
+    Ok((chat.clone(), suggestion))
+}
+
+/// Ask a yes or no question, yes by default.
+fn confirm(question: &str) -> bool {
+    print!("{question}");
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer).is_ok()
+        && !matches!(answer.trim().to_lowercase().as_str(), "n" | "no")
 }
 
 async fn fetch_detection(proxy: &Proxy<'_>) -> Result<Detection, String> {
@@ -494,6 +624,35 @@ mod tests {
         let text = render_findings(&[finding("S1", Severity::Ok, "Audio server found", None)]);
         assert!(text.trim_end().ends_with("Nothing needs fixing."), "{text}");
         assert!(!text.contains("because of"), "no cause for what is fine");
+    }
+
+    fn recording(chat: &str, levels: &[f32]) -> Samples {
+        Samples::from([(chat.to_owned(), levels.to_vec())])
+    }
+
+    #[test]
+    fn tuning_uses_the_chat_that_heard_the_voice() {
+        let mut voice = recording("mumble", &[0.0, 0.2, 0.3, 0.25, 0.28]);
+        voice.insert("discord".into(), vec![0.0; 5]);
+        let mut noise = recording("mumble", &[0.0, 0.05, 0.09, 0.04, 0.0]);
+        noise.insert("discord".into(), vec![0.0; 5]);
+        let (chat, s) = suggest_from(&noise, &voice).unwrap();
+        assert_eq!(chat, "mumble");
+        assert!(s.start > 0.09 && s.start < 0.25, "{s:?}");
+    }
+
+    #[test]
+    fn tuning_says_so_when_nothing_was_heard_or_nothing_separates() {
+        let nothing = Samples::new();
+        assert!(
+            suggest_from(&nothing, &nothing)
+                .unwrap_err()
+                .contains("no levels arrived")
+        );
+
+        let same = recording("mumble", &[0.1, 0.2, 0.2, 0.2]);
+        let err = suggest_from(&same, &same).unwrap_err();
+        assert!(err.contains("Move the microphone"), "{err}");
     }
 
     #[test]
