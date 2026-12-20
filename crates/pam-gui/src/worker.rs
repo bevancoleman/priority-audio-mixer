@@ -49,6 +49,9 @@ fn show(ui: &Ui, change: impl FnOnce(Pin<&mut Backend>) + Send + 'static) {
 async fn run(ui: Ui, mut commands: UnboundedReceiver<Command>) {
     loop {
         if let Err(why) = session(&ui, &mut commands).await {
+            if std::env::var_os("PAM_GUI_DEBUG").is_some() {
+                eprintln!("pam-gui: {why}");
+            }
             // Gone, or not started yet. Show it, forget what we knew, try again.
             show(&ui, move |mut b| {
                 b.as_mut().set_connected(false);

@@ -12,6 +12,14 @@ Kirigami.ScrollablePage {
 
     title: "Now"
 
+    // The rows are keyed by app id and only rebuilt when the set or order changes, so a poll
+    // that changes a level just updates the existing rows instead of recreating them.
+    property var rowIds: []
+    onStatusChanged: {
+        const ids = Format.orderedApps(status).map(a => a.id)
+        if (ids.join("|") !== rowIds.join("|")) rowIds = ids
+    }
+
     // Only warnings and errors interrupt the page; the rest live on the setup page.
     readonly property var problems: findings
         .filter(f => f.severity === "warn" || f.severity === "error")
@@ -75,35 +83,37 @@ Kirigami.ScrollablePage {
 
         // Rows are sorted by priority, highest first.
         Repeater {
-            model: Format.orderedApps(page.status)
+            model: page.rowIds
             delegate: RowLayout {
                 id: row
-                required property var modelData
+                required property string modelData
+                readonly property var app: page.status ? page.status.apps.find(a => a.id === modelData) : undefined
+                visible: app !== undefined
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.largeSpacing
-                opacity: modelData.streams === 0 ? 0.55 : 1
+                opacity: (row.app ? row.app.streams : 1) === 0 ? 0.55 : 1
 
                 QQC2.Label {
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 5
-                    text: Format.roleLabel(row.modelData, page.status)
+                    text: row.app ? Format.roleLabel(row.app, page.status) : ""
                     color: Kirigami.Theme.disabledTextColor
                 }
                 QQC2.Label {
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 10
-                    text: row.modelData.label
-                    font.bold: row.modelData.speaking
+                    text: row.app?.label ?? ""
+                    font.bold: row.app?.speaking ?? false
                 }
                 QQC2.ProgressBar {
                     Layout.fillWidth: true
                     from: 0
                     to: 1
-                    value: row.modelData.streams === 0 ? 0 : row.modelData.gain
+                    value: !row.app || row.app.streams === 0 ? 0 : row.app.gain
                 }
                 QQC2.Label {
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 8
-                    text: Format.stateText(row.modelData, page.status.paused)
-                    color: row.modelData.speaking ? Kirigami.Theme.positiveTextColor
-                         : row.modelData.gain < 0.995 && row.modelData.streams > 0 ? Kirigami.Theme.neutralTextColor
+                    text: row.app ? Format.stateText(row.app, page.status.paused) : ""
+                    color: row.app?.speaking ? Kirigami.Theme.positiveTextColor
+                         : row.app && row.app.gain < 0.995 && row.app.streams > 0 ? Kirigami.Theme.neutralTextColor
                          : Kirigami.Theme.textColor
                 }
             }
