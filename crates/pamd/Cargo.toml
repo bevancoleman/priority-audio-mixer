@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 clap.workspace = true
+notify.workspace = true
 pam-config = { path = "../pam-config" }
 pam-engine = { path = "../pam-engine" }
 pam-graph = { path = "../pam-graph" }

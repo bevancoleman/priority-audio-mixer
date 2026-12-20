@@ -697,3 +697,155 @@ fn b6_a_burst_of_adds_and_removes_raises_nothing_and_ends_clean() {
     findings.extend(r.run(500));
     assert_eq!(findings, vec![]);
 }
+
+/// C8: the config changes while the daemon runs.
+mod reload_tests {
+    use super::*;
+
+    fn config_with(edits: &[(&str, &str)]) -> Config {
+        let mut text = CONFIG.to_owned();
+        for (from, to) in edits {
+            assert!(text.contains(from), "test config has no `{from}`");
+            text = text.replacen(from, to, 1);
+        }
+        let config = Config::from_toml(&text).unwrap();
+        assert_eq!(config.validate(), vec![]);
+        config
+    }
+
+    #[test]
+    fn a_reload_mid_duck_puts_things_back_then_ducks_again_from_the_same_base() {
+        let mut r = Rig::new();
+        let mumble = r.play("mumble", 1.0);
+        let music = r.play("spotify", 0.8);
+        r.rt.graph().level(mumble, 0.5);
+        r.run(1000);
+        assert!(near(r.volume(music), 0.8 * 0.20));
+
+        r.rt.set_config(&config_with(&[]), r.now);
+        assert!(near(r.volume(music), 0.8), "back to its own volume at once");
+
+        r.run(1000);
+        assert!(
+            near(r.volume(music), 0.8 * 0.20),
+            "speech continues, so it ducks again"
+        );
+        r.rt.graph().level(mumble, 0.0);
+        r.run(2500);
+        assert!(near(r.volume(music), 0.8), "and the base was not lost");
+    }
+
+    #[test]
+    fn a_new_rule_takes_hold_of_a_stream_that_is_already_playing() {
+        let mut r = Rig::new();
+        let mumble = r.play("mumble", 1.0);
+        let other = r.play("othergame", 0.8);
+        r.rt.graph().level(mumble, 0.5);
+        r.run(1000);
+        assert!(near(r.volume(other), 0.8), "not matched, so untouched (A9)");
+
+        r.rt.set_config(
+            &config_with(&[(r#"binary = "mygame""#, r#"binary = "mygame|othergame""#)]),
+            r.now,
+        );
+        r.run(1000);
+        assert!(near(r.volume(other), 0.8 * 0.30));
+        r.rt.graph().level(mumble, 0.0);
+        r.run(2500);
+        assert!(near(r.volume(other), 0.8));
+    }
+
+    #[test]
+    fn a_rule_that_stops_matching_hands_the_stream_back_at_its_base() {
+        let mut r = Rig::new();
+        let mumble = r.play("mumble", 1.0);
+        let music = r.play("spotify", 0.8);
+        r.rt.graph().level(mumble, 0.5);
+        r.run(1000);
+        assert!(near(r.volume(music), 0.8 * 0.20));
+
+        r.rt.set_config(
+            &config_with(&[(r#"binary = "spotify""#, r#"binary = "nothing-plays-this""#)]),
+            r.now,
+        );
+        r.run(1000);
+        assert!(
+            near(r.volume(music), 0.8),
+            "no longer managed, so not ducked"
+        );
+    }
+
+    #[test]
+    fn new_speech_levels_apply_to_the_running_detector() {
+        let mut r = Rig::new();
+        let mumble = r.play("mumble", 1.0);
+        let music = r.play("spotify", 1.0);
+        r.rt.graph().level(mumble, 0.10);
+        r.run(1000);
+        assert!(
+            near(r.volume(music), 0.20),
+            "0.10 is speech at the defaults"
+        );
+
+        let mut c = config_with(&[]);
+        for p in &mut c.profiles {
+            p.speech_start = 0.5;
+            p.speech_keep = 0.3;
+        }
+        r.rt.set_config(&c, r.now);
+        r.run(1500);
+        assert!(
+            near(r.volume(music), 1.0),
+            "0.10 is now below the start level"
+        );
+    }
+
+    #[test]
+    fn a_new_default_target_moves_the_microphone_mute() {
+        let mut r = Rig::new();
+        let discord =
+            r.rt.graph()
+                .add_stream(Direction::Capture, props("discord"), 1.0, false);
+        let mumble =
+            r.rt.graph()
+                .add_stream(Direction::Capture, props("mumble"), 1.0, false);
+        r.run(100);
+        assert!(!r.rt.graph().stream(discord).unwrap().muted);
+        assert!(r.rt.graph().stream(mumble).unwrap().muted);
+
+        let mut c = config_with(&[]);
+        for p in &mut c.profiles {
+            p.default_target = "mumble".into();
+        }
+        r.rt.set_config(&c, r.now);
+        r.run(100);
+        assert!(r.rt.graph().stream(discord).unwrap().muted);
+        assert!(!r.rt.graph().stream(mumble).unwrap().muted);
+    }
+
+    #[test]
+    fn a_profile_removed_by_the_edit_falls_back_to_the_active_one() {
+        let mut r = Rig::new();
+        assert!(r.rt.set_profile("casual"));
+        let mumble = r.play("mumble", 1.0);
+        let music = r.play("spotify", 1.0);
+        r.rt.graph().level(mumble, 0.5);
+        r.run(1000);
+        assert!(near(r.volume(music), 0.35), "casual profile");
+
+        let text = CONFIG
+            .replace(
+                "\n[[profiles]]\nid = \"casual\"",
+                "\n[[profiles]]\nid = \"relaxed\"",
+            )
+            .replace(
+                r#"action = { kind = "profile", profile = "casual" }"#,
+                r#"action = { kind = "profile", profile = "relaxed" }"#,
+            );
+        let c = Config::from_toml(&text).unwrap();
+        assert_eq!(c.validate(), vec![]);
+        r.rt.set_config(&c, r.now);
+        r.run(1000);
+        assert!(near(r.volume(music), 0.20), "back on `ops`");
+    }
+}

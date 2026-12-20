@@ -33,8 +33,9 @@ microphone is muted** unless you hold F9, and the log says so. That is the featu
 it. With no Discord call running nothing is muted. To test Mumble alone, set `default_target =
 "mumble"` in the `ops` profile.
 
-Stopping the daemon (Ctrl-C or `kill`) restores every volume and microphone. Editing the config
-needs a restart: reload on change is not built yet.
+Stopping the daemon (Ctrl-C or `kill`) restores every volume and microphone. Edits to the config file apply
+while it runs (the log says `config reloaded`). A broken edit is refused and the old config
+keeps running. Changes to hotkeys still need a restart.
 
 ### 2. A local Mumble server (so nothing touches a real server)
 
@@ -82,7 +83,7 @@ about, with the log.
 | T6 | Two chats at once (Mumble loopback and a Discord call), if you can. | The higher-priority chat (Mumble in `ops`) stays full, Discord drops to 35%, music and game drop to the deeper level (E1). |
 
 **If typing or room noise ducks your audio**, tune the speech detector in the profile
-(restart the daemon after editing). The log shows the level that started each speech:
+. The log shows the level that started each speech:
 
 ```
 speech_start = 0.05    # raise (for example 0.12) so only louder sounds count
@@ -121,12 +122,13 @@ For these, connect Mumble to the local server. The default config has **F9 = tal
 | T18 | Set Mumble's Mute Self to F10 if it is not already. Tap F10 with the daemon running. | Mumble's mute still flips **and** the daemon logs the target change. Both see the key (M0.5, evdev route). |
 | T19 | Hold F9 and F10 together, release F9. | The microphone stays routed to Mumble until F10 is also released (D4). |
 | T20 | Hold F9 and stop the daemon (Ctrl-C) while held. | Discord's microphone is unmuted on exit (C3). |
+| T22 | While the daemon runs and music is ducked, edit the config (for example change a duck depth) and save. | Log: `config reloaded`. The music returns to its volume, then ducks again at the new depth if you are still talking. |
+| T23 | Save the config with a typo. | Log: `config not reloaded, still using the old one` with the line number. Ducking keeps working on the old settings. Fix the typo and save: `config reloaded`. |
 | T21 | Bind F9 in another app (or leave your old Discord binding on F9), start the daemon, press F9. | Nothing happens, and the daemon cannot tell yet. This is the known conflict from M0.1; the GUI Test button will catch it. |
 
 ### Things that do not work yet (do not report these)
 
 - The GUI, the tray icon, notifications, and `pamctl` (it is a stub).
-- Changing the config while the daemon runs (restart it).
 - Profile switching from a hotkey works, but there is no key bound to it by default.
 - Discord match rules are unverified (M0.7).
 - The setup-check findings (S1 to S14) and the D-Bus interface.

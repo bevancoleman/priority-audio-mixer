@@ -114,6 +114,9 @@ pub struct Runtime<G: Graph> {
     speaking: HashSet<String>,
     /// The talk target at the last change, to log changes.
     last_target: String,
+    /// Every stream the server has shown us, matched or not, as last seen. A config reload
+    /// classifies these again, so a new rule takes hold of streams that are already playing.
+    known: HashMap<StreamId, StreamInfo>,
 }
 
 impl<G: Graph> Runtime<G> {
@@ -164,6 +167,7 @@ impl<G: Graph> Runtime<G> {
             paused: false,
             speaking: HashSet::new(),
             last_target: String::new(),
+            known: HashMap::new(),
         };
         for v in &saved.lowered {
             rt.tracker.seed(v);
@@ -334,6 +338,67 @@ impl<G: Graph> Runtime<G> {
         true
     }
 
+    /// Switch to a new config while running (C8). `config` must be valid.
+    ///
+    /// Everything we lowered or muted goes back to normal first, and held hotkeys are released,
+    /// so a rule, role or profile that changed cannot strand a stream. Streams already playing
+    /// are then classified again under the new rules. The base profile stays selected if the new
+    /// config still has it.
+    ///
+    /// # Panics
+    /// If `config.active_profile` names no profile. Validate first.
+    pub fn set_config(&mut self, config: &Config, now_ms: u64) {
+        self.release_all_hotkeys();
+        for w in self.tracker.restore_all() {
+            // A stream that is already gone needs no restore.
+            let _ = self.graph.set_volume(w.stream, w.volume);
+            if let Some(k) = self.known.get_mut(&w.stream) {
+                k.volume = w.volume;
+            }
+        }
+        for id in self.mutes.restore_all() {
+            let _ = self.graph.set_mute(id, false);
+            if let Some(k) = self.known.get_mut(&id) {
+                k.muted = false;
+            }
+        }
+        if !config.profiles.iter().any(|p| p.id == self.base_profile) {
+            self.base_profile.clone_from(&config.active_profile);
+        }
+        let mut next = config.clone();
+        next.active_profile.clone_from(&self.base_profile);
+        self.profile = Self::find_profile(&next);
+        self.matcher = Matcher::new(config);
+        self.apps = Self::apps_of(config);
+        self.hotkeys = Self::hotkeys_of(config);
+        self.config = config.clone();
+        self.tracker = VolumeTracker::new();
+        self.mutes = MuteTracker::new();
+        self.streams.clear();
+        self.captures.clear();
+        let levels = std::mem::take(&mut self.levels);
+        self.detectors.clear();
+        self.faders.clear();
+        self.pending.clear();
+        self.mismatches.clear();
+        self.gave_up.clear();
+        self.speaking.clear();
+        self.last_target.clear();
+        self.rebuild_detectors();
+        let known: Vec<StreamInfo> = self.known.values().cloned().collect();
+        let mut findings = Vec::new();
+        for info in &known {
+            self.added(info, now_ms, &mut findings);
+        }
+        self.findings.extend(findings);
+        // The last level of a stream we still manage carries over: a quiet stream sends no more.
+        self.levels = levels
+            .into_iter()
+            .filter(|(id, _)| self.streams.contains_key(id))
+            .collect();
+        self.apply_mutes();
+    }
+
     /// Commands the caller must run, oldest first.
     pub fn take_commands(&mut self) -> Vec<Command> {
         std::mem::take(&mut self.commands)
@@ -428,9 +493,18 @@ impl<G: Graph> Runtime<G> {
 
     fn handle(&mut self, event: GraphEvent, now_ms: u64, findings: &mut Vec<Finding>) {
         match event {
-            GraphEvent::Added(info) => self.added(&info, now_ms, findings),
-            GraphEvent::Removed(id) => self.removed(id),
+            GraphEvent::Added(info) => {
+                self.known.insert(info.id, info.clone());
+                self.added(&info, now_ms, findings);
+            }
+            GraphEvent::Removed(id) => {
+                self.known.remove(&id);
+                self.removed(id);
+            }
             GraphEvent::Volume(id, v) => {
+                if let Some(k) = self.known.get_mut(&id) {
+                    k.volume = v;
+                }
                 self.tracker.observed(id, v);
             }
             GraphEvent::Level(id, peak) => {
@@ -438,7 +512,12 @@ impl<G: Graph> Runtime<G> {
                     self.levels.insert(id, peak);
                 }
             }
-            GraphEvent::Mute(id, muted) => self.mutes.observed(id, muted),
+            GraphEvent::Mute(id, muted) => {
+                if let Some(k) = self.known.get_mut(&id) {
+                    k.muted = muted;
+                }
+                self.mutes.observed(id, muted);
+            }
             GraphEvent::Reconnected => {}
             GraphEvent::Disconnected => self.disconnected(),
         }
@@ -506,6 +585,7 @@ impl<G: Graph> Runtime<G> {
 
     /// The server went away. Every id is dead (C1). Detectors reset so no stale speech ducks.
     fn disconnected(&mut self) {
+        self.known.clear();
         let ids: Vec<StreamId> = self.streams.keys().copied().collect();
         for id in ids {
             self.removed(id);
