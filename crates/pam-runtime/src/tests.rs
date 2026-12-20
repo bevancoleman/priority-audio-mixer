@@ -780,23 +780,23 @@ mod reload_tests {
         let mut r = Rig::new();
         let mumble = r.play("mumble", 1.0);
         let music = r.play("spotify", 1.0);
-        r.rt.graph().level(mumble, 0.10);
+        r.rt.graph().level(mumble, 0.30);
         r.run(1000);
         assert!(
             near(r.volume(music), 0.20),
-            "0.10 is speech at the defaults"
+            "0.30 is speech at the defaults"
         );
 
         let mut c = config_with(&[]);
         for p in &mut c.profiles {
-            p.speech_start = 0.5;
-            p.speech_keep = 0.3;
+            p.speech_start = 0.6;
+            p.speech_keep = 0.4;
         }
         r.rt.set_config(&c, r.now);
         r.run(1500);
         assert!(
             near(r.volume(music), 1.0),
-            "0.10 is now below the start level"
+            "0.30 is now below the start level"
         );
     }
 
