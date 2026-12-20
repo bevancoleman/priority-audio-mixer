@@ -20,6 +20,20 @@ pub struct AppStatus {
     pub gain: f32,
 }
 
+/// The speech detector's settings in the profile in effect, so a client can draw them on a
+/// level meter.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Detection {
+    /// Level that starts speech.
+    pub start: f32,
+    /// Level that keeps speech going.
+    pub keep: f32,
+    /// How long the level must hold before it counts.
+    pub min_ms: u32,
+    /// How long speech lasts after the level drops.
+    pub hold_ms: u32,
+}
+
 /// Everything a client needs to draw the main page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
@@ -31,6 +45,8 @@ pub struct Status {
     pub talk_target: String,
     /// Ducking is paused.
     pub paused: bool,
+    /// The speech detector's settings in the profile in effect.
+    pub detection: Detection,
     /// Every configured app, in config order.
     pub apps: Vec<AppStatus>,
 }

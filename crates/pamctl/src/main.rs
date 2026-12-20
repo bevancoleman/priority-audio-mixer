@@ -6,8 +6,9 @@
 use std::{fmt::Write as _, process::ExitCode};
 
 use clap::{Parser, Subcommand};
+use futures_util::StreamExt;
 use pam_runtime::{
-    Status,
+    Detection, Status,
     ipc::{BUS_NAME, INTERFACE, OBJECT_PATH},
 };
 use zbus::{Connection, Proxy};
@@ -41,6 +42,9 @@ enum Command {
     Resume,
     /// Print the config the daemon is running on.
     Config,
+    /// Show a live level meter for each chat, with the speech thresholds drawn on it. Use it
+    /// with `set` to tune detection: type, speak, and watch where each lands. Ctrl-C to stop.
+    Levels,
     /// Change a profile setting and save it. Takes effect at once.
     ///
     /// Settings: speech_start, speech_keep, speech_min_ms, attack_ms, hold_ms, release_ms,
@@ -108,6 +112,7 @@ async fn run(command: Command) -> Result<(), String> {
                 .map_err(explain)?;
             println!("ducking resumed");
         }
+        Command::Levels => return levels(&proxy).await,
         Command::Set {
             key,
             value,
@@ -136,6 +141,54 @@ async fn run(command: Command) -> Result<(), String> {
     Ok(())
 }
 
+/// The live meter. Renews the daemon's 30 second lease while it runs, and re-reads the
+/// thresholds now and then so a `pamctl set` in another terminal shows up.
+async fn levels(proxy: &Proxy<'_>) -> Result<(), String> {
+    let mut signals = proxy.receive_signal("Levels").await.map_err(explain)?;
+    let watch = |on: bool| async move {
+        proxy
+            .call::<_, _, ()>("WatchLevels", &(on,))
+            .await
+            .map_err(explain)
+    };
+    watch(true).await?;
+    let mut detection = fetch_detection(proxy).await?;
+    let mut last_height = 0;
+    let mut renew = tokio::time::interval(std::time::Duration::from_secs(10));
+    let mut refresh = tokio::time::interval(std::time::Duration::from_secs(1));
+    println!("Speech starts at | and holds at : (settings of the profile in use). Ctrl-C to stop.");
+    loop {
+        tokio::select! {
+            Some(message) = signals.next() => {
+                let Ok((peaks,)) = message.body().deserialize::<(Vec<(String, f64)>,)>() else {
+                    continue;
+                };
+                let block = render_levels(&peaks, &detection);
+                if last_height > 0 {
+                    print!("\x1b[{last_height}A");
+                }
+                for line in block.lines() {
+                    println!("\x1b[2K{line}");
+                }
+                last_height = block.lines().count();
+            }
+            _ = renew.tick() => watch(true).await?,
+            _ = refresh.tick() => {
+                if let Ok(d) = fetch_detection(proxy).await {
+                    detection = d;
+                }
+            }
+            _ = tokio::signal::ctrl_c() => break,
+        }
+    }
+    watch(false).await
+}
+
+async fn fetch_detection(proxy: &Proxy<'_>) -> Result<Detection, String> {
+    let text: String = proxy.call("GetState", &()).await.map_err(explain)?;
+    Ok(parse(&text)?.detection)
+}
+
 fn parse(text: &str) -> Result<Status, String> {
     serde_json::from_str(text).map_err(|e| format!("the daemon sent something unexpected: {e}"))
 }
@@ -154,6 +207,52 @@ fn explain_text(text: &str) -> String {
     } else {
         text.to_owned()
     }
+}
+
+/// How wide the meter is, and what level its right edge is. Voices sit well under 0.5.
+const METER_WIDTH: u32 = 40;
+const METER_MAX: f64 = 0.5;
+
+/// One chat's meter: `#` up to the level, `|` at the start threshold and `:` at the keep one.
+fn meter(level: f64, detection: &Detection) -> String {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to the width
+    let cell = |x: f64| {
+        ((x / METER_MAX) * f64::from(METER_WIDTH))
+            .round()
+            .clamp(0.0, f64::from(METER_WIDTH)) as u32
+    };
+    let filled = cell(level);
+    let start = cell(f64::from(detection.start)).min(METER_WIDTH - 1);
+    let keep = cell(f64::from(detection.keep)).min(METER_WIDTH - 1);
+    (0..METER_WIDTH)
+        .map(|i| match (i == start, i == keep, i < filled) {
+            (true, _, _) => '|',
+            (_, true, _) => ':',
+            (_, _, true) => '#',
+            _ => '.',
+        })
+        .collect()
+}
+
+/// The text of one frame of `pamctl levels`.
+fn render_levels(peaks: &[(String, f64)], detection: &Detection) -> String {
+    let width = peaks.iter().map(|(id, _)| id.len()).max().unwrap_or(0);
+    let mut out = String::new();
+    for (id, level) in peaks {
+        let note = if *level >= f64::from(detection.start) {
+            "  over start"
+        } else if *level >= f64::from(detection.keep) {
+            "  over hold"
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            out,
+            "{id:<width$}  [{}] {level:.3}{note}",
+            meter(*level, detection)
+        );
+    }
+    out
 }
 
 fn percent(gain: f32) -> String {
@@ -220,6 +319,12 @@ mod tests {
             profile: "ops".into(),
             talk_target: "discord".into(),
             paused: false,
+            detection: Detection {
+                start: 0.12,
+                keep: 0.06,
+                min_ms: 250,
+                hold_ms: 500,
+            },
             apps: vec![
                 app("mumble", Role::Chat, 1, true, 1.0),
                 app("game", Role::Game, 1, false, 0.3),
@@ -240,6 +345,46 @@ mod tests {
         assert!(line("game").ends_with("lowered to 30%"));
         assert!(line("music").ends_with("playing"));
         assert!(line("discord").ends_with("not playing"));
+    }
+
+    #[test]
+    fn the_meter_fills_to_the_level_and_marks_the_thresholds() {
+        let d = status().detection;
+        let quiet = meter(0.0, &d);
+        assert_eq!(quiet.chars().count(), METER_WIDTH as usize);
+        assert_eq!(quiet.matches('#').count(), 0);
+        assert_eq!(quiet.matches('|').count(), 1);
+        assert_eq!(quiet.matches(':').count(), 1);
+        assert!(quiet.find(':') < quiet.find('|'), "keep is left of start");
+
+        let loud = meter(0.5, &d);
+        assert!(loud.ends_with('#'), "{loud}");
+        let voice = meter(0.19, &d);
+        let past_start = voice
+            .chars()
+            .skip(voice.find('|').unwrap() + 1)
+            .any(|c| c == '#');
+        assert!(
+            past_start,
+            "a 0.19 voice is drawn past the start mark: {voice}"
+        );
+    }
+
+    #[test]
+    fn a_frame_says_whether_each_chat_is_over_the_thresholds() {
+        let d = status().detection;
+        let text = render_levels(
+            &[
+                ("mumble".into(), 0.19),
+                ("discord".into(), 0.07),
+                ("other".into(), 0.0),
+            ],
+            &d,
+        );
+        let line = |id: &str| text.lines().find(|l| l.starts_with(id)).unwrap().to_owned();
+        assert!(line("mumble").ends_with("0.190  over start"), "{text}");
+        assert!(line("discord").ends_with("0.070  over hold"));
+        assert!(line("other").ends_with("0.000"));
     }
 
     #[test]

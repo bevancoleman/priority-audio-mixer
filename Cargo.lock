@@ -713,6 +713,7 @@ name = "pamctl"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "futures-util",
  "pam-config",
  "pam-runtime",
  "serde_json",
@@ -725,6 +726,7 @@ name = "pamd"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "futures-util",
  "notify",
  "pam-config",
  "pam-engine",

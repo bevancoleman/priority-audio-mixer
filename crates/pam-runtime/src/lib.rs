@@ -7,7 +7,7 @@ mod state;
 mod status;
 
 pub use state::{State, StateError};
-pub use status::{AppStatus, Status};
+pub use status::{AppStatus, Detection, Status};
 
 use std::collections::{HashMap, HashSet};
 
@@ -309,8 +309,34 @@ impl<G: Graph> Runtime<G> {
             profile: self.profile.id.clone(),
             talk_target: self.stack.target(&self.profile.default_target).to_owned(),
             paused: self.paused,
+            detection: Detection {
+                start: self.profile.speech_start,
+                keep: self.profile.speech_keep,
+                min_ms: self.profile.speech_min_ms,
+                hold_ms: self.profile.hold_ms,
+            },
             apps,
         }
+    }
+
+    /// The loudest recent peak of each chat's playback streams, in config order. This is what
+    /// the speech detector is fed, so a meter drawn from it shows what the detector sees.
+    #[must_use]
+    pub fn chat_levels(&self) -> Vec<(String, f32)> {
+        self.config
+            .apps
+            .iter()
+            .filter(|a| a.role == pam_config::Role::Chat)
+            .map(|a| {
+                let loudest = self
+                    .streams
+                    .iter()
+                    .filter(|(_, m)| m.app == a.id)
+                    .map(|(id, _)| self.levels.get(id).copied().unwrap_or(0.0))
+                    .fold(0.0, f32::max);
+                (a.id.clone(), loudest)
+            })
+            .collect()
     }
 
     /// Process events and time. Call at about 20 Hz.

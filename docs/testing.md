@@ -149,7 +149,8 @@ A profile switched with `pamctl` is saved to the config, so it is still the prof
 | T31 | `pamctl set speech_start 0.2`, then check `~/.config/priority-audio-mixer/config.toml`. | Log: `ops.speech_start = 0.2`. The file has the new number and all of your comments are still there. It applies at once, with no restart. |
 | T32 | `pamctl set speech_keep 0.9` | Refused with `speech levels must satisfy ...`, and the file is unchanged. |
 | T33 | `pamctl set duck.media 0.1 --profile casual` | Saved for that profile only. |
-| T34 | Type, then speak, adjusting `speech_start` and `speech_min_ms` with `pamctl set` until typing is ignored and your voice is not. | Each change takes effect on the next sound. The GUI will replace this with a live meter. |
+| T35 | Run `pamctl levels`, then speak, then type. | A live bar per chat. `:` marks where speech is held and `\|` where it starts. Your voice should reach well past `\|` (the line says `over start`), your typing should stay left of it. |
+| T34 | Type, then speak, adjusting `speech_start` and `speech_min_ms` with `pamctl set` until typing is ignored and your voice is not. | Each change takes effect on the next sound. Keep `pamctl levels` open in a second terminal and the markers move as you `set`. |
 
 Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`, `release_ms`,
 `duck.chat`, `duck.game`, `duck.media`. Levels are 0 to 1 and times are milliseconds.
