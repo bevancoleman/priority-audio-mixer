@@ -1,0 +1,18 @@
+[package]
+name = "pam-runtime"
+description = "Drives the engine from graph events for Priority Audio Mixer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pam-config = { path = "../pam-config" }
+pam-engine = { path = "../pam-engine" }
+pam-graph = { path = "../pam-graph" }
+tracing.workspace = true
+
+[lints]
+workspace = true
