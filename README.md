@@ -2,9 +2,9 @@
 
 Automatic audio ducking for KDE Plasma on CachyOS and Arch. Pick who you talk to with a hotkey, and everything of lower priority ducks on its own: game, background music and lower-ranked voice chats.
 
-> **Status: pre-alpha.** The design is final, the code is being built milestone by milestone. Nothing here controls audio yet. See [`docs/design.md`](docs/design.md) and the [spike results](docs/spikes.md).
+> **Status: alpha, command line only.** The daemon (`pamd`) ducks, routes the microphone, handles hotkeys, repairs itself after a crash and applies config edits live. `pamctl` controls and tunes it. The Kirigami GUI is not built yet. Expect rough edges: see [the manual test guide](docs/testing.md) for what has been checked and what has not.
 
-## What it will do
+## What it does
 
 - Give every audio app a role: game, media or voice chat, and rank your voice chats (for example Mumble above Discord).
 - Send your microphone to exactly one chat at a time, switched by a hold or toggle hotkey.
@@ -25,6 +25,22 @@ systemctl --user enable --now pamd.service
 ```
 
 An AUR package is planned.
+
+## Quick start
+
+```sh
+cp crates/pam-config/default.toml ~/.config/priority-audio-mixer/config.toml   # then edit the app rules
+pamd --check          # validates the config
+pamd                  # or: systemctl --user enable --now pamd.service
+pamctl status         # profile, who has the microphone, what each app is doing
+pamctl check          # setup problems, with the fix under each
+pamctl tune           # picks the speech thresholds from 5 s of typing and 5 s of talking
+pamctl levels         # live level meter with the thresholds drawn on it
+pamctl set speech_start 0.15      # change a setting; comments in your config are kept
+pamctl profile casual             # switch profile (saved)
+```
+
+Edits to the config file apply while the daemon runs. Stopping the daemon puts every volume and microphone back, and if it dies instead, the next start repairs what it left.
 
 ## Build from source
 
