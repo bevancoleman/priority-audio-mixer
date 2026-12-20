@@ -142,7 +142,7 @@ The daemon continuously computes a target gain and a mute state for every stream
 
 1. **Ranking.** Chats rank by the active profile’s `priority` list, highest first. Game ranks below every chat, and Media ranks below Game.
 2. **Triggers.** A chat is a trigger while speech is detected on its playback streams, which are the streams you hear. A chat is also a trigger while a `talk-to` hotkey targeting it is active and the profile has `duck_while_talking = true`. Game and Media are never triggers.
-3. **Target gain.** For a source S that is not itself a trigger, gain(S) is the lowest duck level, for S’s role, among the active triggers that rank above S. A source is never ducked by a trigger that ranks below it.
+3. **Target gain.** For any source S, including a chat that is itself a trigger, gain(S) is the lowest duck level, for S’s role, among the active triggers that rank above S. A source is never ducked by a trigger that ranks below it.
 4. **Speech detection.** Energy-based detection with hysteresis: the level needed to start speech is higher than the level needed to keep it, and a hold time bridges short pauses. Thresholds are per chat.
 5. **Fades.** Gain changes follow a smooth curve. Starting values: attack 80 ms, hold 500 ms, release 700 ms. All three are profile settings.
 6. **Base volume.** The applied volume is base × gain, where base is the volume the user last set. If a stream’s volume changes and the app did not cause it, the app takes the new value as the base (observed value divided by the current gain). The user can always move a slider by hand.
