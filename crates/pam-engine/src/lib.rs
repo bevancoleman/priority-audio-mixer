@@ -8,12 +8,14 @@
 mod ducking;
 mod fade;
 mod speech;
+mod talk;
 mod types;
 mod volume;
 
 pub use ducking::{App, DuckLevels, Profile, target_gain};
 pub use fade::Fader;
 pub use speech::{SpeechDetector, SpeechParams};
+pub use talk::{Delta, Effect, Entry, HotkeyStack, Mode, MuteTracker, capture_muted};
 pub use types::{Direction, StreamId, StreamProps};
 pub use volume::{SetVolume, VolumeTracker};
 
