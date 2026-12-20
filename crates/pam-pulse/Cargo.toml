@@ -1,0 +1,19 @@
+[package]
+name = "pam-pulse"
+description = "libpulse backend for the Graph trait (PipeWire through pipewire-pulse)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+libpulse-binding.workspace = true
+pam-engine = { path = "../pam-engine" }
+pam-graph = { path = "../pam-graph" }
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
