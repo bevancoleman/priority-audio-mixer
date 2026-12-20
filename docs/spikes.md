@@ -22,7 +22,7 @@ Spec: `docs/design-spec.md`. M1 does not start until every spike below is record
 
 | Spike | Status | Result |
 | --- | --- | --- |
-| M0.1 Portal press/release | TODO, needs user at keyboard | |
+| M0.1 Portal press/release | PASS | 100/100 F9 and 92/92 F10 cycles delivered both events. Release arrived with evdev (median 0 ms, max 2 ms). A key already owned by another app is never delivered, though the bind reports success |
 | M0.2 Per-stream volume and mute | PASS for synthetic streams | `pipewire` 0.10.1 writes and reads back. Not yet tried on real Discord and Mumble |
 | M0.3 Kirigami + cxx-qt | PASS | cxx-qt 0.10.0, cargo only, 80 s clean build. Run offscreen only |
 | M0.4 Mumble rpc | TODO, needs Mumble running | |
@@ -40,6 +40,17 @@ Code: `spikes/m02-pipewire`. Test stream: `pw-cat -p tone.wav --properties='appl
 - **Ids differ.** Pulse sink-input index and PipeWire node id are different numbers. Match on properties.
 - **WirePlumber restores volumes by app.** A stream restarted under the same `application.name` came back at exactly the last volume set (0.4 -> 0.063997). A ducked app that restarts therefore returns ducked. See the base-volume rule in `docs/design.md`.
 - Not covered: whether Discord and Mumble honor the writes audibly.
+
+## M0.1: portal press and release
+
+Code: `spikes/m01-hotkeys` (`ashpd` 0.14.3 with the `global_shortcuts` feature, plus a passive `evdev` reader that grabs nothing). Plasma 6.8.4, user pressing F9 and F10 by hand.
+
+- **Release events are reliable.** Run 2: F9 portal down 100 and up 100, evdev down 100 and up 100. F10 portal 92 and 92, evdev 92 and 92. Run 1 had F10 at 262 and 262. No lost events.
+- **Latency.** The portal release arrived with the evdev release: median 0 ms, max 2 ms. The 50 ms limit is met with a wide margin.
+- **Bind success does not mean delivery.** In run 1 Discord had registered a global shortcut on F9 (`discord-toggle-mute=F9` in `kglobalshortcutsrc`). The portal reported `m01-f9 -> F9` as bound, but not one F9 event arrived, while evdev saw all 245 presses. KDE gave the key to the app that registered it first. This is scenario D11 for real. After the user removed Discord's binding, F9 delivered 100 of 100.
+  - Design consequence: S5 and the hotkey Test must judge a hotkey by events actually received, not by the bind result. A conflict is shown as "bound, but no events arrived", with a hint to look for another app using the key.
+- **evdev works as the fallback.** It saw every press of a key that another app owned, and it did not stop other apps seeing the key. The input group is enough.
+- **Not covered: M0.5.** Whether Mumble's own F10 binding keeps working while this app also holds F10 needs Mumble open.
 
 ## M0.6: speech detection cost
 

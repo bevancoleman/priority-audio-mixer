@@ -1,0 +1,13 @@
+[package]
+name = "m01-hotkeys"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+ashpd = { version = "0.14.3", features = ["global_shortcuts"] }
+evdev = { version = "0.13.2", features = ["tokio"] }
+futures-util = "0.3"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "time", "signal", "sync"] }
