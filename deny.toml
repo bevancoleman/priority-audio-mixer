@@ -19,6 +19,7 @@ allow = [
   "Zlib",
   "MPL-2.0",
   "CC0-1.0",
+  "BSL-1.0", # Boost: permissive, like MIT. Used by xxhash-rust, via the file watcher.
 ]
 
 [bans]

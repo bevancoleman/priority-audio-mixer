@@ -1,7 +1,10 @@
 //! One step of the daemon: tick the runtime, run its commands, keep the state file current.
 //! Generic over the graph so it runs against `FakeGraph` in tests.
 
-use std::{path::PathBuf, process::Command as Process};
+use std::{
+    path::{Path, PathBuf},
+    process::Command as Process,
+};
 
 use pam_config::{Config, TalkControl};
 use pam_graph::Graph;
@@ -43,6 +46,32 @@ impl<G: Graph> Daemon<G> {
             self.run(&command);
         }
         self.save();
+    }
+
+    /// The config file changed: load it and switch to it (C8). A file that is broken, or gone,
+    /// leaves the running config alone and says why.
+    pub fn reload(&mut self, path: &Path, now_ms: u64) {
+        let config = match files::load_config(Some(path)) {
+            Ok((config, files::Source::File(_))) => config,
+            Ok(_) => {
+                tracing::warn!("config file is gone, keeping the current config");
+                return;
+            }
+            Err(e) => {
+                tracing::error!("config not reloaded, still using the old one:\n{e}");
+                return;
+            }
+        };
+        if config == self.config {
+            return;
+        }
+        if config.hotkeys != self.config.hotkeys {
+            tracing::warn!("hotkey changes take effect after a restart");
+        }
+        self.runtime.set_config(&config, now_ms);
+        self.config = config;
+        self.save();
+        tracing::info!("config reloaded");
     }
 
     /// A hotkey went down or up.
@@ -228,5 +257,80 @@ mod tests {
         assert!((d.runtime().graph().stream(music).unwrap().volume - 1.0).abs() < 0.01);
         assert!(files::load_state(&path).is_empty(), "A1: file cleared");
         assert!(snapshot(&d).is_empty());
+    }
+
+    /// Duck music with a rule that matches `binary`, then reload with rules for `other`.
+    fn reload_rig(name: &str) -> (Daemon<FakeGraph>, PathBuf, pam_engine::StreamId) {
+        let dir = std::env::temp_dir().join(format!("pamd-reload-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        std::fs::write(&file, pam_config::DEFAULT_TOML).unwrap();
+        let mut graph = FakeGraph::new();
+        let player = graph.add_stream(Direction::Playback, props("someplayer"), 0.8, false);
+        let d = Daemon::new(graph, config(), None);
+        (d, file, player)
+    }
+
+    #[test]
+    fn an_edited_config_file_takes_effect_without_a_restart() {
+        let (mut d, file, player) = reload_rig("edit");
+        let mumble = d.runtime().graph().add_stream(
+            Direction::Playback,
+            StreamProps {
+                name: Some("Mumble".into()),
+                ..StreamProps::default()
+            },
+            1.0,
+            false,
+        );
+        d.runtime().graph().level(mumble, 0.5);
+        let mut now = 0;
+        let mut run = |d: &mut Daemon<FakeGraph>, ms: u64| {
+            for _ in 0..ms / 50 {
+                now += 50;
+                d.step(now);
+            }
+            now
+        };
+        run(&mut d, 1000);
+        let volume = |d: &mut Daemon<FakeGraph>| d.runtime().graph().stream(player).unwrap().volume;
+        assert!(
+            (volume(&mut d) - 0.8).abs() < 0.01,
+            "no rule matches it yet"
+        );
+
+        let edited = pam_config::DEFAULT_TOML.replace("spotify|vlc", "someplayer");
+        assert_ne!(
+            edited,
+            pam_config::DEFAULT_TOML,
+            "the edit changed the music rule"
+        );
+        std::fs::write(&file, edited).unwrap();
+        let at = run(&mut d, 0);
+        d.reload(&file, at);
+        run(&mut d, 1000);
+        assert!(
+            (volume(&mut d) - 0.8 * 0.20).abs() < 0.02,
+            "the player is now music, ducked under Mumble"
+        );
+    }
+
+    #[test]
+    fn a_broken_edit_keeps_the_running_config() {
+        let (mut d, file, _) = reload_rig("broken");
+        let before = d.config.clone();
+        std::fs::write(&file, "version = 1\nactive_profile = \n").unwrap();
+        d.reload(&file, 100);
+        assert_eq!(d.config, before);
+    }
+
+    #[test]
+    fn a_deleted_config_file_keeps_the_running_config() {
+        let (mut d, file, _) = reload_rig("deleted");
+        let before = d.config.clone();
+        std::fs::remove_file(&file).unwrap();
+        d.reload(&file, 100);
+        assert_eq!(d.config, before);
     }
 }

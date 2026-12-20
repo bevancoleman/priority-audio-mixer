@@ -2,6 +2,7 @@
 
 mod daemon;
 mod files;
+mod watch;
 
 use std::{path::PathBuf, time::Duration};
 
@@ -34,6 +35,9 @@ struct Args {
 
 /// Seconds to tick at: 20 Hz is plenty for speech detection and 80 ms fades.
 const TICK: Duration = Duration::from_millis(50);
+
+/// How long a config file must stay quiet before it is read again.
+const RELOAD_SETTLE: Duration = Duration::from_millis(300);
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
@@ -92,13 +96,29 @@ async fn main() -> std::process::ExitCode {
             );
         }
     });
-    run(Daemon::new(graph, config, state_path), rx).await;
+    // Edits to the config file apply while running. A path that does not exist yet is not
+    // watched, so creating the first config needs one restart.
+    let (reload_tx, reload_rx) = tokio::sync::mpsc::unbounded_channel();
+    let watcher = config_path
+        .as_deref()
+        .filter(|p| p.exists())
+        .and_then(|p| watch::watch(p, reload_tx));
+    let reload = config_path.filter(|_| watcher.is_some());
+    run(
+        Daemon::new(graph, config, state_path),
+        rx,
+        reload_rx,
+        reload,
+    )
+    .await;
     std::process::ExitCode::SUCCESS
 }
 
 async fn run<G: Graph>(
     mut daemon: Daemon<G>,
     mut hotkeys: tokio::sync::mpsc::UnboundedReceiver<pam_hotkeys::KeyEvent>,
+    mut saved: tokio::sync::mpsc::UnboundedReceiver<()>,
+    config_path: Option<PathBuf>,
 ) {
     let (Ok(mut term), Ok(mut int)) = (
         signal(SignalKind::terminate()),
@@ -110,8 +130,23 @@ async fn run<G: Graph>(
     let start = Instant::now();
     let mut ticker = interval(TICK);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    // Saving a file often raises several events. Wait for them to settle, without pausing the
+    // ticker.
+    let mut reload_at: Option<Instant> = None;
     loop {
         tokio::select! {
+            Some(()) = saved.recv() => {
+                reload_at = Some(Instant::now() + RELOAD_SETTLE);
+            }
+            () = async { tokio::time::sleep_until(reload_at.unwrap_or_else(Instant::now)).await },
+                if reload_at.is_some() =>
+            {
+                reload_at = None;
+                if let Some(path) = &config_path {
+                    let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    daemon.reload(path, ms);
+                }
+            }
             _ = ticker.tick() => {
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                 daemon.step(ms);
