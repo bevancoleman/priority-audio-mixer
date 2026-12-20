@@ -197,6 +197,18 @@ impl MuteTracker {
         );
     }
 
+    /// A stream appeared muted by the engine's previous run, which crashed (C4). It is ours, so
+    /// the next change of target unmutes it.
+    pub fn add_stream_ours(&mut self, id: StreamId) {
+        self.streams.insert(
+            id,
+            MuteState {
+                actual: true,
+                ours: true,
+            },
+        );
+    }
+
     /// The stream is gone.
     pub fn remove_stream(&mut self, id: StreamId) {
         self.streams.remove(&id);

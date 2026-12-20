@@ -2,6 +2,10 @@
 //! passage of time into volume writes. It reads no clock. The caller passes `now_ms` to
 //! [`Runtime::tick`], so every scenario runs as a plain test against `FakeGraph`.
 
+mod state;
+
+pub use state::{State, StateError};
+
 use std::collections::{HashMap, HashSet};
 
 use pam_config::{Action, AppConfig, Config, HotkeyMode, Matcher, ProfileConfig, TalkControl};
@@ -83,6 +87,8 @@ pub struct Runtime<G: Graph> {
     profile: ProfileConfig,
     tracker: VolumeTracker,
     config: Config,
+    last_saved: State,
+    recovering_mutes: HashSet<String>,
     base_profile: String,
     hotkeys: HashMap<String, HotkeyDef>,
     stack: HotkeyStack,
@@ -111,12 +117,24 @@ impl<G: Graph> Runtime<G> {
     /// If `config.active_profile` names no profile. Validate first.
     #[must_use]
     pub fn new(graph: G, config: &Config) -> Self {
+        Self::with_state(graph, config, &State::default())
+    }
+
+    /// Start after a crashed run that left `saved` behind (A1, C4). Lowered apps get their base
+    /// back when their streams appear, and mutes the old run set are taken over and lifted.
+    ///
+    /// # Panics
+    /// As for [`Runtime::new`].
+    #[must_use]
+    pub fn with_state(graph: G, config: &Config, saved: &State) -> Self {
         let profile = Self::find_profile(config);
         let apps = Self::apps_of(config);
         let mut rt = Self {
             graph,
             matcher: Matcher::new(config),
             config: config.clone(),
+            last_saved: State::default(),
+            recovering_mutes: HashSet::new(),
             base_profile: config.active_profile.clone(),
             hotkeys: Self::hotkeys_of(config),
             stack: HotkeyStack::new(),
@@ -138,8 +156,42 @@ impl<G: Graph> Runtime<G> {
             warned_ambiguous: HashSet::new(),
             paused: false,
         };
+        for v in &saved.lowered {
+            rt.tracker.seed(v);
+        }
+        rt.recovering_mutes = saved.muted_apps.iter().cloned().collect();
+        rt.last_saved = saved.clone();
         rt.rebuild_detectors();
         rt
+    }
+
+    /// What a successor needs if this run dies now.
+    #[must_use]
+    pub fn snapshot(&self) -> State {
+        let mut muted_apps: Vec<String> = self
+            .captures
+            .iter()
+            .filter(|(id, _)| self.mutes.is_ours(**id))
+            .map(|(_, m)| m.app.clone())
+            .collect();
+        muted_apps.extend(self.recovering_mutes.iter().cloned());
+        muted_apps.sort();
+        muted_apps.dedup();
+        State {
+            version: State::VERSION,
+            lowered: self.tracker.lowered_apps(),
+            muted_apps,
+        }
+    }
+
+    /// The state to write to disk, if it changed since the last call. Write it whenever this
+    /// returns `Some`, and write an empty one after [`Runtime::shutdown`] (C10).
+    pub fn take_state_change(&mut self) -> Option<State> {
+        let now = self.snapshot();
+        (now != self.last_saved).then(|| {
+            self.last_saved = now.clone();
+            now
+        })
     }
 
     fn find_profile(config: &Config) -> ProfileConfig {
@@ -410,7 +462,11 @@ impl<G: Graph> Runtime<G> {
         if !can_mute {
             return;
         }
-        self.mutes.add_stream(info.id, info.muted);
+        if info.muted && self.recovering_mutes.remove(&app) {
+            self.mutes.add_stream_ours(info.id);
+        } else {
+            self.mutes.add_stream(info.id, info.muted);
+        }
         self.captures.insert(info.id, Managed { app });
         self.apply_mutes();
     }

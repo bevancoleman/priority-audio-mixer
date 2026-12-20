@@ -40,6 +40,17 @@ fn close(a: f32, b: f32) -> bool {
     (a - b).abs() <= EPSILON
 }
 
+/// What must survive a daemon crash for one app: it was lowered, and from what.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppVolume {
+    /// App id.
+    pub app: String,
+    /// The volume the user set.
+    pub base: f32,
+    /// The volume the engine last wrote.
+    pub last_applied: f32,
+}
+
 /// Tracks base and applied volume per stream.
 #[derive(Debug, Default)]
 pub struct VolumeTracker {
@@ -150,6 +161,36 @@ impl VolumeTracker {
         ids.into_iter()
             .filter_map(|id| self.apply(id, 1.0))
             .collect()
+    }
+
+    /// Apps that are lowered right now, for the state file (C4). Apps at their base are left
+    /// out: there is nothing to recover.
+    #[must_use]
+    pub fn lowered_apps(&self) -> Vec<AppVolume> {
+        let mut v: Vec<AppVolume> = self
+            .apps
+            .iter()
+            .filter(|(_, m)| !close(m.base, m.last_applied))
+            .map(|(app, m)| AppVolume {
+                app: app.clone(),
+                base: m.base,
+                last_applied: m.last_applied,
+            })
+            .collect();
+        v.sort_by(|a, b| a.app.cmp(&b.app));
+        v
+    }
+
+    /// Load what a crashed run recorded. A stream of that app that appears at `last_applied`
+    /// gets `base` back, through the same path as a restart (A1, A7).
+    pub fn seed(&mut self, saved: &AppVolume) {
+        self.apps.insert(
+            saved.app.clone(),
+            AppMemory {
+                base: saved.base.clamp(0.0, 1.0),
+                last_applied: saved.last_applied.clamp(0.0, 1.0),
+            },
+        );
     }
 
     /// Base volume of a stream, if it is tracked.
@@ -287,5 +328,34 @@ mod tests {
         w.sort_by_key(|w| w.stream);
         assert!(approx(w[0].volume, 0.9) && approx(w[1].volume, 0.7));
         assert!(t.restore_all().is_empty(), "idempotent");
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::assert_is_empty)] // `is_empty()` reads better than comparing to an empty list
+mod state_tests {
+    use super::*;
+
+    #[test]
+    fn a1_crash_recovery_restores_the_recorded_base() {
+        // Run one: Discord is ducked to 0.35, then the daemon dies.
+        let mut before = VolumeTracker::new();
+        before.add_stream(StreamId(1), "discord", 1.0, 1.0);
+        before.apply_gain("discord", 0.35);
+        let saved = before.lowered_apps();
+        assert_eq!(saved.len(), 1);
+        // Run two: Discord is still at 0.35 when the new daemon starts.
+        let mut after = VolumeTracker::new();
+        after.seed(&saved[0]);
+        let w = after.add_stream(StreamId(1), "discord", 0.35, 1.0).unwrap();
+        assert!((w.volume - 1.0).abs() < 1e-6);
+        assert!(after.lowered_apps().is_empty(), "nothing left to recover");
+    }
+
+    #[test]
+    fn apps_at_base_are_not_recorded() {
+        let mut t = VolumeTracker::new();
+        t.add_stream(StreamId(1), "game", 0.8, 1.0);
+        assert!(t.lowered_apps().is_empty());
     }
 }
