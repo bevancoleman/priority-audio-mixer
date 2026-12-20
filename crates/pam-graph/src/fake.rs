@@ -13,6 +13,10 @@ pub struct Behavior {
     pub ignore_writes: bool,
     /// After every volume write the "app" sets this volume itself (F2).
     pub app_resets_volume_to: Option<f32>,
+    /// Writes take effect this many `poll_events` calls later, as on a real server. A read
+    /// straight after a write still sees the old value, and with 2 or more the echo of one write
+    /// arrives after the next write has been made, as happens during a fade.
+    pub lag: u8,
     /// The server is away. Every call fails with [`GraphError::Disconnected`].
     pub disconnected: bool,
 }
@@ -32,6 +36,7 @@ pub struct FakeGraph {
     streams: BTreeMap<StreamId, StreamInfo>,
     events: VecDeque<GraphEvent>,
     next_id: u64,
+    delayed: Vec<(StreamId, f32, u8)>,
     /// Misbehavior switches.
     pub behavior: Behavior,
     /// Every write attempted, including ones that had no effect.
@@ -140,6 +145,10 @@ impl Graph for FakeGraph {
             return Ok(());
         }
         let stored = self.behavior.app_resets_volume_to.unwrap_or(volume);
+        if self.behavior.lag > 0 {
+            self.delayed.push((id, stored, self.behavior.lag));
+            return Ok(());
+        }
         if let Some(s) = self.streams.get_mut(&id) {
             s.volume = stored;
         }
@@ -171,6 +180,14 @@ impl Graph for FakeGraph {
     }
 
     fn poll_events(&mut self) -> Vec<GraphEvent> {
+        for (id, volume, left) in std::mem::take(&mut self.delayed) {
+            if left > 1 {
+                self.delayed.push((id, volume, left - 1));
+            } else if let Some(s) = self.streams.get_mut(&id) {
+                s.volume = volume;
+                self.events.push_back(GraphEvent::Volume(id, volume));
+            }
+        }
         self.events.drain(..).collect()
     }
 }

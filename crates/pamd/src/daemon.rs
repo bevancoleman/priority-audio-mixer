@@ -1,0 +1,191 @@
+//! One step of the daemon: tick the runtime, run its commands, keep the state file current.
+//! Generic over the graph so it runs against `FakeGraph` in tests.
+
+use std::{path::PathBuf, process::Command as Process};
+
+use pam_config::{Config, TalkControl};
+use pam_graph::Graph;
+use pam_runtime::{Command, Finding, Runtime};
+
+use crate::files;
+
+pub struct Daemon<G: Graph> {
+    runtime: Runtime<G>,
+    config: Config,
+    state_path: Option<PathBuf>,
+}
+
+impl<G: Graph> Daemon<G> {
+    /// Start, repairing whatever a crashed run left in the state file (A1, C4).
+    pub fn new(graph: G, config: Config, state_path: Option<PathBuf>) -> Self {
+        let saved = state_path
+            .as_deref()
+            .map(files::load_state)
+            .unwrap_or_default();
+        if !saved.is_empty() {
+            tracing::warn!("a previous run left volumes lowered or microphones muted, repairing");
+        }
+        let runtime = Runtime::with_state(graph, &config, &saved);
+        Self {
+            runtime,
+            config,
+            state_path,
+        }
+    }
+
+    /// Process events and time. Call about 20 times a second.
+    pub fn step(&mut self, now_ms: u64) {
+        for finding in self.runtime.tick(now_ms) {
+            log_finding(&finding);
+        }
+        for command in self.runtime.take_commands() {
+            self.run(&command);
+        }
+        self.save();
+    }
+
+    /// Restore every volume and microphone, then leave an empty state file (C3, C10).
+    pub fn shutdown(&mut self) {
+        self.runtime.shutdown();
+        self.save();
+    }
+
+    #[cfg(test)]
+    pub fn runtime(&mut self) -> &mut Runtime<G> {
+        &mut self.runtime
+    }
+
+    fn save(&mut self) {
+        let Some(path) = &self.state_path else { return };
+        if let Some(state) = self.runtime.take_state_change()
+            && let Err(e) = files::save_state(path, &state)
+        {
+            tracing::warn!("could not write {}: {e}", path.display());
+        }
+    }
+
+    /// Run `mumble rpc starttalking` and its pair for chats that have that control (D1). The
+    /// process is started and left to finish on its own thread, so a slow call never delays
+    /// ducking.
+    fn run(&self, command: &Command) {
+        let (chat, verb) = match command {
+            Command::StartTalking(c) => (c, "starttalking"),
+            Command::StopTalking(c) => (c, "stoptalking"),
+        };
+        let has_rpc = self
+            .config
+            .apps
+            .iter()
+            .any(|a| &a.id == chat && a.talk_control.contains(&TalkControl::MumbleRpc));
+        if !has_rpc {
+            return;
+        }
+        std::thread::spawn(
+            move || match Process::new("mumble").args(["rpc", verb]).status() {
+                Ok(s) if s.success() => {}
+                Ok(s) => tracing::warn!("mumble rpc {verb} exited with {s}"),
+                Err(e) => tracing::warn!("mumble rpc {verb} could not run: {e}"),
+            },
+        );
+    }
+}
+
+fn log_finding(f: &Finding) {
+    match f {
+        Finding::AmbiguousMatch { winner, also } => {
+            tracing::warn!("a stream matches several apps, using `{winner}` (also: {also:?})");
+        }
+        Finding::CannotControl { app, gave_up } => {
+            if *gave_up {
+                tracing::warn!("`{app}` keeps changing its own volume, no longer fighting it");
+            } else {
+                tracing::warn!("could not control `{app}`'s volume");
+            }
+        }
+        Finding::TargetNotRunning { chat } => tracing::warn!("`{chat}` is not running"),
+    }
+}
+
+/// What the state file would hold, for tests.
+#[cfg(test)]
+pub fn snapshot<G: Graph>(d: &Daemon<G>) -> pam_runtime::State {
+    d.runtime.snapshot()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pam_engine::{Direction, StreamProps};
+    use pam_graph::fake::FakeGraph;
+    use pam_runtime::State;
+
+    fn props(binary: &str) -> StreamProps {
+        StreamProps {
+            binary: Some(binary.into()),
+            ..StreamProps::default()
+        }
+    }
+
+    fn temp_state(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("pamd-daemon-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d.join("state.json")
+    }
+
+    fn config() -> Config {
+        files::parse_config(pam_config::DEFAULT_TOML).unwrap()
+    }
+
+    #[test]
+    fn ducking_writes_a_state_file_and_shutdown_empties_it() {
+        let path = temp_state("duck");
+        let mut graph = FakeGraph::new();
+        let mumble = graph.add_stream(
+            Direction::Playback,
+            StreamProps {
+                name: Some("Mumble".into()),
+                ..StreamProps::default()
+            },
+            1.0,
+            false,
+        );
+        let music = graph.add_stream(Direction::Playback, props("spotify"), 1.0, false);
+        let mut d = Daemon::new(graph, config(), Some(path.clone()));
+        d.step(50);
+        d.runtime().graph().level(mumble, 0.5);
+        for n in 2..40 {
+            d.step(n * 50);
+        }
+        assert!(d.runtime().graph().stream(music).unwrap().volume < 0.3);
+        let on_disk = files::load_state(&path);
+        assert_eq!(on_disk.lowered.len(), 1, "music is lowered and recorded");
+        assert_eq!(on_disk.lowered[0].app, "music");
+
+        d.shutdown();
+        assert!((d.runtime().graph().stream(music).unwrap().volume - 1.0).abs() < 0.01);
+        assert!(files::load_state(&path).is_empty(), "C10");
+    }
+
+    #[test]
+    fn a_state_file_from_a_crashed_run_is_repaired_at_start() {
+        let path = temp_state("repair");
+        // The dead run left music lowered to 0.2 from 1.0.
+        let mut crashed = State::default();
+        crashed.lowered.push(pam_engine::AppVolume {
+            app: "music".into(),
+            base: 1.0,
+            last_applied: 0.2,
+        });
+        files::save_state(&path, &crashed).unwrap();
+
+        let mut graph = FakeGraph::new();
+        let music = graph.add_stream(Direction::Playback, props("spotify"), 0.2, false);
+        let mut d = Daemon::new(graph, config(), Some(path.clone()));
+        for n in 1..10 {
+            d.step(n * 50);
+        }
+        assert!((d.runtime().graph().stream(music).unwrap().volume - 1.0).abs() < 0.01);
+        assert!(files::load_state(&path).is_empty(), "A1: file cleared");
+        assert!(snapshot(&d).is_empty());
+    }
+}

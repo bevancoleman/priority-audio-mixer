@@ -1,0 +1,73 @@
+# Priority Audio Mixer: default configuration.
+#
+# Copy this file to ~/.config/priority-audio-mixer/config.toml and edit it. Without that file
+# the daemon runs on exactly this text.
+#
+# Volumes are fractions of each app's own volume: chat = 0.35 means "lower to 35%".
+version = 1
+active_profile = "ops"
+
+[[apps]]
+id = "discord"
+label = "Discord"
+role = "chat"
+talk_control = ["capture-mute"]
+# Not yet checked against a real Discord call (spike M0.7).
+match = [{ binary = "discord|vesktop" }, { name = "webrtc voiceengine" }]
+
+[[apps]]
+id = "mumble"
+label = "Mumble"
+role = "chat"
+talk_control = ["capture-mute", "mumble-rpc"]
+# Mumble's PipeWire streams carry no process binary, only the name "Mumble" (spike M0.7).
+match = [{ name = "^mumble$" }, { binary = "^mumble$" }]
+
+[[apps]]
+id = "game"
+label = "Game"
+role = "game"
+# Replace with your game's process name, or assign it later in the app.
+match = [{ binary = "your-game-binary" }]
+
+[[apps]]
+id = "music"
+label = "Background music"
+role = "media"
+match = [{ binary = "spotify|vlc" }]
+
+[[profiles]]
+id = "ops"
+label = "Command and control"
+default_target = "discord"
+priority = ["mumble", "discord"]   # highest first; game and media always rank below chats
+duck_while_talking = true          # lower-priority chats duck while you transmit
+duck = { chat = 0.35, game = 0.30, media = 0.20 }
+
+[[profiles]]
+id = "casual"
+label = "Casual"
+default_target = "discord"
+priority = ["discord", "mumble"]
+duck = { chat = 0.50, game = 0.50, media = 0.35 }
+
+[[hotkeys]]
+id = "talk-mumble"
+label = "Talk to Mumble"
+mode = "hold"
+trigger = "F9"
+action = { kind = "talk-to", chat = "mumble", rpc = true }
+
+[[hotkeys]]
+id = "whisper-mumble"
+label = "Mumble whisper/shout"
+mode = "hold"
+trigger = "F10"
+action = { kind = "talk-to", chat = "mumble", rpc = false }
+
+[[hotkeys]]
+id = "casual-mode"
+label = "Casual mode"
+mode = "toggle"
+trigger = ""                       # unbound until you pick a key
+action = { kind = "profile", profile = "casual" }

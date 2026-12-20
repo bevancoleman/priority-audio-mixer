@@ -71,10 +71,13 @@ struct HotkeyDef {
     effect: Effect,
 }
 
+/// Writes to one stream that have not been checked yet.
 #[derive(Debug)]
 struct Pending {
     stream: StreamId,
-    expected: f32,
+    /// Recent writes, oldest first. During a fade a new one goes out every tick, and the server
+    /// answers a little behind, so any of them is an acceptable reading.
+    writes: Vec<f32>,
     due_ms: u64,
 }
 
@@ -547,11 +550,11 @@ impl<G: Graph> Runtime<G> {
             // A stream written every tick (mid-fade) keeps its earliest due time, or it would
             // never be checked.
             if let Some(p) = self.pending.iter_mut().find(|p| p.stream == w.stream) {
-                p.expected = w.volume;
+                p.writes.push(w.volume);
             } else {
                 self.pending.push(Pending {
                     stream: w.stream,
-                    expected: w.volume,
+                    writes: vec![w.volume],
                     due_ms: now_ms + READBACK_MS,
                 });
             }
@@ -569,7 +572,10 @@ impl<G: Graph> Runtime<G> {
             let Ok(actual) = self.graph.read_volume(p.stream) else {
                 continue;
             };
-            if (actual - p.expected).abs() <= TOLERANCE {
+            let Some(&expected) = p.writes.last() else {
+                continue;
+            };
+            if p.writes.iter().any(|w| (actual - w).abs() <= TOLERANCE) {
                 self.mismatches.remove(&p.stream);
                 continue;
             }
@@ -593,7 +599,7 @@ impl<G: Graph> Runtime<G> {
                 self.write(
                     SetVolume {
                         stream: p.stream,
-                        volume: p.expected,
+                        volume: expected,
                     },
                     now_ms,
                 );
@@ -604,3 +610,72 @@ impl<G: Graph> Runtime<G> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod lag_tests {
+    use super::*;
+    use pam_config::Config;
+    use pam_engine::StreamProps;
+    use pam_graph::fake::FakeGraph;
+
+    const CONFIG: &str = r#"
+version = 1
+active_profile = "p"
+[[apps]]
+id = "chat"
+label = "Chat"
+role = "chat"
+match = [{ name = "chat" }]
+[[apps]]
+id = "music"
+label = "Music"
+role = "media"
+match = [{ name = "music" }]
+[[profiles]]
+id = "p"
+label = "P"
+default_target = "chat"
+priority = ["chat"]
+duck = { chat = 0.35, game = 0.30, media = 0.20 }
+"#;
+
+    fn named(n: &str) -> StreamProps {
+        StreamProps {
+            name: Some(n.into()),
+            ..StreamProps::default()
+        }
+    }
+
+    /// The real server answers a tick late. A fade must neither be mistaken for the user
+    /// moving the slider nor be given up on by read-back.
+    #[test]
+    fn a_fade_on_a_server_that_answers_late_completes_and_keeps_its_base() {
+        let mut graph = FakeGraph::new();
+        graph.behavior.lag = 2;
+        let chat = graph.add_stream(Direction::Playback, named("chat"), 1.0, false);
+        let music = graph.add_stream(Direction::Playback, named("music"), 1.0, false);
+        let config = Config::from_toml(CONFIG).unwrap();
+        let mut rt = Runtime::new(graph, &config);
+        let mut now = 0;
+        let mut findings = Vec::new();
+        let mut run = |rt: &mut Runtime<FakeGraph>, ms: u64| {
+            for _ in 0..ms / 50 {
+                now += 50;
+                findings.extend(rt.tick(now));
+            }
+        };
+        run(&mut rt, 200);
+        rt.graph().level(chat, 0.5);
+        run(&mut rt, 1000);
+        assert!((rt.graph().stream(music).unwrap().volume - 0.2).abs() < 0.02);
+        rt.graph().level(chat, 0.0);
+        run(&mut rt, 2500);
+        assert!(
+            (rt.graph().stream(music).unwrap().volume - 1.0).abs() < 0.02,
+            "back at full volume, got {}",
+            rt.graph().stream(music).unwrap().volume
+        );
+        assert!((rt.base(music).unwrap() - 1.0).abs() < 0.01);
+        assert_eq!(findings, vec![], "no false 'cannot control' finding");
+    }
+}

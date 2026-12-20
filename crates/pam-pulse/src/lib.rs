@@ -309,7 +309,25 @@ impl Connection {
         ok
     }
 
+    /// Wait until the server has answered a question asked now. It answers in order, so every
+    /// write made before has been processed by then. Without this, a daemon that restores
+    /// volumes and exits straight away can lose the last writes (SIGTERM, C3).
+    fn flush(&mut self) {
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.mainloop.lock();
+        let flag = Arc::clone(&done);
+        let _op = self.context.introspect().get_server_info(move |_| {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        self.mainloop.unlock();
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while !done.load(std::sync::atomic::Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     fn close(mut self) {
+        self.flush();
         self.mainloop.lock();
         self.context.set_subscribe_callback(None);
         self.context.disconnect();

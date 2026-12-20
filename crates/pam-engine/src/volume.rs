@@ -27,7 +27,14 @@ struct Tracked {
     base: f32,
     /// What the stream is believed to be at right now.
     applied: f32,
+    /// Our recent writes whose echo has not been seen yet, oldest first. During a fade a new
+    /// write goes out every tick, so the server's report of an earlier one arrives after a later
+    /// one has been made. Without this the late echo looks like the user moving the slider.
+    pending: Vec<f32>,
 }
+
+/// How many unanswered writes are remembered.
+const PENDING_MAX: usize = 16;
 
 /// What we know about an app across stream lifetimes.
 #[derive(Debug, Clone, Copy)]
@@ -100,6 +107,7 @@ impl VolumeTracker {
                 app: app.to_owned(),
                 base,
                 applied: observed,
+                pending: Vec::new(),
             },
         );
         self.apply(stream, gain)
@@ -120,8 +128,16 @@ impl VolumeTracker {
             return;
         };
         if close(observed, t.applied) {
+            t.pending.clear();
             return;
         }
+        // An echo of one of our earlier writes. Echoes arrive in order, so everything up to it
+        // is answered.
+        if let Some(i) = t.pending.iter().position(|p| close(*p, observed)) {
+            t.pending.drain(..=i);
+            return;
+        }
+        t.pending.clear();
         t.base = observed;
         t.applied = observed;
         self.remember(stream);
@@ -134,6 +150,12 @@ impl VolumeTracker {
             stream,
             volume: target,
         });
+        if write.is_some() {
+            if t.pending.len() == PENDING_MAX {
+                t.pending.remove(0);
+            }
+            t.pending.push(target);
+        }
         t.applied = target;
         self.remember(stream);
         write
@@ -336,6 +358,12 @@ mod tests {
 mod state_tests {
     use super::*;
 
+    const S1: StreamId = StreamId(1);
+
+    fn approx(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
     #[test]
     fn a1_crash_recovery_restores_the_recorded_base() {
         // Run one: Discord is ducked to 0.35, then the daemon dies.
@@ -350,6 +378,33 @@ mod state_tests {
         let w = after.add_stream(StreamId(1), "discord", 0.35, 1.0).unwrap();
         assert!((w.volume - 1.0).abs() < 1e-6);
         assert!(after.lowered_apps().is_empty(), "nothing left to recover");
+    }
+
+    #[test]
+    fn late_echoes_of_a_fade_are_not_taken_for_the_user_moving_the_slider() {
+        let mut t = VolumeTracker::new();
+        t.add_stream(S1, "music", 1.0, 1.0);
+        // A fade writes every tick: 0.8, 0.6, 0.4. The server reports them afterwards.
+        for g in [0.8, 0.6, 0.4] {
+            assert!(!t.apply_gain("music", g).is_empty());
+        }
+        for echoed in [0.8, 0.6, 0.4] {
+            t.observed(S1, echoed);
+        }
+        assert!(
+            approx(t.base(S1).unwrap(), 1.0),
+            "base must stay 1.0, not shrink to an old fade step"
+        );
+        assert!(approx(t.applied(S1).unwrap(), 0.4));
+    }
+
+    #[test]
+    fn a_real_outside_change_is_still_adopted_among_pending_echoes() {
+        let mut t = VolumeTracker::new();
+        t.add_stream(S1, "music", 1.0, 1.0);
+        t.apply_gain("music", 0.6);
+        t.observed(S1, 0.9); // not one of ours
+        assert!(approx(t.base(S1).unwrap(), 0.9));
     }
 
     #[test]

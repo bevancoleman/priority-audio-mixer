@@ -9,7 +9,13 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+clap.workspace = true
+pam-config = { path = "../pam-config" }
 pam-engine = { path = "../pam-engine" }
+pam-graph = { path = "../pam-graph" }
+pam-pulse = { path = "../pam-pulse" }
+pam-runtime = { path = "../pam-runtime" }
+tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
