@@ -2,7 +2,12 @@
 //!
 //! This crate performs no I/O. It has no `PipeWire`, D-Bus or portal types, so
 //! every lifecycle scenario in `docs/design.md` can run as a plain unit test.
-//! The engine is implemented in milestone M1.
+//!
+//! Volumes are on the Plasma slider (Pulse) scale, `0.0..=1.0`. Backends convert.
+
+mod ducking;
+
+pub use ducking::{App, DuckLevels, Profile, target_gain};
 
 /// Role an app plays in the mix. Ranking is chats, then game, then media.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
