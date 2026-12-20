@@ -11,12 +11,14 @@
     ".": {
       "package-name": "priority-audio-mixer",
       "extra-files": [
-        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version" },
-        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name=='pam-engine')].version" },
-        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name=='pamd')].version" },
-        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name=='pamctl')].version" },
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.workspace.package.version"
+        },
         "packaging/arch/PKGBUILD"
-      ]
+      ],
+      "release-as": "0.1.0"
     }
   }
 }
