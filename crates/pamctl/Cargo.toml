@@ -13,6 +13,7 @@ clap.workspace = true
 futures-util.workspace = true
 pam-checks = { path = "../pam-checks" }
 pam-config = { path = "../pam-config" }
+pam-engine = { path = "../pam-engine" }
 pam-runtime = { path = "../pam-runtime" }
 serde_json.workspace = true
 tokio.workspace = true

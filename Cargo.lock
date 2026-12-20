@@ -669,6 +669,7 @@ name = "pam-engine"
 version = "0.0.0"
 dependencies = [
  "proptest",
+ "thiserror",
 ]
 
 [[package]]
@@ -724,6 +725,7 @@ dependencies = [
  "futures-util",
  "pam-checks",
  "pam-config",
+ "pam-engine",
  "pam-runtime",
  "serde_json",
  "tokio",
