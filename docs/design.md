@@ -548,7 +548,7 @@ The daemon runs these checks at start, every 30 s in the background, after any g
 | S2 | WirePlumber running | error | Start unit |
 | S3 | `pipewire-pulse` running (needed for the libpulse fallback) | warn | Start unit |
 | S4 | Portal service available and implements GlobalShortcuts | error if no hotkey backend at all, otherwise warn | Show evdev setup steps |
-| S5 | Each hotkey registered, and the bound trigger equals the requested one | warn | Open the portal’s shortcut settings |
+| S5 | Each hotkey registered, the bound trigger equals the requested one, and events have been seen for it (a bound key that another app owns reports success but never fires, M0.1) | warn | Open the portal’s shortcut settings |
 | S6 | Release events observed for hold-mode hotkeys (from the last Test or real use) | warn until proven | Offer the evdev backend |
 | S7 | evdev backend: user can read `/dev/input` (input group) | error only if a hotkey needs it | Show the one command and say a re-login is needed |
 | S8 | Each app rule matches a stream: none (info if app not running, error if the app is running with audio but unmatched), one (ok), many (error) | as listed | Open the app’s Details |
@@ -656,7 +656,7 @@ These resolve the open questions of the initial spec. Reopen any of them by chan
 | --- | --- | --- |
 | 1 | Name and IDs | Repository `priority-audio-mixer`. Binaries `pamd`, `pam-gui`, `pamctl`. Application ID `io.github.bevancoleman.PriorityAudioMixer`; D-Bus name is that ID plus `1`. Rename later with one search and replace. |
 | 2 | Key mapping | Shipped example: F9 talks to Mumble (command and control), F10 is Mumble's own shout with `rpc = false`. The first-run wizard asks and writes the user's choice. The mapping is data, not code. |
-| 3 | Release events on Plasma | Portal is the primary backend. Hold mode is enabled for a hotkey only after release events have been observed (S6). Otherwise the evdev backend is offered. Decided by M0.1. |
+| 3 | Release events on Plasma | Portal is the primary backend. Hold mode is enabled for a hotkey only after release events have been observed (S6). Otherwise the evdev backend is offered. Decided by M0.1: release events arrived 100 of 100 times, median 0 ms behind evdev. |
 | 4 | Shared F10 | Decided by M0.5. Until then the evdev backend (passive, does not grab the key) is the expected route for pass-through keys. |
 | 5 | First real Graph backend | **libpulse first.** Spike M0.2 showed mute and read-back work through pipewire-pulse. The `pipewire` crate backend is built only if the spike shows it is better (lower latency, native peak levels). Both sit behind `Graph`. |
 | 6 | External changes | As in the Ducking rules: adopt an app's own volume change as the new base, leave external mutes alone. |
