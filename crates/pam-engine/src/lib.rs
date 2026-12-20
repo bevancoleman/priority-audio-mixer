@@ -17,7 +17,7 @@ pub use fade::Fader;
 pub use speech::{SpeechDetector, SpeechParams};
 pub use talk::{Delta, Effect, Entry, HotkeyStack, Mode, MuteTracker, capture_muted};
 pub use types::{Direction, StreamId, StreamProps};
-pub use volume::{SetVolume, VolumeTracker};
+pub use volume::{AppVolume, SetVolume, VolumeTracker};
 
 /// Role an app plays in the mix. Ranking is chats, then game, then media.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

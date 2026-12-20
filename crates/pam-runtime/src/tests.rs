@@ -4,7 +4,7 @@ use pam_config::Config;
 use pam_engine::{Direction, StreamId, StreamProps};
 use pam_graph::fake::{FakeGraph, Write};
 
-use super::{Command, Finding, Runtime};
+use super::{Command, Finding, Runtime, State};
 
 const CONFIG: &str = r#"
 version = 1
@@ -597,4 +597,103 @@ fn c9_resume_releases_every_held_hotkey() {
     r.rt.release_all_hotkeys();
     r.run(100);
     assert!(!r.muted(discord));
+}
+
+// ---- State file (A1, C4, C10) and bursts (B6) ----
+
+#[test]
+fn a1_crash_while_ducked_is_repaired_by_the_next_run() {
+    // Run one: Mumble speaks, Discord and the game are ducked. Then the daemon is killed.
+    let (mut r, [_, mumble, ..]) = quartet();
+    r.rt.graph().level(mumble, 0.5);
+    r.run(600);
+    let saved = r.rt.take_state_change().expect("something is lowered");
+    assert!(!saved.is_empty());
+    let saved = State::from_json(&saved.to_json()).unwrap(); // through the file
+
+    // Run two: the streams are still at their ducked volume when the new daemon starts.
+    let mut graph = FakeGraph::new();
+    let ids = [
+        graph.add_stream(Direction::Playback, props("discord"), 0.35, false),
+        graph.add_stream(Direction::Playback, props("mumble"), 1.0, false),
+        graph.add_stream(Direction::Playback, props("mygame"), 0.30, false),
+        graph.add_stream(Direction::Playback, props("spotify"), 0.20, false),
+    ];
+    let config = Config::from_toml(CONFIG).unwrap();
+    let mut r2 = Rig {
+        rt: Runtime::with_state(graph, &config, &saved),
+        now: 0,
+    };
+    r2.run(300);
+    for id in ids {
+        assert!(near(r2.volume(id), 1.0), "restored to the recorded base");
+    }
+    assert!(
+        r2.rt.take_state_change().unwrap().is_empty(),
+        "file cleared"
+    );
+}
+
+#[test]
+fn c4_crash_while_muted_is_repaired_by_the_next_run() {
+    // Run one: F9 held, Discord's microphone muted. Killed.
+    let (mut r, _, _) = with_mics();
+    r.press("talk-mumble");
+    r.run(100);
+    let saved = r.rt.take_state_change().unwrap();
+    assert_eq!(saved.muted_apps, vec!["discord".to_owned()]);
+
+    // Run two: the microphone is still muted, nothing is held.
+    let mut graph = FakeGraph::new();
+    let mic = graph.add_stream(Direction::Capture, props("discord"), 1.0, true);
+    let config = Config::from_toml(CONFIG).unwrap();
+    let mut r2 = Rig {
+        rt: Runtime::with_state(graph, &config, &saved),
+        now: 0,
+    };
+    r2.run(200);
+    assert!(
+        !r2.muted(mic),
+        "Discord is the default target and is unmuted"
+    );
+}
+
+#[test]
+fn a_mute_the_user_set_is_not_claimed_without_a_recorded_one() {
+    let mut graph = FakeGraph::new();
+    let mic = graph.add_stream(Direction::Capture, props("discord"), 1.0, true);
+    let config = Config::from_toml(CONFIG).unwrap();
+    let mut r = Rig {
+        rt: Runtime::with_state(graph, &config, &State::default()),
+        now: 0,
+    };
+    r.run(200);
+    assert!(r.muted(mic), "E4: a mute we did not set stays");
+}
+
+#[test]
+fn c10_after_shutdown_the_state_is_empty() {
+    let (mut r, [_, mumble, ..]) = quartet();
+    r.rt.graph().level(mumble, 0.5);
+    r.run(600);
+    assert!(!r.rt.take_state_change().unwrap().is_empty());
+    r.rt.shutdown();
+    assert!(r.rt.take_state_change().unwrap().is_empty());
+    assert!(r.rt.take_state_change().is_none(), "no change, no write");
+}
+
+#[test]
+fn b6_a_burst_of_adds_and_removes_raises_nothing_and_ends_clean() {
+    let (mut r, _) = quartet();
+    let mut findings = Vec::new();
+    for _ in 0..20 {
+        let id = r.play("firefox", 0.8);
+        let mic = r.mic("discord");
+        findings.extend(r.run(50));
+        r.rt.graph().remove_stream(id);
+        r.rt.graph().remove_stream(mic);
+        findings.extend(r.run(0));
+    }
+    findings.extend(r.run(500));
+    assert_eq!(findings, vec![]);
 }
