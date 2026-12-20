@@ -179,6 +179,10 @@ impl Graph for FakeGraph {
         Ok(self.streams[&id].muted)
     }
 
+    fn connected(&self) -> bool {
+        !self.behavior.disconnected
+    }
+
     fn poll_events(&mut self) -> Vec<GraphEvent> {
         for (id, volume, left) in std::mem::take(&mut self.delayed) {
             if left > 1 {

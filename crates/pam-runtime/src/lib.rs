@@ -112,6 +112,8 @@ pub struct Runtime<G: Graph> {
     mismatches: HashMap<StreamId, Vec<u64>>,
     gave_up: HashSet<StreamId>,
     warned_ambiguous: HashSet<String>,
+    /// For each app, the other apps that matched the same stream.
+    ambiguous: HashMap<String, Vec<String>>,
     paused: bool,
     /// Chats that were speaking at the last tick, to log changes.
     speaking: HashSet<String>,
@@ -167,6 +169,7 @@ impl<G: Graph> Runtime<G> {
             mismatches: HashMap::new(),
             gave_up: HashSet::new(),
             warned_ambiguous: HashSet::new(),
+            ambiguous: HashMap::new(),
             paused: false,
             speaking: HashSet::new(),
             last_target: String::new(),
@@ -280,6 +283,22 @@ impl<G: Graph> Runtime<G> {
     #[must_use]
     pub const fn is_paused(&self) -> bool {
         self.paused
+    }
+
+    /// Whether the audio server is reachable.
+    #[must_use]
+    pub fn connected(&self) -> bool {
+        self.graph.connected()
+    }
+
+    /// The apps that also match the streams of `app`, if it has any streams now.
+    #[must_use]
+    pub fn also_matched_by(&self, app: &str) -> Vec<String> {
+        if self.streams.values().any(|m| m.app == app) {
+            self.ambiguous.get(app).cloned().unwrap_or_default()
+        } else {
+            Vec::new()
+        }
     }
 
     /// The config in force.
@@ -601,6 +620,10 @@ impl<G: Graph> Runtime<G> {
         let Some(app) = class.app else {
             return; // A9: never touched.
         };
+        if !class.also_matched.is_empty() {
+            self.ambiguous
+                .insert(app.clone(), class.also_matched.clone());
+        }
         if !class.also_matched.is_empty() && self.warned_ambiguous.insert(app.clone()) {
             findings.push(Finding::AmbiguousMatch {
                 winner: app.clone(),

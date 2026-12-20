@@ -722,6 +722,7 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "futures-util",
+ "pam-checks",
  "pam-config",
  "pam-runtime",
  "serde_json",
@@ -736,6 +737,7 @@ dependencies = [
  "clap",
  "futures-util",
  "notify",
+ "pam-checks",
  "pam-config",
  "pam-engine",
  "pam-graph",

@@ -7,6 +7,7 @@ use std::{fmt::Write as _, process::ExitCode};
 
 use clap::{Parser, Subcommand};
 use futures_util::StreamExt;
+use pam_checks::{Finding, Fix, Severity};
 use pam_runtime::{
     Detection, Status,
     ipc::{BUS_NAME, INTERFACE, OBJECT_PATH},
@@ -45,6 +46,9 @@ enum Command {
     /// Show a live level meter for each chat, with the speech thresholds drawn on it. Use it
     /// with `set` to tune detection: type, speak, and watch where each lands. Ctrl-C to stop.
     Levels,
+    /// Run the setup checks and say what is wrong. Exits 0 when all is well (or only notes),
+    /// 1 for warnings and 2 for errors, so scripts can use it.
+    Check,
     /// Change a profile setting and save it. Takes effect at once.
     ///
     /// Settings: speech_start, speech_keep, speech_min_ms, attack_ms, hold_ms, release_ms,
@@ -113,6 +117,21 @@ async fn run(command: Command) -> Result<(), String> {
             println!("ducking resumed");
         }
         Command::Levels => return levels(&proxy).await,
+        Command::Check => {
+            proxy
+                .call::<_, _, ()>("RunChecks", &())
+                .await
+                .map_err(explain)?;
+            let text: String = proxy.call("GetFindings", &()).await.map_err(explain)?;
+            let findings: Vec<Finding> = serde_json::from_str(&text)
+                .map_err(|e| format!("the daemon sent something unexpected: {e}"))?;
+            print!("{}", render_findings(&findings));
+            return match pam_checks::worst(&findings) {
+                Severity::Error => Err(String::from("there are errors")),
+                Severity::Warn => Err(String::from("there are warnings")),
+                _ => Ok(()),
+            };
+        }
         Command::Set {
             key,
             value,
@@ -207,6 +226,54 @@ fn explain_text(text: &str) -> String {
     } else {
         text.to_owned()
     }
+}
+
+fn mark(s: Severity) -> &'static str {
+    match s {
+        Severity::Ok => "ok   ",
+        Severity::Info => "info ",
+        Severity::Warn => "WARN ",
+        Severity::Error => "ERROR",
+    }
+}
+
+/// The text of `pamctl check`: problems first, what to do under each, then what is fine.
+fn render_findings(findings: &[Finding]) -> String {
+    let mut sorted: Vec<&Finding> = findings.iter().collect();
+    sorted.sort_by_key(|f| std::cmp::Reverse(f.severity));
+    let mut out = String::new();
+    for f in sorted {
+        let _ = writeln!(out, "{} {:<3} {}", mark(f.severity), f.id, f.title);
+        if f.severity > Severity::Ok {
+            let _ = writeln!(out, "          {}", f.cause);
+            match &f.fix {
+                Some(Fix::StartUnits(units)) => {
+                    let _ = writeln!(
+                        out,
+                        "          fix: systemctl --user start {}",
+                        units.join(" ")
+                    );
+                }
+                Some(Fix::Instructions(text)) => {
+                    let _ = writeln!(out, "          fix: {text}");
+                }
+                Some(Fix::RestoreNow) => {
+                    let _ = writeln!(out, "          fix: pamctl pause, then pamctl resume");
+                }
+                Some(Fix::Open(_)) | None => {}
+            }
+        }
+    }
+    let _ = writeln!(
+        out,
+        "\n{}",
+        match pam_checks::worst(findings) {
+            Severity::Ok | Severity::Info => "Nothing needs fixing.",
+            Severity::Warn => "Some things may not work.",
+            Severity::Error => "Something is not working.",
+        }
+    );
+    out
 }
 
 /// How wide the meter is, and what level its right edge is. Voices sit well under 0.5.
@@ -385,6 +452,48 @@ mod tests {
         assert!(line("mumble").ends_with("0.190  over start"), "{text}");
         assert!(line("discord").ends_with("0.070  over hold"));
         assert!(line("other").ends_with("0.000"));
+    }
+
+    fn finding(id: &str, severity: Severity, title: &str, fix: Option<Fix>) -> Finding {
+        Finding {
+            id: id.into(),
+            severity,
+            title: title.into(),
+            cause: format!("because of {id}"),
+            fix,
+            subject: None,
+        }
+    }
+
+    #[test]
+    fn the_check_report_puts_problems_first_with_the_fix_under_each() {
+        let text = render_findings(&[
+            finding("S2", Severity::Ok, "WirePlumber is running", None),
+            finding(
+                "S1",
+                Severity::Error,
+                "Cannot reach the audio server",
+                Some(Fix::StartUnits(vec![
+                    "pipewire".into(),
+                    "wireplumber".into(),
+                ])),
+            ),
+            finding("S14", Severity::Info, "EasyEffects is also running", None),
+        ]);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[0].starts_with("ERROR S1"), "{text}");
+        assert!(lines[1].contains("because of S1"));
+        assert!(lines[2].contains("systemctl --user start pipewire wireplumber"));
+        assert!(lines[3].starts_with("info  S14"));
+        assert!(text.contains("ok    S2"));
+        assert!(text.trim_end().ends_with("Something is not working."));
+    }
+
+    #[test]
+    fn the_check_report_for_a_healthy_system_says_so() {
+        let text = render_findings(&[finding("S1", Severity::Ok, "Audio server found", None)]);
+        assert!(text.trim_end().ends_with("Nothing needs fixing."), "{text}");
+        assert!(!text.contains("because of"), "no cause for what is fine");
     }
 
     #[test]

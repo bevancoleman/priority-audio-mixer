@@ -14,6 +14,7 @@ notify.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 zbus.workspace = true
+pam-checks = { path = "../pam-checks" }
 pam-config = { path = "../pam-config" }
 pam-engine = { path = "../pam-engine" }
 pam-graph = { path = "../pam-graph" }
