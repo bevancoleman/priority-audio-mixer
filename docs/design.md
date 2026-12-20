@@ -146,6 +146,8 @@ The daemon continuously computes a target gain and a mute state for every stream
 4. **Speech detection.** Energy-based detection with hysteresis: the level needed to start speech is higher than the level needed to keep it, and a hold time bridges short pauses. Thresholds are per chat.
 5. **Fades.** Gain changes follow a smooth curve. Starting values: attack 80 ms, hold 500 ms, release 700 ms. All three are profile settings.
 6. **Base volume.** The applied volume is base × gain, where base is the volume the user last set. If a stream’s volume changes and the app did not cause it, the app takes the new value as the base (observed value divided by the current gain). The user can always move a slider by hand.
+   - **Scale.** Volumes in the engine, the config and the GUI use the Plasma slider (Pulse) scale. Backends convert: PipeWire `channelVolumes` is that value cubed.
+   - **Restart trap.** WirePlumber restores a restarting app's last volume, which may be a value the engine set while ducking. The engine keeps `last_applied` and `base` per app, and when a new stream of that app appears with a volume equal to `last_applied` (within 0.5%), it adopts the remembered `base` instead. The same record is in the state file, so it survives a daemon crash. Any other value is adopted as the new base (A8).
 7. **Ducking never mutes.** Only the talk logic mutes.
 8. **Restore.** Stopping the daemon, disabling the app or deleting a rule restores every base volume. The daemon also writes the ducked streams and their bases to a state file under `$XDG_STATE_HOME`, so a crashed daemon’s successor restores them on start.
 
@@ -615,14 +617,14 @@ Several choices rest on unverified claims. Milestone M0 proves or disproves each
 | Spike | Question | Pass condition | If it fails |
 | --- | --- | --- | --- |
 | M0.1 Portal press and release | Does Plasma deliver `Activated` and `Deactivated` for F9 and F10 via `ashpd`, promptly, every time? Does the first-run dialog bind the requested key? | 100 of 100 hold cycles report both events, and the release arrives within 50 ms of the real release | Use the evdev backend for hold mode. Portal stays for toggles |
-| M0.2 Per-stream volume and mute | Can the `pipewire` crate set per-stream volume and mute and read it back? Do Discord and Mumble honor it? Which curve maps Pulse volume to PipeWire linear volume? | Writes visible in `wpctl` and audibly effective, read-back matches | libpulse is the primary backend (already the default) |
+| M0.2 Per-stream volume and mute (**pass**, synthetic) | Can the `pipewire` crate set per-stream volume and mute and read it back? Do Discord and Mumble honor it? Which curve maps Pulse volume to PipeWire linear volume? | Writes visible in `wpctl` and audibly effective, read-back matches | libpulse is the primary backend (already the default) |
 | M0.3 Kirigami plus cxx-qt | Does a Kirigami window with a Rust-backed model build and run on CachyOS with current packages? | A window with a live list, built from a clean checkout in one command | Pin older cxx-qt, or write the GUI shell in C++ and keep Rust for the model |
 | M0.4 Mumble rpc | Latency and reliability of `mumble rpc starttalking` and `stoptalking` (Mumble 1.5.939 installed). Is a subprocess fast enough? | Median under 50 ms, no lost calls in 200 cycles | Use Mumble's D-Bus interface directly through `zbus` |
 | M0.5 Shared key | Can Mumble's own F10 shout binding and this app's F10 hold detection both see the key at the same time? | Both fire | Use a different physical key for the daemon, or require evdev for that hotkey |
 | M0.6 Speech detection | Can the app read stream levels (peak) cheaply enough to detect speech on playback streams? | Under 2% of one core at 20 Hz for 6 streams | Use the app's own talk-state where it exists, or a lower rate |
 | M0.7 Real stream names | What properties do Discord and Mumble streams really carry (binary, name, media name)? Is `WEBRTC VoiceEngine` right? | Default match rules match exactly one playback and one capture stream per app | Fix the default rules |
 
-Status at 2026-12-20: M0.2 partial (see `docs/spikes.md`), the rest open.
+Status at 2026-12-20: M0.2 and M0.6 pass on synthetic streams, the rest open (see `docs/spikes.md`).
 
 ### Milestones
 
@@ -666,7 +668,8 @@ These resolve the open questions of the initial spec. Reopen any of them by chan
 | 12 | Profile sharing | Later feature, not in 1.0. |
 | 13 | Spike gating | M1 may run in parallel with M0. M2 onward waits for the spike it depends on. |
 | 14 | License | `MIT OR Apache-2.0`. |
-| 15 | Platform | x86_64 Linux only for 1.0 (CachyOS and Arch). Arch packages are built from source by `makepkg`, so CachyOS's optimised flags apply on the user's machine. |
+| 15 | Volume scale | Plasma slider (Pulse) scale in engine, config and GUI. Backends convert (cubic for PipeWire). |
+| 16 | Platform | x86_64 Linux only for 1.0 (CachyOS and Arch). Arch packages are built from source by `makepkg`, so CachyOS's optimised flags apply on the user's machine. |
 
 ## Engineering
 

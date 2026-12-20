@@ -1,0 +1,11 @@
+[package]
+name = "spike-m02-pipewire"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Throwaway spike. Own workspace so it stays out of the main build.
+[workspace]
+
+[dependencies]
+pipewire = "=0.10.1"
