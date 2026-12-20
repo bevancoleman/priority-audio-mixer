@@ -25,7 +25,7 @@ Spec: `docs/design-spec.md`. M1 does not start until every spike below is record
 | M0.1 Portal press/release | PASS | 100/100 F9 and 92/92 F10 cycles delivered both events. Release arrived with evdev (median 0 ms, max 2 ms). A key already owned by another app is never delivered, though the bind reports success |
 | M0.2 Per-stream volume and mute | PASS for synthetic streams | `pipewire` 0.10.1 writes and reads back. Not yet tried on real Discord and Mumble |
 | M0.3 Kirigami + cxx-qt | PASS | cxx-qt 0.10.0, cargo only, 80 s clean build. Run offscreen only |
-| M0.4 Mumble rpc | TODO, needs Mumble running | |
+| M0.4 Mumble rpc | PASS | 400 calls (200 start and stop cycles), 0 failures, median 33.9 ms, p95 38.0 ms, max 43.5 ms |
 | M0.5 Shared F10 | PASS for evdev, FAIL for the portal | Mumble's own F10 (Mute Self) stopped working while the portal held F10, and kept working with the evdev reader alone |
 | M0.6 Speech detection cost | PASS for capture cost | 0.00% of one core for 6 monitors at 20 Hz. Peak analysis cost not yet measured |
 | M0.7 Real stream names | TODO, needs Discord and Mumble in a call | |
@@ -50,6 +50,15 @@ Code: `spikes/m01-hotkeys` (`ashpd` 0.14.3 with the `global_shortcuts` feature, 
 - **Bind success does not mean delivery.** In run 1 Discord had registered a global shortcut on F9 (`discord-toggle-mute=F9` in `kglobalshortcutsrc`). The portal reported `m01-f9 -> F9` as bound, but not one F9 event arrived, while evdev saw all 245 presses. KDE gave the key to the app that registered it first. This is scenario D11 for real. After the user removed Discord's binding, F9 delivered 100 of 100.
   - Design consequence: S5 and the hotkey Test must judge a hotkey by events actually received, not by the bind result. A conflict is shown as "bound, but no events arrived", with a hint to look for another app using the key.
 - **evdev works as the fallback.** It saw every press of a key that another app owned, and it did not stop other apps seeing the key. The input group is enough.
+## M0.4: Mumble rpc
+
+Code: `spikes/m04-mumble-rpc/m04.py`. Mumble 1.5.939 open and not connected, so nothing was transmitted.
+
+- 200 cycles of `mumble rpc starttalking` then `stoptalking`: 400 calls, 0 failures.
+- Latency per call, including starting the `mumble` process: median 33.9 ms, p95 38.0 ms, max 43.5 ms. The limit was a median under 50 ms.
+- Most of that is process start-up, so the D-Bus fallback would be faster, but a subprocess is good enough. The daemon runs the command on its own thread, so a slow call never delays ducking.
+- Not covered: behaviour while connected to a server, and a failure when Mumble is not running (the S9 check handles that).
+
 ## M0.5: sharing a key with Mumble
 
 Same spike, Mumble 1.5.939 open and not connected to a server, "Mute Self" bound to F10 in Mumble's shortcut settings. The mute icon is the observation.
