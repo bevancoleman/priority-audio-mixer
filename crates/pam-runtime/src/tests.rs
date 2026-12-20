@@ -4,7 +4,7 @@ use pam_config::Config;
 use pam_engine::{Direction, StreamId, StreamProps};
 use pam_graph::fake::{FakeGraph, Write};
 
-use super::{Finding, Runtime};
+use super::{Command, Finding, Runtime};
 
 const CONFIG: &str = r#"
 version = 1
@@ -14,12 +14,14 @@ active_profile = "ops"
 id = "discord"
 label = "Discord"
 role = "chat"
+talk_control = ["capture-mute"]
 match = [{ binary = "discord" }]
 
 [[apps]]
 id = "mumble"
 label = "Mumble"
 role = "chat"
+talk_control = ["capture-mute", "mumble-rpc"]
 match = [{ binary = "mumble" }]
 
 [[apps]]
@@ -39,7 +41,44 @@ id = "ops"
 label = "Ops"
 default_target = "discord"
 priority = ["mumble", "discord"]
+duck_while_talking = true
 duck = { chat = 0.35, game = 0.30, media = 0.20 }
+
+[[profiles]]
+id = "casual"
+label = "Casual"
+default_target = "discord"
+priority = ["discord", "mumble"]
+duck_while_talking = true
+duck = { chat = 0.50, game = 0.50, media = 0.35 }
+
+[[hotkeys]]
+id = "talk-mumble"
+label = "Talk to Mumble"
+mode = "hold"
+trigger = "F9"
+action = { kind = "talk-to", chat = "mumble", rpc = true }
+
+[[hotkeys]]
+id = "shout-mumble"
+label = "Shout"
+mode = "hold"
+trigger = "F10"
+action = { kind = "talk-to", chat = "mumble", rpc = false }
+
+[[hotkeys]]
+id = "talk-toggle"
+label = "Toggle talk to Mumble"
+mode = "toggle"
+trigger = ""
+action = { kind = "talk-to", chat = "mumble", rpc = true }
+
+[[hotkeys]]
+id = "casual-hold"
+label = "Casual while held"
+mode = "hold"
+trigger = ""
+action = { kind = "profile", profile = "casual" }
 "#;
 
 fn props(binary: &str) -> StreamProps {
@@ -323,4 +362,239 @@ fn f2_an_app_that_resets_its_volume_stops_the_fight() {
         r.rt.graph().writes.is_empty(),
         "no write spam once given up"
     );
+}
+
+// ---- Talk target (D1 to D9, E4, B5) ----
+
+impl Rig {
+    fn mic(&mut self, binary: &str) -> StreamId {
+        self.rt
+            .graph()
+            .add_stream(Direction::Capture, props(binary), 1.0, false)
+    }
+
+    fn muted(&mut self, id: StreamId) -> bool {
+        self.rt.graph().stream(id).unwrap().muted
+    }
+
+    fn press(&mut self, key: &str) {
+        self.rt.hotkey_pressed(key, self.now);
+    }
+}
+
+/// Both chats running with a microphone each.
+fn with_mics() -> (Rig, StreamId, StreamId) {
+    let (mut r, _) = quartet();
+    let discord = r.mic("discord");
+    let mumble = r.mic("mumble");
+    r.run(100);
+    (r, discord, mumble)
+}
+
+#[test]
+fn rule1_default_target_is_audible_and_the_others_are_muted() {
+    let (mut r, discord, mumble) = with_mics();
+    assert!(!r.muted(discord), "default target is discord");
+    assert!(r.muted(mumble));
+}
+
+#[test]
+fn d1_hold_talks_to_mumble_and_release_goes_back() {
+    let (mut r, discord, mumble) = with_mics();
+    r.press("talk-mumble");
+    r.run(600);
+    assert!(r.muted(discord) && !r.muted(mumble));
+    assert_eq!(
+        r.rt.take_commands(),
+        vec![Command::StartTalking("mumble".into())]
+    );
+    r.rt.hotkey_released("talk-mumble");
+    r.run(100);
+    assert!(!r.muted(discord) && r.muted(mumble));
+    assert_eq!(
+        r.rt.take_commands(),
+        vec![Command::StopTalking("mumble".into())]
+    );
+}
+
+#[test]
+fn d1_talking_ducks_lower_ranked_output_when_the_profile_says_so() {
+    let (mut r, _) = quartet();
+    r.press("talk-mumble");
+    r.run(600);
+    let ids: Vec<StreamId> = (1..=4).map(StreamId).collect();
+    assert!(near(r.volume(ids[0]), 0.35), "discord output ducked");
+    assert!(near(r.volume(ids[2]), 0.30), "game ducked");
+    r.rt.hotkey_released("talk-mumble");
+    r.run(1500);
+    assert!(near(r.volume(ids[2]), 1.0));
+}
+
+#[test]
+fn d2_target_not_running_mutes_nobody_and_the_notice_is_rate_limited() {
+    let (mut r, _) = quartet();
+    let discord = r.mic("discord");
+    r.run(100);
+    r.press("talk-mumble");
+    let findings = r.run(100);
+    assert!(!r.muted(discord));
+    assert_eq!(
+        findings,
+        vec![Finding::TargetNotRunning {
+            chat: "mumble".into()
+        }]
+    );
+    r.rt.hotkey_released("talk-mumble");
+    r.press("talk-mumble");
+    assert!(r.run(100).is_empty(), "within 10 s: no second notice");
+}
+
+#[test]
+fn d3_without_rpc_the_chat_is_not_called_but_discord_is_muted() {
+    let (mut r, discord, _) = with_mics();
+    r.press("shout-mumble");
+    r.run(100);
+    assert!(r.muted(discord));
+    assert_eq!(r.rt.take_commands(), vec![]);
+}
+
+#[test]
+fn d4_two_holds_discord_stays_muted_until_both_are_released() {
+    let (mut r, discord, _) = with_mics();
+    r.press("talk-mumble");
+    r.press("shout-mumble");
+    r.rt.hotkey_released("talk-mumble");
+    r.run(100);
+    assert!(r.muted(discord));
+    r.rt.hotkey_released("shout-mumble");
+    r.run(100);
+    assert!(!r.muted(discord));
+}
+
+#[test]
+fn d5_a_lost_release_is_cleared_by_the_watchdog() {
+    let (mut r, discord, _) = with_mics();
+    r.press("talk-mumble");
+    r.run(100_000);
+    assert!(r.muted(discord));
+    r.run(30_000);
+    assert!(!r.muted(discord));
+}
+
+#[test]
+fn d6_toggle_two_presses_restore_the_original_state() {
+    let (mut r, discord, _) = with_mics();
+    r.press("talk-toggle");
+    r.rt.hotkey_released("talk-toggle");
+    r.run(100);
+    assert!(r.muted(discord), "still on after the key came up");
+    r.press("talk-toggle");
+    r.run(100);
+    assert!(!r.muted(discord));
+}
+
+#[test]
+fn d7_profile_switch_while_held_changes_depths_and_keeps_the_hold() {
+    let (mut r, discord, _) = with_mics();
+    r.press("talk-mumble");
+    r.run(600);
+    let game = StreamId(3);
+    assert!(near(r.volume(game), 0.30));
+    r.press("casual-hold");
+    r.run(900); // 0.30 to 0.50 is a release fade
+    assert!(near(r.volume(game), 0.50), "casual depth");
+    assert!(r.muted(discord), "talk hold survives the switch");
+    r.rt.hotkey_released("casual-hold");
+    r.run(300);
+    assert!(near(r.volume(game), 0.30));
+}
+
+#[test]
+fn d8_held_hotkey_keeps_its_target_when_the_default_changes() {
+    let (mut r, discord, mumble) = with_mics();
+    r.press("talk-mumble");
+    r.run(100);
+    assert!(r.rt.set_profile("casual")); // default target is still discord
+    r.run(100);
+    assert!(r.muted(discord) && !r.muted(mumble));
+    r.rt.hotkey_released("talk-mumble");
+    r.run(100);
+    assert!(!r.muted(discord) && r.muted(mumble));
+}
+
+#[test]
+fn d9_target_stream_vanishes_during_hold_and_returns() {
+    let (mut r, discord, mumble) = with_mics();
+    r.press("talk-mumble");
+    r.run(100);
+    r.rt.graph().remove_stream(mumble);
+    r.run(100);
+    assert!(
+        !r.muted(discord),
+        "no target stream: never leave the user with no mic"
+    );
+    let again = r.mic("mumble");
+    r.run(100);
+    assert!(r.muted(discord) && !r.muted(again), "hold state was kept");
+    r.rt.hotkey_released("talk-mumble");
+    r.run(100);
+    assert!(!r.muted(discord));
+}
+
+#[test]
+fn rule4_a_late_capture_stream_is_muted_in_the_event_that_announces_it() {
+    let (mut r, _, _) = with_mics();
+    r.press("talk-mumble");
+    r.run(100);
+    let late = r.mic("discord");
+    r.run(50);
+    assert!(r.muted(late));
+}
+
+#[test]
+fn e4_a_mute_the_user_set_is_not_undone() {
+    let (mut r, discord, _) = with_mics();
+    r.rt.graph().external_mute(discord, true);
+    r.run(100);
+    r.press("talk-mumble");
+    r.rt.hotkey_released("talk-mumble");
+    r.run(100);
+    assert!(r.muted(discord));
+}
+
+#[test]
+fn b5_server_restart_during_a_hold_reapplies_the_target() {
+    let (mut r, _, _) = with_mics();
+    r.press("talk-mumble");
+    r.run(100);
+    r.rt.graph().disconnect();
+    r.run(100);
+    r.rt.graph().reconnect(vec![
+        (Direction::Capture, props("discord"), 1.0, false),
+        (Direction::Capture, props("mumble"), 1.0, false),
+    ]);
+    r.run(100);
+    let (d, m) = (StreamId(7), StreamId(8));
+    assert!(r.muted(d) && !r.muted(m));
+    r.rt.hotkey_released("talk-mumble");
+    r.run(100);
+    assert!(!r.muted(d));
+}
+
+#[test]
+fn c3_shutdown_unmutes_what_the_engine_muted() {
+    let (mut r, _, mumble) = with_mics();
+    assert!(r.muted(mumble));
+    r.rt.shutdown();
+    assert!(!r.muted(mumble));
+}
+
+#[test]
+fn c9_resume_releases_every_held_hotkey() {
+    let (mut r, discord, _) = with_mics();
+    r.press("talk-mumble");
+    r.run(100);
+    r.rt.release_all_hotkeys();
+    r.run(100);
+    assert!(!r.muted(discord));
 }

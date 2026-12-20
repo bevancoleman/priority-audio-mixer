@@ -4,10 +4,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use pam_config::{AppConfig, Config, Matcher, ProfileConfig};
+use pam_config::{Action, AppConfig, Config, HotkeyMode, Matcher, ProfileConfig, TalkControl};
 use pam_engine::{
-    App, Direction, Fader, Role, SetVolume, SpeechDetector, SpeechParams, StreamId, VolumeTracker,
-    target_gain,
+    App, Delta, Direction, Effect, Fader, HotkeyStack, Mode, MuteTracker, Role, SetVolume,
+    SpeechDetector, SpeechParams, StreamId, VolumeTracker, capture_muted, target_gain,
 };
 use pam_graph::{Graph, GraphEvent, StreamInfo};
 
@@ -16,6 +16,10 @@ const READBACK_MS: u64 = 100;
 /// Mismatches inside [`DRIFT_WINDOW_MS`] that make the engine stop fighting a stream (F2).
 const GIVE_UP_AFTER: usize = 3;
 const DRIFT_WINDOW_MS: u64 = 10_000;
+/// A held hotkey whose release never arrives is dropped after this long (D5).
+const MAX_HOLD_MS: u64 = 120_000;
+/// The same notice is not repeated more often than this.
+const NOTICE_EVERY_MS: u64 = 10_000;
 /// A read-back this close to what was written counts as a match.
 const TOLERANCE: f32 = 0.01;
 
@@ -36,11 +40,31 @@ pub enum Finding {
         /// Whether the engine has stopped trying.
         gave_up: bool,
     },
+    /// A talk hotkey targets a chat with no capture stream (D2). Rate limited.
+    TargetNotRunning {
+        /// The chat that is not running.
+        chat: String,
+    },
+}
+
+/// Something the caller must do outside the audio graph.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// Run the chat's `starttalking` rpc (D1).
+    StartTalking(String),
+    /// Run the chat's `stoptalking` rpc.
+    StopTalking(String),
 }
 
 #[derive(Debug)]
 struct Managed {
     app: String,
+}
+
+#[derive(Debug)]
+struct HotkeyDef {
+    mode: Mode,
+    effect: Effect,
 }
 
 #[derive(Debug)]
@@ -58,6 +82,16 @@ pub struct Runtime<G: Graph> {
     apps: Vec<App>,
     profile: ProfileConfig,
     tracker: VolumeTracker,
+    config: Config,
+    base_profile: String,
+    hotkeys: HashMap<String, HotkeyDef>,
+    stack: HotkeyStack,
+    mutes: MuteTracker,
+    /// Capture streams of chats that can be muted.
+    captures: HashMap<StreamId, Managed>,
+    commands: Vec<Command>,
+    findings: Vec<Finding>,
+    last_notice: HashMap<String, u64>,
     streams: HashMap<StreamId, Managed>,
     levels: HashMap<StreamId, f32>,
     detectors: HashMap<String, SpeechDetector>,
@@ -82,6 +116,15 @@ impl<G: Graph> Runtime<G> {
         let mut rt = Self {
             graph,
             matcher: Matcher::new(config),
+            config: config.clone(),
+            base_profile: config.active_profile.clone(),
+            hotkeys: Self::hotkeys_of(config),
+            stack: HotkeyStack::new(),
+            mutes: MuteTracker::new(),
+            captures: HashMap::new(),
+            commands: Vec::new(),
+            findings: Vec::new(),
+            last_notice: HashMap::new(),
             apps,
             profile,
             tracker: VolumeTracker::new(),
@@ -116,6 +159,28 @@ impl<G: Graph> Runtime<G> {
             .collect()
     }
 
+    fn hotkeys_of(config: &Config) -> HashMap<String, HotkeyDef> {
+        config
+            .hotkeys
+            .iter()
+            .map(|h| {
+                let mode = match h.mode {
+                    HotkeyMode::Hold => Mode::Hold,
+                    HotkeyMode::Toggle => Mode::Toggle,
+                };
+                let effect = match &h.action {
+                    Action::TalkTo { chat, rpc } => Effect::Talk {
+                        chat: chat.clone(),
+                        rpc: *rpc,
+                    },
+                    Action::MuteAll => Effect::MuteAll,
+                    Action::Profile { profile } => Effect::Profile(profile.clone()),
+                };
+                (h.id.clone(), HotkeyDef { mode, effect })
+            })
+            .collect()
+    }
+
     fn rebuild_detectors(&mut self) {
         let params = SpeechParams::with_hold(self.profile.hold_ms);
         for app in self.apps.iter().filter(|a| a.role == Role::Chat) {
@@ -144,14 +209,138 @@ impl<G: Graph> Runtime<G> {
 
     /// Process events and time. Call at about 20 Hz.
     pub fn tick(&mut self, now_ms: u64) -> Vec<Finding> {
-        let mut findings = Vec::new();
+        let mut findings = std::mem::take(&mut self.findings);
         for event in self.graph.poll_events() {
             self.handle(event, now_ms, &mut findings);
         }
-        let triggers = self.update_speech(now_ms);
+        let expired = self.stack.expire(now_ms, MAX_HOLD_MS, |k| {
+            self.hotkeys.get(k).is_some_and(|d| d.mode == Mode::Hold)
+        });
+        if !expired.is_empty() {
+            self.stack_changed(&expired);
+        }
+        let mut triggers = self.update_speech(now_ms);
+        if self.profile.duck_while_talking && !self.paused {
+            triggers.extend(self.stack.talking().map(str::to_owned));
+        }
         self.update_gains(now_ms, &triggers);
         self.check_readbacks(now_ms, &mut findings);
+        findings.append(&mut self.findings);
         findings
+    }
+
+    /// A hotkey went down. Unknown ids are ignored.
+    pub fn hotkey_pressed(&mut self, id: &str, now_ms: u64) {
+        let Some(def) = self.hotkeys.get(id) else {
+            return;
+        };
+        let Some(delta) = self.stack.press(id, def.mode, &def.effect, now_ms) else {
+            return;
+        };
+        if let Delta::Pushed(entry) = &delta
+            && let Effect::Talk { chat, .. } = &entry.effect
+            && !self.is_running(chat)
+        {
+            self.notice(chat, now_ms);
+        }
+        self.stack_changed(&[delta]);
+    }
+
+    /// A hotkey came up.
+    pub fn hotkey_released(&mut self, id: &str) {
+        let Some(def) = self.hotkeys.get(id) else {
+            return;
+        };
+        if let Some(delta) = self.stack.release(id, def.mode) {
+            self.stack_changed(&[delta]);
+        }
+    }
+
+    /// Treat every held hotkey as released, for example after resume from suspend (C9).
+    pub fn release_all_hotkeys(&mut self) {
+        let deltas = self.stack.clear();
+        self.stack_changed(&deltas);
+    }
+
+    /// Switch the base profile. Returns false if no such profile exists.
+    pub fn set_profile(&mut self, id: &str) -> bool {
+        if !self.config.profiles.iter().any(|p| p.id == id) {
+            return false;
+        }
+        id.clone_into(&mut self.base_profile);
+        self.refresh_profile();
+        true
+    }
+
+    /// Commands the caller must run, oldest first.
+    pub fn take_commands(&mut self) -> Vec<Command> {
+        std::mem::take(&mut self.commands)
+    }
+
+    fn is_running(&self, chat: &str) -> bool {
+        self.captures.values().any(|m| m.app == chat)
+    }
+
+    fn notice(&mut self, chat: &str, now_ms: u64) {
+        let due = self
+            .last_notice
+            .get(chat)
+            .is_none_or(|t| now_ms.saturating_sub(*t) >= NOTICE_EVERY_MS);
+        if due {
+            self.last_notice.insert(chat.to_owned(), now_ms);
+            self.findings.push(Finding::TargetNotRunning {
+                chat: chat.to_owned(),
+            });
+        }
+    }
+
+    fn stack_changed(&mut self, deltas: &[Delta]) {
+        for d in deltas {
+            let (entry, start) = match d {
+                Delta::Pushed(e) => (e, true),
+                Delta::Popped(e) => (e, false),
+            };
+            if let Effect::Talk { chat, rpc: true } = &entry.effect {
+                self.commands.push(if start {
+                    Command::StartTalking(chat.clone())
+                } else {
+                    Command::StopTalking(chat.clone())
+                });
+            }
+        }
+        self.refresh_profile();
+        self.apply_mutes();
+    }
+
+    /// The profile is the newest profile hotkey's, else the base one (D7).
+    fn refresh_profile(&mut self) {
+        let want = self.stack.profile().unwrap_or(&self.base_profile);
+        if want != self.profile.id
+            && let Some(p) = self.config.profiles.iter().find(|p| p.id == want)
+        {
+            self.profile = p.clone();
+            self.rebuild_detectors();
+            self.apply_mutes();
+        }
+    }
+
+    /// Mute and unmute capture streams to match the talk target (rules 1, 4, 5).
+    fn apply_mutes(&mut self) {
+        let target = self.stack.target(&self.profile.default_target).to_owned();
+        let running = self.is_running(&target);
+        let mute_all = self.stack.mute_all();
+        let mut ids: Vec<(StreamId, bool)> = self
+            .captures
+            .iter()
+            .map(|(id, m)| (*id, capture_muted(&m.app, &target, running, mute_all)))
+            .collect();
+        ids.sort_by_key(|(id, _)| *id);
+        for (id, mute) in ids {
+            if let Some(write) = self.mutes.want(id, mute) {
+                // A stream that is gone needs no mute change. Its removal event follows.
+                let _ = self.graph.set_mute(id, write);
+            }
+        }
     }
 
     /// Restore every base volume. Call before exit (C3).
@@ -160,6 +349,9 @@ impl<G: Graph> Runtime<G> {
         for w in writes {
             // A stream that is already gone needs no restore.
             let _ = self.graph.set_volume(w.stream, w.volume);
+        }
+        for id in self.mutes.restore_all() {
+            let _ = self.graph.set_mute(id, false);
         }
     }
 
@@ -175,14 +367,15 @@ impl<G: Graph> Runtime<G> {
                     self.levels.insert(id, peak);
                 }
             }
-            GraphEvent::Mute(..) | GraphEvent::Reconnected => {}
+            GraphEvent::Mute(id, muted) => self.mutes.observed(id, muted),
+            GraphEvent::Reconnected => {}
             GraphEvent::Disconnected => self.disconnected(),
         }
     }
 
     fn added(&mut self, info: &StreamInfo, now_ms: u64, findings: &mut Vec<Finding>) {
-        // Capture streams belong to the talk-target logic, not to ducking.
-        if info.direction != Direction::Playback {
+        if info.direction == Direction::Capture {
+            self.capture_added(info);
             return;
         }
         let class = self.matcher.classify(&info.props);
@@ -203,7 +396,30 @@ impl<G: Graph> Runtime<G> {
         }
     }
 
+    /// Capture streams belong to the talk-target logic, not to ducking. A new one is muted before
+    /// this event returns, so it carries no audio unmuted (rule 4).
+    fn capture_added(&mut self, info: &StreamInfo) {
+        let Some(app) = self.matcher.classify(&info.props).app else {
+            return;
+        };
+        let can_mute = self.config.apps.iter().any(|a| {
+            a.id == app
+                && a.role == pam_config::Role::Chat
+                && a.talk_control.contains(&TalkControl::CaptureMute)
+        });
+        if !can_mute {
+            return;
+        }
+        self.mutes.add_stream(info.id, info.muted);
+        self.captures.insert(info.id, Managed { app });
+        self.apply_mutes();
+    }
+
     fn removed(&mut self, id: StreamId) {
+        if self.captures.remove(&id).is_some() {
+            self.mutes.remove_stream(id);
+            self.apply_mutes();
+        }
         if self.streams.remove(&id).is_some() {
             self.tracker.remove_stream(id);
         }
@@ -221,6 +437,11 @@ impl<G: Graph> Runtime<G> {
         }
         for d in self.detectors.values_mut() {
             d.reset();
+        }
+        let capture_ids: Vec<StreamId> = self.captures.keys().copied().collect();
+        for id in capture_ids {
+            self.captures.remove(&id);
+            self.mutes.remove_stream(id);
         }
         // Fail safe: whatever the new server shows is at base until a trigger says otherwise.
         self.faders.clear();
