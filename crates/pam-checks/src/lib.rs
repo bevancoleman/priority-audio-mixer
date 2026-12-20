@@ -136,6 +136,8 @@ pub enum MumbleState {
     NotNeeded,
     /// Needed, but Mumble is not running.
     NotRunning,
+    /// Running, but no command has been sent yet, so nothing is proven.
+    Untested,
     /// Works.
     Works,
     /// Mumble ran but the command failed.
@@ -158,8 +160,8 @@ pub struct Inputs {
     pub audio_server: bool,
     /// WirePlumber is running, or `None` if that could not be told (S2).
     pub wireplumber: Option<bool>,
-    /// The desktop portal (S4).
-    pub portal: Portal,
+    /// The desktop portal, or `None` when no hotkey uses it (S4).
+    pub portal: Option<Portal>,
     /// Keyboards that can be read directly: 0 without `input` group membership (S7).
     pub keyboards_readable: usize,
     /// Every hotkey with a trigger (S4 to S7).
@@ -245,10 +247,10 @@ fn s2_wireplumber(i: &Inputs, out: &mut Vec<Finding>) {
 }
 
 fn s4_portal(i: &Inputs, out: &mut Vec<Finding>) {
-    if i.hotkeys.is_empty() {
+    let Some(portal) = &i.portal else {
         return;
-    }
-    match &i.portal {
+    };
+    match portal {
         Portal::Ready => out.push(Finding::new(
             "S4",
             Severity::Ok,
@@ -414,6 +416,12 @@ fn s9_mumble(i: &Inputs, out: &mut Vec<Finding>) {
             Severity::Info,
             "Mumble is not running",
             "Talking to Mumble from a hotkey needs it open.",
+        )),
+        MumbleState::Untested => out.push(Finding::new(
+            "S9",
+            Severity::Info,
+            "Mumble is running",
+            "Its remote control has not been used yet, so it is not proven to work.",
         )),
         MumbleState::Works => out.push(Finding::new(
             "S9",
