@@ -824,6 +824,29 @@ mod reload_tests {
     }
 
     #[test]
+    fn editing_active_profile_switches_to_it_and_other_edits_keep_the_profile_in_use() {
+        let mut r = Rig::new();
+        assert_eq!(r.rt.status(0).profile, "ops");
+        r.rt.set_config(
+            &config_with(&[("active_profile = \"ops\"", "active_profile = \"casual\"")]),
+            0,
+        );
+        assert_eq!(r.rt.status(0).profile, "casual", "the edit asked for it");
+
+        // An unrelated edit does not undo a switch made some other way.
+        assert!(r.rt.set_profile("ops"));
+        r.rt.set_config(
+            &config_with(&[("active_profile = \"ops\"", "active_profile = \"casual\"")]),
+            0,
+        );
+        assert_eq!(
+            r.rt.status(0).profile,
+            "ops",
+            "active_profile in the file did not change"
+        );
+    }
+
+    #[test]
     fn a_profile_removed_by_the_edit_falls_back_to_the_active_one() {
         let mut r = Rig::new();
         assert!(r.rt.set_profile("casual"));

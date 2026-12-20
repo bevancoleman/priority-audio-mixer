@@ -20,6 +20,7 @@ struct Cli {
 }
 
 #[derive(Debug, Subcommand)]
+#[allow(clippy::doc_markdown)] // these doc comments are the `--help` text, so no backticks
 enum Command {
     /// Show the profile, who has the microphone, and what each app is doing.
     Status {
@@ -40,6 +41,19 @@ enum Command {
     Resume,
     /// Print the config the daemon is running on.
     Config,
+    /// Change a profile setting and save it. Takes effect at once.
+    ///
+    /// Settings: speech_start, speech_keep, speech_min_ms, attack_ms, hold_ms, release_ms,
+    /// duck.chat, duck.game, duck.media. Levels are 0 to 1, times are milliseconds.
+    Set {
+        /// The setting, for example `speech_start`.
+        key: String,
+        /// The new value.
+        value: String,
+        /// The profile to change. Defaults to the one in use.
+        #[arg(long)]
+        profile: Option<String>,
+    },
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -93,6 +107,26 @@ async fn run(command: Command) -> Result<(), String> {
                 .await
                 .map_err(explain)?;
             println!("ducking resumed");
+        }
+        Command::Set {
+            key,
+            value,
+            profile,
+        } => {
+            let profile = if let Some(p) = profile {
+                p
+            } else {
+                let text: String = proxy.call("GetState", &()).await.map_err(explain)?;
+                parse(&text)?.profile
+            };
+            proxy
+                .call::<_, _, ()>(
+                    "SetProfileField",
+                    &(profile.as_str(), key.as_str(), value.as_str()),
+                )
+                .await
+                .map_err(explain)?;
+            println!("{profile}: {key} = {value}");
         }
         Command::Config => {
             let text: String = proxy.call("GetConfig", &()).await.map_err(explain)?;

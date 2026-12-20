@@ -104,7 +104,7 @@ async fn main() -> std::process::ExitCode {
         .as_deref()
         .filter(|p| p.exists())
         .and_then(|p| watch::watch(p, reload_tx));
-    let reload = config_path.filter(|_| watcher.is_some());
+    let reload = config_path.clone().filter(|_| watcher.is_some());
     // Take the name before touching any audio, so a second daemon stops here instead of
     // fighting the first over every volume.
     let (request_tx, request_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -121,7 +121,7 @@ async fn main() -> std::process::ExitCode {
         }
     };
     run(
-        Daemon::new(graph, config, state_path),
+        Daemon::new(graph, config, state_path).with_config_path(config_path.clone()),
         Channels {
             hotkeys: rx,
             saved: reload_rx,

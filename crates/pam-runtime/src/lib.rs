@@ -402,7 +402,10 @@ impl<G: Graph> Runtime<G> {
                 k.muted = false;
             }
         }
-        if !config.profiles.iter().any(|p| p.id == self.base_profile) {
+        // An edit to `active_profile` is a request to switch. Otherwise the profile in use stays,
+        // unless the edit removed it.
+        let switched = config.active_profile != self.config.active_profile;
+        if switched || !config.profiles.iter().any(|p| p.id == self.base_profile) {
             self.base_profile.clone_from(&config.active_profile);
         }
         let mut next = config.clone();

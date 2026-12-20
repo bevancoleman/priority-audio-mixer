@@ -3,6 +3,7 @@
 //! Parsing and validation are separate. A file that parses but is invalid yields a list of
 //! [`ValidationError`]s, so the daemon can keep the old config and show every problem at once.
 
+pub mod edit;
 mod matcher;
 mod model;
 mod validate;

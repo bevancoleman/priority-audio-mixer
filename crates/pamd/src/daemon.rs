@@ -17,6 +17,8 @@ pub struct Daemon<G: Graph> {
     runtime: Runtime<G>,
     config: Config,
     state_path: Option<PathBuf>,
+    /// Where the config file is, or would be. Settings changed over D-Bus are saved there.
+    config_path: Option<PathBuf>,
 }
 
 impl<G: Graph> Daemon<G> {
@@ -34,7 +36,43 @@ impl<G: Graph> Daemon<G> {
             runtime,
             config,
             state_path,
+            config_path: None,
         }
+    }
+
+    /// Save settings changed by clients to this file.
+    #[must_use]
+    pub fn with_config_path(mut self, path: Option<PathBuf>) -> Self {
+        self.config_path = path;
+        self
+    }
+
+    /// Change the config text with `change`, save it, and switch to it at once. Nothing is
+    /// written unless the result is a valid config.
+    fn edit_config(
+        &mut self,
+        now_ms: u64,
+        change: impl FnOnce(&str) -> Result<String, pam_config::edit::EditError>,
+    ) -> Result<(), String> {
+        let path = self
+            .config_path
+            .clone()
+            .ok_or("there is no config location to save to")?;
+        let current = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                pam_config::DEFAULT_TOML.to_owned()
+            }
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let text = change(&current).map_err(|e| e.to_string())?;
+        let config = files::parse_config(&text)?;
+        files::write_atomic(&path, text.as_bytes())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        self.runtime.set_config(&config, now_ms);
+        self.config = config;
+        self.save();
+        Ok(())
     }
 
     /// Process events and time. Call about 20 times a second.
@@ -90,11 +128,30 @@ impl<G: Graph> Daemon<G> {
                 let _ = reply.send(toml::to_string(self.runtime.config()).unwrap_or_default());
             }
             Request::SetProfile(name, reply) => {
-                let known = self.runtime.set_profile(&name);
+                let known = self.config.profiles.iter().any(|p| p.id == name);
                 if known {
+                    // Saved, so it is still the profile after a restart. Without a config
+                    // location it only lasts until then.
+                    let saved = self.edit_config(now_ms, |text| {
+                        pam_config::edit::set_active_profile(text, &name)
+                    });
+                    if let Err(e) = saved {
+                        tracing::warn!("profile switched but not saved: {e}");
+                        self.runtime.set_profile(&name);
+                    }
                     tracing::info!("profile is now `{name}`");
                 }
                 let _ = reply.send(known);
+            }
+            Request::SetProfileField(profile, key, value, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    pam_config::edit::set_profile_field(text, &profile, &key, &value)
+                });
+                match &result {
+                    Ok(()) => tracing::info!("{profile}.{key} = {value}"),
+                    Err(e) => tracing::warn!("setting {profile}.{key} refused: {e}"),
+                }
+                let _ = reply.send(result);
             }
             Request::SetPaused(paused, reply) => {
                 if self.runtime.is_paused() != paused {
@@ -364,5 +421,111 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         d.reload(&file, 100);
         assert_eq!(d.config, before);
+    }
+
+    fn saved_rig(name: &str) -> (Daemon<FakeGraph>, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("pamd-save-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        std::fs::write(&file, pam_config::DEFAULT_TOML).unwrap();
+        let d = Daemon::new(FakeGraph::new(), config(), None).with_config_path(Some(file.clone()));
+        (d, file)
+    }
+
+    fn set_field(d: &mut Daemon<FakeGraph>, key: &str, value: &str) -> Result<(), String> {
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        d.request(
+            Request::SetProfileField("ops".into(), key.into(), value.into(), tx),
+            0,
+        );
+        rx.try_recv().expect("answered at once")
+    }
+
+    #[test]
+    fn a_setting_changed_by_a_client_is_saved_keeps_comments_and_applies_at_once() {
+        let (mut d, file) = saved_rig("field");
+        set_field(&mut d, "speech_start", "0.9").unwrap();
+
+        let text = std::fs::read_to_string(&file).unwrap();
+        for line in pam_config::DEFAULT_TOML.lines().filter(|l| l.contains('#')) {
+            assert!(text.contains(line), "lost: {line}");
+        }
+        assert!(text.contains("speech_start = 0.9"), "{text}");
+        assert!(
+            (d.config.profiles[0].speech_start - 0.9).abs() < f32::EPSILON,
+            "the running config follows"
+        );
+
+        // And it acts: 0.5 is speech at the old level but not at 0.9.
+        let mumble = d.runtime().graph().add_stream(
+            Direction::Playback,
+            StreamProps {
+                name: Some("Mumble".into()),
+                ..StreamProps::default()
+            },
+            1.0,
+            false,
+        );
+        let music =
+            d.runtime()
+                .graph()
+                .add_stream(Direction::Playback, props("spotify"), 1.0, false);
+        d.runtime().graph().level(mumble, 0.5);
+        for n in 1..=40 {
+            d.step(n * 50);
+        }
+        let volume = d.runtime().graph().stream(music).unwrap().volume;
+        assert!(
+            (volume - 1.0).abs() < 0.01,
+            "0.5 is below the new start level"
+        );
+    }
+
+    #[test]
+    fn a_refused_setting_leaves_the_file_exactly_as_it_was() {
+        let (mut d, file) = saved_rig("refused");
+        let before = std::fs::read(&file).unwrap();
+        for (key, value) in [
+            ("speech_keep", "0.9"),
+            ("speech_start", "loud"),
+            ("colour", "1"),
+        ] {
+            assert!(set_field(&mut d, key, value).is_err(), "{key}");
+        }
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn switching_profile_over_dbus_is_saved() {
+        let (mut d, file) = saved_rig("profile");
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        d.request(Request::SetProfile("casual".into(), tx), 0);
+        assert_eq!(rx.try_recv(), Ok(true));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(files::parse_config(&text).unwrap().active_profile, "casual");
+        assert_eq!(d.status(0).profile, "casual");
+
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        d.request(Request::SetProfile("nope".into(), tx), 0);
+        assert_eq!(rx.try_recv(), Ok(false));
+        assert_eq!(d.status(0).profile, "casual");
+    }
+
+    #[test]
+    fn with_no_config_file_yet_the_first_change_creates_it_from_the_built_in_config() {
+        let dir = std::env::temp_dir().join(format!("pamd-save-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("sub").join("config.toml");
+        let mut d =
+            Daemon::new(FakeGraph::new(), config(), None).with_config_path(Some(file.clone()));
+        set_field(&mut d, "hold_ms", "800").unwrap();
+        let saved = files::parse_config(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(saved.profiles[0].hold_ms, 800);
+        assert_eq!(
+            saved.apps.len(),
+            config().apps.len(),
+            "the rest is the built-in config"
+        );
     }
 }

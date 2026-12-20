@@ -18,8 +18,10 @@ pub enum Request {
     GetState(oneshot::Sender<String>),
     /// The config in force, as TOML.
     GetConfig(oneshot::Sender<String>),
-    /// Switch profile. Replies whether such a profile exists.
+    /// Switch the active profile, and save the choice. Replies whether such a profile exists.
     SetProfile(String, oneshot::Sender<bool>),
+    /// Change one setting of a profile and save it: profile, key, value.
+    SetProfileField(String, String, String, oneshot::Sender<Result<(), String>>),
     /// Pause or resume ducking.
     SetPaused(bool, oneshot::Sender<()>),
 }
@@ -130,6 +132,19 @@ impl Control {
         } else {
             Err(fdo::Error::InvalidArgs(format!("no profile `{name}`")))
         }
+    }
+
+    /// Change a setting of a profile (for example `speech_start`, `hold_ms`, `duck.media`) and
+    /// save it to the config file. Takes effect at once.
+    async fn set_profile_field(
+        &self,
+        profile: String,
+        key: String,
+        value: String,
+    ) -> fdo::Result<()> {
+        self.ask(|r| Request::SetProfileField(profile, key, value, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
     }
 
     /// Pause ducking (and put volumes back) or resume it.
