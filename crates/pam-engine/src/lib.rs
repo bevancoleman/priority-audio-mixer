@@ -6,10 +6,14 @@
 //! Volumes are on the Plasma slider (Pulse) scale, `0.0..=1.0`. Backends convert.
 
 mod ducking;
+mod fade;
+mod speech;
 mod types;
 mod volume;
 
 pub use ducking::{App, DuckLevels, Profile, target_gain};
+pub use fade::Fader;
+pub use speech::{SpeechDetector, SpeechParams};
 pub use types::{Direction, StreamId, StreamProps};
 pub use volume::{SetVolume, VolumeTracker};
 
