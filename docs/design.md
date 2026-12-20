@@ -657,7 +657,7 @@ These resolve the open questions of the initial spec. Reopen any of them by chan
 | 1 | Name and IDs | Repository `priority-audio-mixer`. Binaries `pamd`, `pam-gui`, `pamctl`. Application ID `io.github.bevancoleman.PriorityAudioMixer`; D-Bus name is that ID plus `1`. Rename later with one search and replace. |
 | 2 | Key mapping | Shipped example: F9 talks to Mumble (command and control), F10 is Mumble's own shout with `rpc = false`. The first-run wizard asks and writes the user's choice. The mapping is data, not code. |
 | 3 | Release events on Plasma | Portal is the primary backend. Hold mode is enabled for a hotkey only after release events have been observed (S6). Otherwise the evdev backend is offered. Decided by M0.1: release events arrived 100 of 100 times, median 0 ms behind evdev. |
-| 4 | Shared F10 | Decided by M0.5. Until then the evdev backend (passive, does not grab the key) is the expected route for pass-through keys. |
+| 4 | Shared F10 | Decided by M0.5: a portal-registered key is taken exclusively, so Mumble's own binding on it stopped working. The passive evdev reader left it working. Pass-through keys (`rpc = false`) use the evdev backend, and the setup check says so when evdev is not available (the `input` group). |
 | 5 | First real Graph backend | **libpulse first.** Spike M0.2 showed mute and read-back work through pipewire-pulse. The `pipewire` crate backend is built only if the spike shows it is better (lower latency, native peak levels). Both sit behind `Graph`. |
 | 6 | External changes | As in the Ducking rules: adopt an app's own volume change as the new base, leave external mutes alone. |
 | 7 | Own speech as trigger | Only the talk hotkey. Microphone voice detection is out of 1.0. |

@@ -26,7 +26,7 @@ Spec: `docs/design-spec.md`. M1 does not start until every spike below is record
 | M0.2 Per-stream volume and mute | PASS for synthetic streams | `pipewire` 0.10.1 writes and reads back. Not yet tried on real Discord and Mumble |
 | M0.3 Kirigami + cxx-qt | PASS | cxx-qt 0.10.0, cargo only, 80 s clean build. Run offscreen only |
 | M0.4 Mumble rpc | TODO, needs Mumble running | |
-| M0.5 Shared F10 | TODO, needs user at keyboard + Mumble | |
+| M0.5 Shared F10 | PASS for evdev, FAIL for the portal | Mumble's own F10 (Mute Self) stopped working while the portal held F10, and kept working with the evdev reader alone |
 | M0.6 Speech detection cost | PASS for capture cost | 0.00% of one core for 6 monitors at 20 Hz. Peak analysis cost not yet measured |
 | M0.7 Real stream names | TODO, needs Discord and Mumble in a call | |
 
@@ -50,7 +50,15 @@ Code: `spikes/m01-hotkeys` (`ashpd` 0.14.3 with the `global_shortcuts` feature, 
 - **Bind success does not mean delivery.** In run 1 Discord had registered a global shortcut on F9 (`discord-toggle-mute=F9` in `kglobalshortcutsrc`). The portal reported `m01-f9 -> F9` as bound, but not one F9 event arrived, while evdev saw all 245 presses. KDE gave the key to the app that registered it first. This is scenario D11 for real. After the user removed Discord's binding, F9 delivered 100 of 100.
   - Design consequence: S5 and the hotkey Test must judge a hotkey by events actually received, not by the bind result. A conflict is shown as "bound, but no events arrived", with a hint to look for another app using the key.
 - **evdev works as the fallback.** It saw every press of a key that another app owned, and it did not stop other apps seeing the key. The input group is enough.
-- **Not covered: M0.5.** Whether Mumble's own F10 binding keeps working while this app also holds F10 needs Mumble open.
+## M0.5: sharing a key with Mumble
+
+Same spike, Mumble 1.5.939 open and not connected to a server, "Mute Self" bound to F10 in Mumble's shortcut settings. The mute icon is the observation.
+
+- **Mumble alone:** tapping F10 flips the icon. The binding works on this system.
+- **Portal binding F10 (spike running normally):** the icon never flipped. KDE's global shortcut grab is exclusive, so the app that registers a key gets it and Mumble does not.
+- **evdev reader only (`PAM_NO_PORTAL=1`):** the icon flipped on every tap. evdev reads the key without taking it, so both apps work.
+- Design consequence: a hotkey that a chat app also handles itself (Mumble's shout key, `rpc = false`) must use the evdev backend. The portal is right for keys only this app uses. Hotkeys get a `backend` of `auto`, `portal` or `evdev`, and `auto` picks evdev when the config marks the key as handled by the chat app.
+- The evdev press and release counts for this run were not captured, only the icon behaviour was observed.
 
 ## M0.6: speech detection cost
 

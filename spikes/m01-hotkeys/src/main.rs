@@ -64,6 +64,14 @@ async fn run() {
         println!("evdev: no readable keyboard (input group? log out and in)");
     }
 
+    // `PAM_NO_PORTAL=1` runs the evdev reader alone, to test that it leaves other apps' keys alone.
+    if std::env::var_os("PAM_NO_PORTAL").is_some() {
+        println!("\nportal skipped. Press Ctrl-C to finish.\n");
+        tokio::signal::ctrl_c().await.unwrap();
+        summary(&log.lock().unwrap());
+        return;
+    }
+
     // portal
     let gs = GlobalShortcuts::new().await.expect("portal GlobalShortcuts");
     let session = gs.create_session(CreateSessionOptions::default()).await.expect("session");
