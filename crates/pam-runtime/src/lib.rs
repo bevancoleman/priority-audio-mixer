@@ -110,6 +110,10 @@ pub struct Runtime<G: Graph> {
     gave_up: HashSet<StreamId>,
     warned_ambiguous: HashSet<String>,
     paused: bool,
+    /// Chats that were speaking at the last tick, to log changes.
+    speaking: HashSet<String>,
+    /// The talk target at the last change, to log changes.
+    last_target: String,
 }
 
 impl<G: Graph> Runtime<G> {
@@ -158,6 +162,8 @@ impl<G: Graph> Runtime<G> {
             gave_up: HashSet::new(),
             warned_ambiguous: HashSet::new(),
             paused: false,
+            speaking: HashSet::new(),
+            last_target: String::new(),
         };
         for v in &saved.lowered {
             rt.tracker.seed(v);
@@ -382,6 +388,10 @@ impl<G: Graph> Runtime<G> {
     /// Mute and unmute capture streams to match the talk target (rules 1, 4, 5).
     fn apply_mutes(&mut self) {
         let target = self.stack.target(&self.profile.default_target).to_owned();
+        if target != self.last_target {
+            tracing::info!("talk target is now `{target}`");
+            self.last_target.clone_from(&target);
+        }
         let running = self.is_running(&target);
         let mute_all = self.stack.mute_all();
         let mut ids: Vec<(StreamId, bool)> = self
@@ -392,6 +402,11 @@ impl<G: Graph> Runtime<G> {
         ids.sort_by_key(|(id, _)| *id);
         for (id, mute) in ids {
             if let Some(write) = self.mutes.want(id, mute) {
+                let app = self.captures.get(&id).map_or("?", |m| m.app.as_str());
+                tracing::info!(
+                    "microphone of `{app}` {}",
+                    if write { "muted" } else { "unmuted" }
+                );
                 // A stream that is gone needs no mute change. Its removal event follows.
                 let _ = self.graph.set_mute(id, write);
             }
@@ -521,6 +536,13 @@ impl<G: Graph> Runtime<G> {
                 triggers.insert(app.clone());
             }
         }
+        for app in triggers.difference(&self.speaking) {
+            tracing::info!("`{app}` started speaking");
+        }
+        for app in self.speaking.difference(&triggers) {
+            tracing::info!("`{app}` stopped speaking");
+        }
+        self.speaking.clone_from(&triggers);
         triggers
     }
 
@@ -534,7 +556,15 @@ impl<G: Graph> Runtime<G> {
                 .faders
                 .entry(app.id.clone())
                 .or_insert_with(|| Fader::new(1.0));
+            let before = fader.target();
             fader.set_target(now_ms, target, attack, release);
+            if (before - target).abs() > f32::EPSILON {
+                if target < 1.0 {
+                    tracing::info!("`{}` ducked to {:.0}%", app.id, target * 100.0);
+                } else {
+                    tracing::info!("`{}` released to full", app.id);
+                }
+            }
             writes.extend(self.tracker.apply_gain(&app.id, fader.value(now_ms)));
         }
         for w in writes {
