@@ -74,3 +74,14 @@ Code: `spikes/m03-kirigami`. Qt 6.12.1, Kirigami 6.33.0, `cxx-qt`, `cxx-qt-lib` 
 - Run with `QT_QPA_PLATFORM=offscreen`. A QML timer called the Rust invokable, the property changed, and QML read it back (`RESULT count=1`). Clean exit.
 - Log noise: `Theme.qml ... org.kde.desktop ... disk cache` error is harmless.
 - Not covered: a real on-screen window, `QApplication` (needed for the desktop style and system tray integration, the spike used `QGuiApplication`), and CMake packaging. The PKGBUILD for M5 can still build the GUI with cargo, which keeps `extra-cmake-modules` out of makedepends.
+
+## M0.6 and M0.7: findings from the libpulse level monitor
+
+Found while building the level monitor in `pam-pulse`, against the real server with a Mumble client open (not connected) and test tones played into a throw-away null sink so nothing was audible.
+
+- **Levels read before the stream volume.** A half-scale tone reads 0.500, and still reads 0.500 after the stream is lowered to 0.3. Ducking a chat therefore does not change its own speech detection, so there is no feedback flutter, and the thresholds do not depend on the duck depth.
+- **A monitor per stream costs nothing visible.** One `PEAK_DETECT` record stream per playback stream at 25 Hz, read from the daemon's own loop.
+- **New streams start at volume 0.** A stream is first announced with volume 0.0, and WirePlumber restores its last volume a moment later. A write made in that gap is overwritten. The engine copes (the restore arrives as an outside change and becomes the base, or read-back retries) but the live tests wait 500 ms before writing.
+- **Mumble's streams have no `application.process.binary`.** Real values: playback `name = "Mumble"`, `media.name = "Playback"`, capture `name = "Mumble"`, `media.name = "Capture"`, binary absent. The default Mumble match rule must use `name`, not `binary`. The rest of M0.7 (Discord) is still open.
+- **Other apps appear too.** Speech-dispatcher streams showed up with their own binaries, which is why unmatched streams are never touched (A9).
+- **No microphone at the time of testing.** Only `auto_null` existed, so capture streams errored with "no target node available". The live capture test skips itself in that case.

@@ -9,6 +9,8 @@
 //! never our writes. A write that did not take effect therefore reads back as the old value,
 //! which is what the F1 and F2 checks need.
 
+mod monitor;
+
 use std::{
     collections::{HashMap, VecDeque},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -74,12 +76,15 @@ fn from_slider(v: f32) -> Volume {
 struct Cached {
     info: StreamInfo,
     channels: u8,
+    /// Sink of a playback stream, for its level monitor.
+    sink: Option<u32>,
 }
 
 #[derive(Default)]
 struct Shared {
     events: VecDeque<GraphEvent>,
     cache: HashMap<StreamId, Cached>,
+    sink_names: HashMap<u32, String>,
 }
 
 impl std::fmt::Debug for Shared {
@@ -96,7 +101,7 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 }
 
 /// Fold what the server says about a stream into the cache and queue the matching events.
-fn update(shared: &Mutex<Shared>, info: StreamInfo, channels: u8) {
+fn update(shared: &Mutex<Shared>, info: StreamInfo, channels: u8, sink: Option<u32>) {
     let mut s = lock(shared);
     let id = info.id;
     let old = s.cache.get(&id).map(|c| (c.info.volume, c.info.muted));
@@ -111,7 +116,14 @@ fn update(shared: &Mutex<Shared>, info: StreamInfo, channels: u8) {
             }
         }
     }
-    s.cache.insert(id, Cached { info, channels });
+    s.cache.insert(
+        id,
+        Cached {
+            info,
+            channels,
+            sink,
+        },
+    );
 }
 
 fn props_of(list: &Proplist, name: Option<&str>) -> StreamProps {
@@ -124,7 +136,7 @@ fn props_of(list: &Proplist, name: Option<&str>) -> StreamProps {
     }
 }
 
-fn from_sink_input(i: &SinkInputInfo<'_>) -> (StreamInfo, u8) {
+fn from_sink_input(i: &SinkInputInfo<'_>) -> (StreamInfo, u8, Option<u32>) {
     (
         StreamInfo {
             id: id_of(Direction::Playback, i.index),
@@ -134,10 +146,12 @@ fn from_sink_input(i: &SinkInputInfo<'_>) -> (StreamInfo, u8) {
             muted: i.mute,
         },
         i.volume.len(),
+        // u32::MAX is PA_INVALID_INDEX: a stream not (yet) connected to a sink.
+        Some(i.sink).filter(|k| *k != u32::MAX),
     )
 }
 
-fn from_source_output(i: &SourceOutputInfo<'_>) -> (StreamInfo, u8) {
+fn from_source_output(i: &SourceOutputInfo<'_>) -> (StreamInfo, u8, Option<u32>) {
     (
         StreamInfo {
             id: id_of(Direction::Capture, i.index),
@@ -147,6 +161,7 @@ fn from_source_output(i: &SourceOutputInfo<'_>) -> (StreamInfo, u8) {
             muted: i.mute,
         },
         i.volume.len(),
+        None,
     )
 }
 
@@ -154,8 +169,8 @@ fn fetch_sink_input(intro: &Introspector, shared: &Arc<Mutex<Shared>>, index: u3
     let shared = Arc::clone(shared);
     let _op = intro.get_sink_input_info(index, move |r| {
         if let ListResult::Item(i) = r {
-            let (info, ch) = from_sink_input(i);
-            update(&shared, info, ch);
+            let (info, ch, sink) = from_sink_input(i);
+            update(&shared, info, ch, sink);
         }
     });
 }
@@ -164,8 +179,11 @@ fn fetch_source_output(intro: &Introspector, shared: &Arc<Mutex<Shared>>, index:
     let shared = Arc::clone(shared);
     let _op = intro.get_source_output_info(index, move |r| {
         if let ListResult::Item(i) = r {
-            let (info, ch) = from_source_output(i);
-            update(&shared, info, ch);
+            if i.proplist.get_str(monitor::MARKER).is_some() {
+                return; // our own level monitor
+            }
+            let (info, ch, sink) = from_source_output(i);
+            update(&shared, info, ch, sink);
         }
     });
 }
@@ -265,15 +283,18 @@ impl Connection {
             let s = Arc::clone(shared);
             let _op = intro.get_sink_input_info_list(move |r| {
                 if let ListResult::Item(i) = r {
-                    let (info, ch) = from_sink_input(i);
-                    update(&s, info, ch);
+                    let (info, ch, sink) = from_sink_input(i);
+                    update(&s, info, ch, sink);
                 }
             });
             let s = Arc::clone(shared);
             let _op = intro.get_source_output_info_list(move |r| {
                 if let ListResult::Item(i) = r {
-                    let (info, ch) = from_source_output(i);
-                    update(&s, info, ch);
+                    if i.proplist.get_str(monitor::MARKER).is_some() {
+                        return;
+                    }
+                    let (info, ch, sink) = from_source_output(i);
+                    update(&s, info, ch, sink);
                 }
             });
         }
@@ -311,6 +332,7 @@ pub struct PulseGraph {
     conn: Option<Connection>,
     backoff: Duration,
     retry_at: Instant,
+    monitors: monitor::Monitors,
 }
 
 impl std::fmt::Debug for PulseGraph {
@@ -337,6 +359,7 @@ impl PulseGraph {
             conn: Some(conn),
             backoff: BACKOFF_START,
             retry_at: Instant::now(),
+            monitors: monitor::Monitors::default(),
         })
     }
 
@@ -349,6 +372,7 @@ impl PulseGraph {
             conn: None,
             backoff: BACKOFF_START,
             retry_at: Instant::now(),
+            monitors: monitor::Monitors::default(),
         }
     }
 
@@ -373,7 +397,9 @@ impl PulseGraph {
         if let Some(c) = self.conn.take() {
             c.close();
         }
+        self.monitors.clear();
         let mut s = lock(&self.shared);
+        s.sink_names.clear();
         s.cache.clear();
         s.events.clear();
         s.events.push_back(GraphEvent::Disconnected);
@@ -447,7 +473,13 @@ impl Graph for PulseGraph {
                 }
             }
         }
-        lock(&self.shared).events.drain(..).collect()
+        let levels = match self.conn.as_mut() {
+            Some(c) => self.monitors.poll(c, &self.shared),
+            None => Vec::new(),
+        };
+        let mut events: Vec<GraphEvent> = lock(&self.shared).events.drain(..).collect();
+        events.extend(levels);
+        events
     }
 }
 
