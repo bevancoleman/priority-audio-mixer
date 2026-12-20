@@ -399,6 +399,23 @@ Behavior:
 
 Behavior: sliders apply while being dragged. The slider labels are percentages of the base volume the app is lowered to. The Wait value is the hold time. Switching the selected radio button switches the active profile now.
 
+**Voice detection (every number the user may need to tune is here, never only in the config file).** Found in manual testing: keyboard noise on a desk microphone ducked audio at the default thresholds, and fixing it meant editing the config and restarting. The Profiles page therefore has a "Voice detection" section:
+
+```
+|  Voice detection                                                   |
+|  Mumble   [|||||||||.......|.....]  level while you talk           |
+|           quiet ........ start ^ ... keep ^                        |
+|  Sensitivity:   Picks up quiet voices [===o-----] Ignores noise    |
+|  Ignore sounds shorter than   [ 0.25 s ]                           |
+|  [ Tune it for me ]                                                |
+```
+
+- A live level meter per chat shows the same peak level the engine sees, with the start and keep thresholds drawn on it. Dragging a threshold applies at once, so the user watches their own voice and typing against the lines.
+- **Sensitivity** is one slider that moves start and keep together, keeping their ratio. "Details" shows the two raw values for people who want them. The Ignore-shorter-than value is `speech_min_ms`.
+- **Tune it for me** asks the user to stay quiet and type for 5 seconds, then speak for 5 seconds, and sets the thresholds between the two: start at the typing peak with margin, capped below the speech level, and it says so plainly if the two overlap ("your typing is as loud as your voice: move the microphone").
+- All of these are per profile and use `SetProfileField`.
+- The daemon only streams levels while a window is watching (`WatchLevels`), so there is no cost when the GUI is closed.
+
 ### Mock 6: Setup check
 
 ```
@@ -581,7 +598,8 @@ Bus name `io.github.bevancoleman.PriorityAudioMixer1` on the session bus. Object
 | `RemoveHotkey` | `s id` | none | Delete a hotkey |
 | `RebindHotkey` | `s id` | none | Open the portal’s chooser |
 | `SetProfile` | `s name` | none | Switch the active profile |
-| `SetProfileField` | `s profile, s key, v value` | none | Change a duck depth or fade time |
+| `SetProfileField` | `s profile, s key, v value` | none | Change a duck depth, fade time or speech threshold (`speech_start`, `speech_keep`, `speech_min_ms`) |
+| `WatchLevels` | `b on` | none | Start or stop the `Levels` signal; the daemon only measures for the GUI while it is on |
 | `SetPaused` | `b paused` | none | Pause ducking and restore base volumes |
 | `TestApp` | `s id` | `b started` | Run the app Test |
 | `TestHotkey` | `s id` | none | Start the press and release test, reports via `HotkeyTestResult` |
@@ -595,6 +613,7 @@ Bus name `io.github.bevancoleman.PriorityAudioMixer1` on the session bus. Object
 | `StateChanged` | `a{sv} delta` | Streams, gains or targets changed (rate limited to 20 per second) |
 | `ConfigChanged` | `s change_id, s summary` | Any change, so the GUI can offer Undo |
 | `FindingsChanged` | `a(ssssss)` | Check results: id, severity, title, cause, action id, subject |
+| `Levels` | `a(sd) peaks` | Peak level per chat, about 10 times a second, only while `WatchLevels(true)` |
 | `HotkeyTestResult` | `s id, d pressed_at, d released_at` | During the Test |
 | `Notification` | `s severity, s text` | Mirrors what the daemon sent to the desktop |
 
