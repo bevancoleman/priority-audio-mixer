@@ -361,6 +361,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pam-runtime"
+version = "0.0.0"
+dependencies = [
+ "pam-config",
+ "pam-engine",
+ "pam-graph",
+ "tracing",
+]
+
+[[package]]
 name = "pamctl"
 version = "0.0.0"
 dependencies = [
