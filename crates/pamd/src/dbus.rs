@@ -33,6 +33,10 @@ pub enum Request {
     RenameProfile(String, String, oneshot::Sender<Result<(), String>>),
     /// Delete a profile (id).
     DeleteProfile(String, oneshot::Sender<Result<(), String>>),
+    /// Put a profile's chats in this order, highest first: profile, chat ids.
+    SetPriority(String, Vec<String>, oneshot::Sender<Result<(), String>>),
+    /// Set the chat a profile talks to by default: profile, chat id.
+    SetDefaultTarget(String, String, oneshot::Sender<Result<(), String>>),
     /// Pause or resume ducking.
     SetPaused(bool, oneshot::Sender<()>),
     /// The findings of the setup checks, as JSON.
@@ -41,6 +45,10 @@ pub enum Request {
     RunChecks(oneshot::Sender<()>),
     /// Start (or renew) or stop the `Levels` signal.
     WatchLevels(bool, oneshot::Sender<()>),
+    /// The log lines newer than a sequence number, at least as serious as a level, as JSON.
+    GetLog(u64, String, oneshot::Sender<String>),
+    /// Start (or renew) or stop the `LogLines` signal.
+    WatchLog(bool, oneshot::Sender<()>),
 }
 
 /// The few values that are D-Bus properties. Clients cache properties and learn of changes from
@@ -96,6 +104,14 @@ impl Publisher {
         if let Some(iface) = &self.iface {
             let json = serde_json::to_string(findings).unwrap_or_default();
             let _ = Control::findings_changed(iface.signal_emitter(), json).await;
+        }
+    }
+
+    /// Send the `LogLines` signal.
+    pub async fn log_lines(&self, lines: &[crate::logbuf::LogLine]) {
+        if let Some(iface) = &self.iface {
+            let json = serde_json::to_string(lines).unwrap_or_default();
+            let _ = Control::log_lines(iface.signal_emitter(), json).await;
         }
     }
 
@@ -215,6 +231,21 @@ impl Control {
             .map_err(fdo::Error::InvalidArgs)
     }
 
+    /// Put the chats of a profile in this order, highest priority first. The list must name
+    /// every chat once.
+    async fn set_priority(&self, profile: String, order: Vec<String>) -> fdo::Result<()> {
+        self.ask(|r| Request::SetPriority(profile, order, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Set the chat the microphone goes to by default in a profile.
+    async fn set_default_target(&self, profile: String, chat: String) -> fdo::Result<()> {
+        self.ask(|r| Request::SetDefaultTarget(profile, chat, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
     /// The results of the setup checks, as JSON (`pam_checks::Finding`).
     async fn get_findings(&self) -> fdo::Result<String> {
         self.ask(Request::GetFindings).await
@@ -235,6 +266,23 @@ impl Control {
     async fn watch_levels(&self, on: bool) -> fdo::Result<()> {
         self.ask(|r| Request::WatchLevels(on, r)).await
     }
+
+    /// The daemon's recent log lines newer than `after` (a `seq`, 0 for all that are kept, at
+    /// most 1000), at least as serious as `min_level` (`error`, `warn`, `info` or `debug`), as a
+    /// JSON array of `{seq, time_ms, level, text}`. `time_ms` is UTC.
+    async fn get_log(&self, after: u64, min_level: String) -> fdo::Result<String> {
+        self.ask(|r| Request::GetLog(after, min_level, r)).await
+    }
+
+    /// Ask for the `LogLines` signal. Like `WatchLevels`: it stops 30 seconds after the last
+    /// call with `true`, so renew it while the log is on screen.
+    async fn watch_log(&self, on: bool) -> fdo::Result<()> {
+        self.ask(|r| Request::WatchLog(on, r)).await
+    }
+
+    /// New log lines, as a JSON array like the one `GetLog` returns. Only while watched.
+    #[zbus(signal)]
+    async fn log_lines(emitter: &SignalEmitter<'_>, lines: String) -> zbus::Result<()>;
 
     /// The peak level of each chat, as the speech detector sees it (0 to 1).
     #[zbus(signal)]

@@ -128,6 +128,63 @@ pub fn set_profile_field(
     check(doc.to_string())
 }
 
+fn profile_table<'a>(
+    doc: &'a mut DocumentMut,
+    profile: &str,
+) -> Result<&'a mut toml_edit::Table, EditError> {
+    profiles(doc)?
+        .iter_mut()
+        .find(|t| t.get("id").and_then(Item::as_str) == Some(profile))
+        .ok_or_else(|| EditError::NoProfile(profile.to_owned()))
+}
+
+/// Replace `key` in `table` with `new`, keeping the spacing and trailing comment of the value
+/// it replaces.
+fn replace_value(table: &mut toml_edit::Table, key: &str, new: Item) {
+    let decor = table
+        .get(key)
+        .and_then(Item::as_value)
+        .map(|v| v.decor().clone());
+    table.insert(key, new);
+    if let (Some(decor), Some(value)) = (decor, table.get_mut(key).and_then(Item::as_value_mut)) {
+        *value.decor_mut() = decor;
+    }
+}
+
+/// Put the chats of `profile` in this order, highest priority first. Every chat must appear
+/// exactly once, which validation checks.
+///
+/// # Errors
+/// [`EditError::NoProfile`], or [`EditError::Invalid`] if the list is not exactly the chats.
+pub fn set_priority(text: &str, profile: &str, order: &[String]) -> Result<String, EditError> {
+    let mut doc = parse(text)?;
+    replace_value(
+        profile_table(&mut doc, profile)?,
+        "priority",
+        value(
+            order
+                .iter()
+                .map(String::as_str)
+                .collect::<toml_edit::Array>(),
+        ),
+    );
+    check(doc.to_string())
+}
+
+/// Make `chat` the default talk target of `profile`.
+///
+/// # Errors
+/// [`EditError::NoProfile`], or [`EditError::Invalid`] if `chat` is not a chat app.
+pub fn set_default_target(text: &str, profile: &str, chat: &str) -> Result<String, EditError> {
+    let mut doc = parse(text)?;
+    replace_value(
+        profile_table(&mut doc, profile)?,
+        "default_target",
+        value(chat),
+    );
+    check(doc.to_string())
+}
+
 /// Make `profile` the active one in `text`.
 ///
 /// # Errors
@@ -536,5 +593,51 @@ mod tests {
             .unwrap();
         keys.remove(at);
         delete_profile(&doc.to_string(), "ops").unwrap()
+    }
+
+    #[test]
+    fn priority_is_reordered_and_only_a_full_list_of_chats_is_accepted() {
+        let order = |ids: &[&str]| ids.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let out = set_priority(DEFAULT_TOML, "ops", &order(&["discord", "mumble"])).unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        assert_eq!(profile(&c, "ops").priority, ["discord", "mumble"]);
+        assert_eq!(profile(&c, "casual").priority, ["discord", "mumble"]);
+        // The line's own value changed, but its comment must still be there.
+        for line in DEFAULT_TOML.lines().filter(|l| l.contains('#')) {
+            let comment = &line[line.find('#').unwrap()..];
+            assert!(out.contains(comment), "lost: {comment}");
+        }
+        assert!(
+            out.contains(r#"priority = ["discord", "mumble"]   # highest first"#),
+            "{out}"
+        );
+        for bad in [
+            &["mumble"][..],
+            &["mumble", "mumble"],
+            &["mumble", "spotify"],
+        ] {
+            assert!(
+                matches!(
+                    set_priority(DEFAULT_TOML, "ops", &order(bad)),
+                    Err(EditError::Invalid(_))
+                ),
+                "{bad:?}"
+            );
+        }
+        assert_eq!(
+            set_priority(DEFAULT_TOML, "nope", &order(&["mumble", "discord"])).unwrap_err(),
+            EditError::NoProfile("nope".into())
+        );
+    }
+
+    #[test]
+    fn the_default_target_must_be_a_chat() {
+        let out = set_default_target(DEFAULT_TOML, "ops", "mumble").unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        assert_eq!(profile(&c, "ops").default_target, "mumble");
+        assert!(matches!(
+            set_default_target(DEFAULT_TOML, "ops", "spotify"),
+            Err(EditError::Invalid(_))
+        ));
     }
 }
