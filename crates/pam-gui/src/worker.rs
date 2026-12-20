@@ -25,7 +25,13 @@ pub enum Command {
     SetField(String, String, String),
     RunChecks,
     WatchLevels(bool),
+    SetPriority(String, Vec<String>),
+    SetDefaultTarget(String, String),
+    WatchLog(bool),
 }
+
+/// How many log lines the window keeps, like the daemon.
+const LOG_LINES: usize = 1000;
 
 /// Start the worker. Dropping the returned sender stops it.
 pub fn spawn(ui: Ui) -> UnboundedSender<Command> {
@@ -79,6 +85,14 @@ async fn session(ui: &Ui, commands: &mut UnboundedReceiver<Command>) -> Result<(
         .receive_signal("Levels")
         .await
         .map_err(|e| e.to_string())?;
+    let mut log_lines = proxy
+        .receive_signal("LogLines")
+        .await
+        .map_err(|e| e.to_string())?;
+    // The log as the window shows it, and whether the Log page is open.
+    let mut log: Vec<serde_json::Value> = Vec::new();
+    let mut log_on = false;
+    let mut log_renew = interval(Duration::from_secs(20));
     let mut state = interval(Duration::from_millis(250));
     let mut findings = interval(Duration::from_secs(2));
     loop {
@@ -101,14 +115,58 @@ async fn session(ui: &Ui, commands: &mut UnboundedReceiver<Command>) -> Result<(
                     show(ui, move |b| b.set_levels_json(QString::from(&text)));
                 }
             }
+            Some(message) = log_lines.next() => {
+                if let Ok((text,)) = message.body().deserialize::<(String,)>() {
+                    merge_log(&mut log, &text);
+                    publish_log(ui, &log);
+                }
+            }
+            _ = log_renew.tick(), if log_on => {
+                proxy.call::<_, _, ()>("WatchLog", &(true,)).await.map_err(|e| daemon_gone(&e))?;
+            }
             command = commands.recv() => {
                 let Some(command) = command else { return Ok(()) };
+                if let Command::WatchLog(on) = command {
+                    log_on = on;
+                    let result = proxy.call::<_, _, ()>("WatchLog", &(on,)).await;
+                    if on && result.is_ok() {
+                        // Everything that came before, then the signal brings the rest.
+                        let text: String = proxy
+                            .call("GetLog", &(0_u64, "debug"))
+                            .await
+                            .map_err(|e| daemon_gone(&e))?;
+                        log.clear();
+                        merge_log(&mut log, &text);
+                        publish_log(ui, &log);
+                    }
+                    continue;
+                }
                 if let Err(e) = execute(&proxy, command).await {
                     show(ui, move |b| b.set_last_error(QString::from(&e)));
                 }
             }
         }
     }
+}
+
+/// Add the lines of `text` (a JSON array) that are newer than what `log` holds.
+fn merge_log(log: &mut Vec<serde_json::Value>, text: &str) {
+    let Ok(new) = serde_json::from_str::<Vec<serde_json::Value>>(text) else {
+        return;
+    };
+    let newest = log.last().and_then(|l| l["seq"].as_u64()).unwrap_or(0);
+    log.extend(
+        new.into_iter()
+            .filter(|l| l["seq"].as_u64().unwrap_or(0) > newest),
+    );
+    if log.len() > LOG_LINES {
+        log.drain(..log.len() - LOG_LINES);
+    }
+}
+
+fn publish_log(ui: &Ui, log: &[serde_json::Value]) {
+    let text = serde_json::to_string(log).unwrap_or_default();
+    show(ui, move |b| b.set_log_json(QString::from(&text)));
 }
 
 /// Run one command. A refusal from the daemon (a bad value, say) is returned as text to show;
@@ -127,6 +185,15 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
         }
         Command::RunChecks => proxy.call("RunChecks", &()).await,
         Command::WatchLevels(on) => proxy.call("WatchLevels", &(on,)).await,
+        Command::SetPriority(profile, order) => {
+            proxy.call("SetPriority", &(profile.as_str(), order)).await
+        }
+        Command::SetDefaultTarget(profile, chat) => {
+            proxy
+                .call("SetDefaultTarget", &(profile.as_str(), chat.as_str()))
+                .await
+        }
+        Command::WatchLog(_) => Ok(()),
     }
     .map_err(|e| refusal(&e))
 }
@@ -145,5 +212,36 @@ fn daemon_gone(e: &zbus::Error) -> String {
         "pamd is not running".to_owned()
     } else {
         text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seqs(log: &[serde_json::Value]) -> Vec<u64> {
+        log.iter().map(|l| l["seq"].as_u64().unwrap()).collect()
+    }
+
+    #[test]
+    fn lines_already_held_are_not_added_twice() {
+        let mut log = Vec::new();
+        merge_log(&mut log, r#"[{"seq":1,"text":"a"},{"seq":2,"text":"b"}]"#);
+        // The backlog and the signal can overlap.
+        merge_log(&mut log, r#"[{"seq":2,"text":"b"},{"seq":3,"text":"c"}]"#);
+        assert_eq!(seqs(&log), [1, 2, 3]);
+    }
+
+    #[test]
+    fn only_the_newest_lines_are_kept_and_garbage_is_ignored() {
+        let mut log = Vec::new();
+        let many: Vec<String> = (1..=LOG_LINES + 10)
+            .map(|n| format!(r#"{{"seq":{n},"text":"x"}}"#))
+            .collect();
+        merge_log(&mut log, &format!("[{}]", many.join(",")));
+        assert_eq!(log.len(), LOG_LINES);
+        assert_eq!(seqs(&log)[0], 11);
+        merge_log(&mut log, "not json");
+        assert_eq!(log.len(), LOG_LINES);
     }
 }
