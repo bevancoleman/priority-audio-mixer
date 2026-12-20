@@ -23,17 +23,26 @@ Spec: `docs/design-spec.md`. M1 does not start until every spike below is record
 | Spike | Status | Result |
 | --- | --- | --- |
 | M0.1 Portal press/release | TODO, needs user at keyboard | |
-| M0.2 PipeWire volume/mute | PARTIAL | Pulse path verified, `pipewire` crate not yet tried (below) |
+| M0.2 Per-stream volume and mute | PASS for synthetic streams | `pipewire` 0.10.1 writes and reads back. Not yet tried on real Discord and Mumble |
 | M0.3 Kirigami + cxx-qt | TODO | |
 | M0.4 Mumble rpc | TODO, needs Mumble running | |
 | M0.5 Shared F10 | TODO, needs user at keyboard + Mumble | |
-| M0.6 Speech detection cost | TODO | |
+| M0.6 Speech detection cost | PASS for capture cost | 0.00% of one core for 6 monitors at 20 Hz. Peak analysis cost not yet measured |
+| M0.7 Real stream names | TODO, needs Discord and Mumble in a call | |
 
-## M0.2 notes
+## M0.2: per-stream volume and mute
 
-Test stream: `pw-cat -p tone.wav --properties='application.name=spiketone ...'`.
+Code: `spikes/m02-pipewire`. Test stream: `pw-cat -p tone.wav --properties='application.name=spiketone'`.
 
-- `pactl set-sink-input-mute <idx> 1` took effect; `pw-dump` showed node Props `mute: true`. Read-back works.
-- `pactl set-sink-input-volume <idx> 35%` reported 35% via pactl, but node Props `volume` stayed 1.0. The Pulse percentage is applied through `channelVolumes`/softVolumes, not the master `volume`. The `Graph` trait must define one canonical volume (linear, per-stream) and each backend must map to it. Check the Pulse-to-linear curve (likely cubic) before writing the engine.
-- Pulse sink-input index (154) differs from PipeWire node id (74). Match on properties, not ids, which the spec already requires.
-- Live graph at test time had no Discord or Mumble streams, so real-app matching (e.g. `WEBRTC VoiceEngine`) is still unverified.
+- **`pipewire` crate works.** Binding a stream node, `subscribe_params(Props)` and `set_param(Props)` with `mute` and `channelVolumes` changed the stream. The Props event with the new values arrived 0 to 1 ms after the write, so read-back is event-driven and needs no 100 ms poll.
+- **Pulse path works too.** `pactl set-sink-input-mute` and `set-sink-input-volume` took effect and `pw-dump` showed them.
+- **Volume curve is cubic.** PipeWire `channelVolumes` = (Pulse percent / 100)^3: 75% -> 0.4219, 50% -> 0.125, 35% -> 0.0429, 20% -> 0.008. The node `volume` field stays 1.0. Plasma's sliders use the Pulse scale. Decision: the engine and `Graph` trait use the Pulse (perceptual) scale, and backends convert.
+- **Ids differ.** Pulse sink-input index and PipeWire node id are different numbers. Match on properties.
+- **WirePlumber restores volumes by app.** A stream restarted under the same `application.name` came back at exactly the last volume set (0.4 -> 0.063997). A ducked app that restarts therefore returns ducked. See the base-volume rule in `docs/design.md`.
+- Not covered: whether Discord and Mumble honor the writes audibly.
+
+## M0.6: speech detection cost
+
+- Per-stream monitoring works: `parec --monitor-stream=<sink-input index> -d <sink>.monitor` returned peak 7999 for an 8000-amplitude tone. The libpulse equivalent is `pa_stream_set_monitor_stream`.
+- Six monitors at 8 kHz mono, 50 ms latency (20 Hz): 0.00% of one core, measured from `/proc` over 10 s. This covers capture only.
+- Risk: a muted or paused stream may stop producing data. Detection must treat "no data" as silence.
