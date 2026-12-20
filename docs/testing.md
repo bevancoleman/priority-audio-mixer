@@ -1,0 +1,139 @@
+# Manual test guide
+
+What can be tried today with real apps. The automated tests cover the logic and the real
+audio server with a throw-away null sink (`cargo test --workspace`, and
+`cargo test -p pam-pulse -p pamd -- --ignored --test-threads=1` for the live ones). This guide
+is for the parts only a person at the keyboard can check: real Mumble and Discord, real keys,
+real devices.
+
+Nothing here needs a GUI yet. The daemon is configured by a file and reports in its log.
+
+## Setup
+
+### 1. Build and run the daemon
+
+```
+cargo build --release
+mkdir -p ~/.config/priority-audio-mixer
+cp crates/pam-config/default.toml ~/.config/priority-audio-mixer/config.toml
+./target/release/pamd --check          # validates the config and exits
+RUST_LOG=info ./target/release/pamd    # runs in the foreground, Ctrl-C to stop
+```
+
+Edit `~/.config/priority-audio-mixer/config.toml` first:
+
+- Set the **game** rule to your game's process name (`ps -e | less`), or leave it and ignore the
+  game rows below.
+- Set the **music** rule to a player you have (`vlc`, `spotify`, or `firefox` for a browser tab).
+- The Mumble rule matches on the stream name `Mumble`. The Discord rule is a guess until M0.7.
+
+**Heads up about the default target.** The default config sends your microphone to Discord
+(`default_target = "discord"`). While a Discord call is active and matched, **Mumble's
+microphone is muted** unless you hold F9, and the log says so. That is the feature, but expect
+it. With no Discord call running nothing is muted. To test Mumble alone, set `default_target =
+"mumble"` in the `ops` profile.
+
+Stopping the daemon (Ctrl-C or `kill`) restores every volume and microphone. Editing the config
+needs a restart: reload on change is not built yet.
+
+### 2. A local Mumble server (so nothing touches a real server)
+
+```
+sudo pacman -S mumble-server        # once
+./scripts/dev-mumble-server.sh      # leave running; Ctrl-C to stop
+```
+
+In Mumble: Server > Connect > Add New, address `127.0.0.1`, port `64738`, any user name.
+
+To hear Mumble speech **without a second person**, turn on Mumble's local loopback: Settings >
+Audio Output > Loopback > **Local**, then talk. Your own voice comes back as a Mumble playback
+stream, which is exactly what the daemon watches. (Turn it off afterwards.)
+
+Set Mumble's transmit mode to **Push To Talk** for the hotkey tests, so `starttalking` has an
+effect.
+
+### 3. What you will see in the log
+
+| Line | Meaning |
+| --- | --- |
+| ``` `mumble` started speaking ``` / ``` stopped speaking ``` | Speech detected on a chat's playback streams |
+| ``` `music` ducked to 20% ``` / ``` `music` released to full ``` | The decision, before the fade |
+| ``` talk target is now `mumble` ``` | A talk hotkey changed the target |
+| ``` microphone of `discord` muted ``` / ``` unmuted ``` | Capture mute for the talk target |
+| ``` `mumble` is not running ``` | You pressed a talk key for a chat with no microphone stream |
+| `hotkeys registered portal=[...] evdev=[...]` | Which backend took which key, and what the portal says it bound |
+
+`RUST_LOG=debug` adds detail.
+
+## Tests
+
+Tick each as you go. "Expected" is what should happen; anything else is a bug worth telling me
+about, with the log.
+
+### Ducking
+
+| # | Do | Expected |
+| --- | --- | --- |
+| T1 | Play music. Start the daemon. Talk with Mumble loopback on. | Log shows `mumble started speaking` and `music ducked to 20%`. Music is clearly quieter within about a quarter of a second. |
+| T2 | Stop talking. | About half a second of hold, then music fades back up over about 0.7 s. Log shows `stopped speaking` then `released to full`. No "flutter" if you pause briefly mid-sentence. |
+| T3 | Make a short click or tap the desk near the mic. | No ducking (spike E6: clicks under 150 ms are ignored). |
+| T4 | While music is ducked, move the music app's volume slider in Plasma. | The new slider value becomes the base. When the speech ends music returns to **that** value, not the old one (E3). |
+| T5 | Play music at 50% in its own volume control, then talk. | Ducks to 20% **of 50%** (10% of full), and returns to 50% (base volume is remembered). |
+| T6 | Two chats at once (Mumble loopback and a Discord call), if you can. | The higher-priority chat (Mumble in `ops`) stays full, Discord drops to 35%, music and game drop to the deeper level (E1). |
+
+### Stopping and crashing
+
+| # | Do | Expected |
+| --- | --- | --- |
+| T7 | While music is ducked, press Ctrl-C (or `kill <pamd pid>`). | Music returns to full immediately. `~/.local/state/priority-audio-mixer/state.json` lists no lowered apps. |
+| T8 | While music is ducked, `kill -9 <pamd pid>`. Music stays quiet. Start `pamd` again (with nobody talking). | Log says it is repairing a previous run. Music returns to its old base volume (A1, C4). |
+| T9 | Close the music app while ducked, reopen it. | It comes back at its own volume, not stuck ducked (A7). |
+| T10 | Quit Mumble while it is speaking (loopback on). | Music recovers after the hold and fade (A6). |
+
+### Audio service and devices
+
+| # | Do | Expected |
+| --- | --- | --- |
+| T11 | `systemctl --user restart pipewire pipewire-pulse wireplumber` with the daemon running. | The daemon stays up and ducking works again afterwards. Nothing is left quiet (C1). |
+| T12 | Start the daemon with PipeWire stopped (`systemctl --user stop pipewire pipewire-pulse wireplumber`), then start PipeWire. | The daemon waits and starts working when PipeWire returns (C2). |
+| T13 | Unplug and replug your headset while music plays. | No crash. After replugging, ducking works again (B1, B2). |
+
+### Hotkeys
+
+For these, connect Mumble to the local server. The default config has **F9 = talk to Mumble**
+(portal), **F10 = Mumble shout, daemon does not call rpc** (evdev, so Mumble keeps the key).
+
+| # | Do | Expected |
+| --- | --- | --- |
+| T14 | Start the daemon and watch for `hotkeys registered`. Plasma may show a shortcut dialog the first time: accept it. | `portal=[...F9...]` and `evdev=[...F10...]`, and `keyboards=` is 1 or more. |
+| T15 | Hold F9 (Mumble in Push To Talk). | Log: `talk target is now mumble`. Mumble shows you transmitting (the talk icon lights, and a second client or the server log sees you). Release: it stops. |
+| T16 | Hold F9 with a Discord call active (this needs the Discord microphone stream to match the rule, see M0.7: if it does not match, nothing is muted). | Discord's **microphone** is muted while held (check in Discord, or `pactl list source-outputs`) and unmuted on release. The log shows both. |
+| T17 | Hold F9 with Mumble **not** running. | Log: `mumble is not running`. Discord is **not** muted (you keep a working microphone) (D2). |
+| T18 | Set Mumble's Mute Self to F10 if it is not already. Tap F10 with the daemon running. | Mumble's mute still flips **and** the daemon logs the target change. Both see the key (M0.5, evdev route). |
+| T19 | Hold F9 and F10 together, release F9. | The microphone stays routed to Mumble until F10 is also released (D4). |
+| T20 | Hold F9 and stop the daemon (Ctrl-C) while held. | Discord's microphone is unmuted on exit (C3). |
+| T21 | Bind F9 in another app (or leave your old Discord binding on F9), start the daemon, press F9. | Nothing happens, and the daemon cannot tell yet. This is the known conflict from M0.1; the GUI Test button will catch it. |
+
+### Things that do not work yet (do not report these)
+
+- The GUI, the tray icon, notifications, and `pamctl` (it is a stub).
+- Changing the config while the daemon runs (restart it).
+- Profile switching from a hotkey works, but there is no key bound to it by default.
+- Discord match rules are unverified (M0.7).
+- The setup-check findings (S1 to S14) and the D-Bus interface.
+
+### When you have a Discord call: M0.7
+
+Join a call, play a sound, and run:
+
+```
+python3 spikes/m07-streams/m07.py
+```
+
+Paste the output. It shows the exact stream properties Discord uses, so the default Discord rule
+can be made right.
+
+## Reporting a problem
+
+Run the daemon with `RUST_LOG=debug`, reproduce it, and paste the lines around it along with
+`pactl list sink-inputs` and `pactl list source-outputs` taken at that moment.
