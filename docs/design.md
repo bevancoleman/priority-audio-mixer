@@ -253,6 +253,15 @@ The wireframes are text so an agent can read them exactly. They show layout and 
 
 A Kirigami `ApplicationWindow` with a `GlobalDrawer` holding five pages: Now, Apps, Hotkeys, Profiles, Setup check. A header action opens Settings (start at login, notifications, fade times). On a narrow window the drawer collapses to a hamburger menu.
 
+### Log view (optional)
+
+Users sometimes need to see what the daemon is doing behind the scenes (who started speaking, what was ducked, why a hotkey did nothing). It is **off by default and not in the drawer**: it appears only after the user turns on "Show the activity log" in Settings, and then as a sixth page, Log.
+
+- The daemon keeps the last 1000 log lines in memory (the same lines it writes to the journal, with time, level and text) and serves them over D-Bus: `GetLog(min_level)` for what is already there, and a `LogLine` signal while a client has asked for it with `WatchLog(true)` (a lease like `WatchLevels`, so nothing is sent when no window shows the log). The GUI never reads the journal or the daemon's stderr, so it works the same for a systemd unit and a terminal run.
+- The page is a monospace list that follows the newest line, with a level filter (Info, Warnings, Errors), a search box, Pause scrolling, Copy and Save as file, so a log can be attached to a bug report.
+- Lines are plain sentences already (`mumble started speaking (level 0.214)`), which is the point of the existing log wording. Nothing in them is a secret, but the Save as file action says what it includes.
+- `pamctl log [--follow] [--level warn]` uses the same calls, so the CLI and the GUI show the same thing.
+
 ### Mock 1: Now (main page)
 
 ```
