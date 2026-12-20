@@ -25,6 +25,14 @@ pub enum Request {
     SetProfile(String, oneshot::Sender<bool>),
     /// Change one setting of a profile and save it: profile, key, value.
     SetProfileField(String, String, String, oneshot::Sender<Result<(), String>>),
+    /// Add a profile with ordinary settings, from a name. Replies with its id.
+    AddProfile(String, oneshot::Sender<Result<String, String>>),
+    /// Copy a profile (id) under a new name. Replies with the new id.
+    CloneProfile(String, String, oneshot::Sender<Result<String, String>>),
+    /// Change a profile's display name: id, name.
+    RenameProfile(String, String, oneshot::Sender<Result<(), String>>),
+    /// Delete a profile (id).
+    DeleteProfile(String, oneshot::Sender<Result<(), String>>),
     /// Pause or resume ducking.
     SetPaused(bool, oneshot::Sender<()>),
     /// The findings of the setup checks, as JSON.
@@ -174,6 +182,35 @@ impl Control {
         value: String,
     ) -> fdo::Result<()> {
         self.ask(|r| Request::SetProfileField(profile, key, value, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Add a profile with ordinary settings and return its id. Switch to it with `SetProfile`.
+    async fn add_profile(&self, name: String) -> fdo::Result<String> {
+        self.ask(|r| Request::AddProfile(name, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Copy a profile under a new name and return the new id.
+    async fn clone_profile(&self, source: String, name: String) -> fdo::Result<String> {
+        self.ask(|r| Request::CloneProfile(source, name, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Change a profile's display name. Its id stays the same.
+    async fn rename_profile(&self, profile: String, name: String) -> fdo::Result<()> {
+        self.ask(|r| Request::RenameProfile(profile, name, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Delete a profile. Refused for the last one and while a hotkey switches to it. If it
+    /// was the active one another becomes active.
+    async fn delete_profile(&self, profile: String) -> fdo::Result<()> {
+        self.ask(|r| Request::DeleteProfile(profile, r))
             .await?
             .map_err(fdo::Error::InvalidArgs)
     }

@@ -22,6 +22,36 @@ struct Cli {
 }
 
 #[derive(Debug, Subcommand)]
+enum ProfileCommand {
+    /// List the profiles. The one in use is marked.
+    List,
+    /// Add a profile with ordinary settings.
+    Add {
+        /// The name to show.
+        name: String,
+    },
+    /// Copy a profile under a new name: same priority, duck levels and detection settings.
+    Clone {
+        /// Id of the profile to copy.
+        source: String,
+        /// The name to show for the copy.
+        name: String,
+    },
+    /// Change the name a profile is shown with. Its id stays the same.
+    Rename {
+        /// Profile id.
+        profile: String,
+        /// The new name.
+        name: String,
+    },
+    /// Delete a profile. Not the last one, and not one a hotkey switches to.
+    Delete {
+        /// Profile id.
+        profile: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 #[allow(clippy::doc_markdown)] // these doc comments are the `--help` text, so no backticks
 enum Command {
     /// Show the profile, who has the microphone, and what each app is doing.
@@ -32,6 +62,9 @@ enum Command {
     },
     /// Show the apps and what rule role each has.
     Apps,
+    /// List, add, clone, rename and delete profiles.
+    #[command(subcommand)]
+    Profiles(ProfileCommand),
     /// Switch to a profile.
     Profile {
         /// Profile id.
@@ -106,6 +139,7 @@ async fn run(command: Command) -> Result<(), String> {
             let text: String = proxy.call("GetState", &()).await.map_err(explain)?;
             print!("{}", render_apps(&parse(&text)?));
         }
+        Command::Profiles(action) => return profiles(&proxy, action).await,
         Command::Profile { name } => {
             proxy
                 .call::<_, _, ()>("SetProfile", &(name.as_str(),))
@@ -170,6 +204,65 @@ async fn run(command: Command) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+async fn profiles(proxy: &Proxy<'_>, action: ProfileCommand) -> Result<(), String> {
+    match action {
+        ProfileCommand::List => {
+            let text: String = proxy.call("GetConfig", &()).await.map_err(explain)?;
+            let config = pam_config::Config::from_toml(&text).map_err(|e| e.to_string())?;
+            print!("{}", render_profiles(&config));
+        }
+        ProfileCommand::Add { name } => {
+            let id: String = proxy
+                .call("AddProfile", &(name.as_str(),))
+                .await
+                .map_err(explain)?;
+            println!("added `{id}`. Switch to it with `pamctl profile {id}`.");
+        }
+        ProfileCommand::Clone { source, name } => {
+            let id: String = proxy
+                .call("CloneProfile", &(source.as_str(), name.as_str()))
+                .await
+                .map_err(explain)?;
+            println!("copied `{source}` as `{id}`. Switch to it with `pamctl profile {id}`.");
+        }
+        ProfileCommand::Rename { profile, name } => {
+            proxy
+                .call::<_, _, ()>("RenameProfile", &(profile.as_str(), name.as_str()))
+                .await
+                .map_err(explain)?;
+            println!("`{profile}` is now shown as {name}");
+        }
+        ProfileCommand::Delete { profile } => {
+            proxy
+                .call::<_, _, ()>("DeleteProfile", &(profile.as_str(),))
+                .await
+                .map_err(explain)?;
+            println!("deleted `{profile}`");
+        }
+    }
+    Ok(())
+}
+
+fn render_profiles(config: &pam_config::Config) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for p in &config.profiles {
+        let mark = if p.id == config.active_profile {
+            "*"
+        } else {
+            " "
+        };
+        let _ = writeln!(
+            out,
+            "{mark} {:<16} {}   priority: {}",
+            p.id,
+            p.label,
+            p.priority.join(" > ")
+        );
+    }
+    out
 }
 
 /// The live meter. Renews the daemon's 30 second lease while it runs, and re-reads the
@@ -653,6 +746,17 @@ mod tests {
         let same = recording("mumble", &[0.1, 0.2, 0.2, 0.2]);
         let err = suggest_from(&same, &same).unwrap_err();
         assert!(err.contains("Move the microphone"), "{err}");
+    }
+
+    #[test]
+    fn the_profile_list_marks_the_one_in_use() {
+        let config = pam_config::Config::from_toml(pam_config::DEFAULT_TOML).unwrap();
+        let text = render_profiles(&config);
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with("* ops"), "{text}");
+        assert!(lines[1].starts_with("  casual"), "{text}");
+        assert!(lines[0].contains("mumble > discord"), "{text}");
     }
 
     #[test]

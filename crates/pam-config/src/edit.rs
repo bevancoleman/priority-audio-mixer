@@ -39,6 +39,15 @@ pub enum EditError {
         /// What was given.
         value: String,
     },
+    /// A profile needs a name.
+    #[error("a profile needs a name")]
+    NoName,
+    /// The only profile cannot be deleted.
+    #[error("the only profile cannot be deleted")]
+    LastProfile,
+    /// Hotkeys still switch to the profile.
+    #[error("hotkeys still switch to this profile: {0}. Change or remove them first")]
+    InUse(String),
     /// The change would make the config invalid, for example a keep level above the start
     /// level.
     #[error("that would make the config invalid: {0}")]
@@ -132,6 +141,198 @@ pub fn set_active_profile(text: &str, profile: &str) -> Result<String, EditError
         EditError::Invalid(_) => EditError::NoProfile(profile.to_owned()),
         other => other,
     })
+}
+
+fn parse(text: &str) -> Result<DocumentMut, EditError> {
+    text.parse()
+        .map_err(|e: toml_edit::TomlError| EditError::NotToml(e.to_string()))
+}
+
+fn profiles(doc: &mut DocumentMut) -> Result<&mut toml_edit::ArrayOfTables, EditError> {
+    doc.get_mut("profiles")
+        .and_then(Item::as_array_of_tables_mut)
+        .ok_or_else(|| EditError::Invalid("the config has no profiles".into()))
+}
+
+/// `Night raid #2` becomes `night-raid-2`.
+fn slug(label: &str) -> String {
+    let mut out = String::new();
+    for c in label.trim().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let out = out.trim_end_matches('-');
+    if out.is_empty() {
+        "profile".into()
+    } else {
+        out.into()
+    }
+}
+
+/// An id based on `label` that no profile has yet.
+fn free_id(profiles: &toml_edit::ArrayOfTables, label: &str) -> String {
+    let taken = |id: &str| {
+        profiles
+            .iter()
+            .any(|t| t.get("id").and_then(Item::as_str) == Some(id))
+    };
+    let base = slug(label);
+    let mut id = base.clone();
+    let mut n = 2;
+    while taken(&id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    id
+}
+
+fn blank_label(label: &str) -> Result<&str, EditError> {
+    let label = label.trim();
+    if label.is_empty() {
+        Err(EditError::NoName)
+    } else {
+        Ok(label)
+    }
+}
+
+/// Add a profile named `label` with ordinary settings: the chats in the order the config lists
+/// them, the first as the default target, and the default duck levels. Returns the new text and
+/// the new profile's id.
+///
+/// # Errors
+/// [`EditError::NoName`] for an empty name, or as for [`set_profile_field`].
+pub fn add_profile(text: &str, label: &str) -> Result<(String, String), EditError> {
+    let label = blank_label(label)?;
+    let mut doc = parse(text)?;
+    let chats: Vec<String> = doc
+        .get("apps")
+        .and_then(Item::as_array_of_tables)
+        .map(|apps| {
+            apps.iter()
+                .filter(|a| a.get("role").and_then(Item::as_str) == Some("chat"))
+                .filter_map(|a| a.get("id").and_then(Item::as_str).map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let list = profiles(&mut doc)?;
+    let id = free_id(list, label);
+    let mut table = toml_edit::Table::new();
+    table.insert("id", value(id.as_str()));
+    table.insert("label", value(label));
+    if let Some(first) = chats.first() {
+        table.insert("default_target", value(first.as_str()));
+    }
+    table.insert(
+        "priority",
+        value(
+            chats
+                .iter()
+                .map(String::as_str)
+                .collect::<toml_edit::Array>(),
+        ),
+    );
+    let mut duck = toml_edit::InlineTable::new();
+    duck.insert("chat", 0.5.into());
+    duck.insert("game", 0.5.into());
+    duck.insert("media", 0.35.into());
+    table.insert("duck", value(duck));
+    list.push(table);
+    Ok((check(doc.to_string())?, id))
+}
+
+/// Copy profile `source` as a new profile named `label`, with the same priority, duck levels
+/// and detection settings. Returns the new text and the new profile's id.
+///
+/// # Errors
+/// [`EditError::NoProfile`] if `source` does not exist, [`EditError::NoName`] for an empty
+/// name, or as for [`set_profile_field`].
+pub fn clone_profile(text: &str, source: &str, label: &str) -> Result<(String, String), EditError> {
+    let label = blank_label(label)?;
+    let mut doc = parse(text)?;
+    let list = profiles(&mut doc)?;
+    let original = list
+        .iter()
+        .find(|t| t.get("id").and_then(Item::as_str) == Some(source))
+        .ok_or_else(|| EditError::NoProfile(source.to_owned()))?;
+    // A fresh table, so the copy goes after the last profile and not beside the original.
+    let mut copy = toml_edit::Table::new();
+    for (key, item) in original {
+        copy.insert(key, item.clone());
+    }
+    let id = free_id(list, label);
+    copy.insert("id", value(id.as_str()));
+    copy.insert("label", value(label));
+    list.push(copy);
+    Ok((check(doc.to_string())?, id))
+}
+
+/// Change the display name of `profile`. Its id, which hotkeys and the saved choice refer to,
+/// stays the same.
+///
+/// # Errors
+/// [`EditError::NoProfile`], [`EditError::NoName`], or as for [`set_profile_field`].
+pub fn rename_profile(text: &str, profile: &str, label: &str) -> Result<String, EditError> {
+    let label = blank_label(label)?;
+    let mut doc = parse(text)?;
+    let table = profiles(&mut doc)?
+        .iter_mut()
+        .find(|t| t.get("id").and_then(Item::as_str) == Some(profile))
+        .ok_or_else(|| EditError::NoProfile(profile.to_owned()))?;
+    table.insert("label", value(label));
+    check(doc.to_string())
+}
+
+/// Delete `profile`. If it was the active one, the first remaining profile becomes active.
+/// Refused for the last profile, and while a hotkey still switches to it.
+///
+/// # Errors
+/// [`EditError::NoProfile`], [`EditError::LastProfile`], [`EditError::InUse`], or as for
+/// [`set_profile_field`].
+pub fn delete_profile(text: &str, profile: &str) -> Result<String, EditError> {
+    let mut doc = parse(text)?;
+    let users: Vec<String> = doc
+        .get("hotkeys")
+        .and_then(Item::as_array_of_tables)
+        .map(|keys| {
+            keys.iter()
+                .filter(|k| {
+                    k.get("action")
+                        .and_then(|a| a.get("profile"))
+                        .and_then(Item::as_str)
+                        == Some(profile)
+                })
+                .filter_map(|k| k.get("label").and_then(Item::as_str).map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let list = profiles(&mut doc)?;
+    let ids: Vec<String> = list
+        .iter()
+        .filter_map(|t| t.get("id").and_then(Item::as_str).map(str::to_owned))
+        .collect();
+    let at = ids
+        .iter()
+        .position(|id| id == profile)
+        .ok_or_else(|| EditError::NoProfile(profile.to_owned()))?;
+    if ids.len() == 1 {
+        return Err(EditError::LastProfile);
+    }
+    if !users.is_empty() {
+        return Err(EditError::InUse(users.join(", ")));
+    }
+    list.remove(at);
+    if doc.get("active_profile").and_then(Item::as_str) == Some(profile) {
+        let next = ids
+            .iter()
+            .find(|id| *id != profile)
+            .cloned()
+            .unwrap_or_default();
+        doc["active_profile"] = value(next);
+    }
+    check(doc.to_string())
 }
 
 fn check(text: String) -> Result<String, EditError> {
@@ -228,5 +429,112 @@ mod tests {
             set_active_profile(DEFAULT_TOML, "nope").unwrap_err(),
             EditError::NoProfile("nope".into())
         );
+    }
+
+    fn ids(c: &Config) -> Vec<&str> {
+        c.profiles.iter().map(|p| p.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_new_profile_has_the_chats_in_config_order_and_keeps_every_comment() {
+        let (out, id) = add_profile(DEFAULT_TOML, "Night raid #2").unwrap();
+        assert_eq!(id, "night-raid-2");
+        let c = Config::from_toml(&out).unwrap();
+        assert_eq!(ids(&c), ["ops", "casual", "night-raid-2"]);
+        let p = profile(&c, "night-raid-2");
+        assert_eq!(p.label, "Night raid #2");
+        assert_eq!(p.priority.len(), 2);
+        assert_eq!(p.default_target, p.priority[0]);
+        for line in DEFAULT_TOML.lines().filter(|l| l.contains('#')) {
+            assert!(out.contains(line), "lost: {line}");
+        }
+    }
+
+    #[test]
+    fn a_clone_copies_the_settings_and_gets_its_own_id() {
+        let tuned = set_profile_field(DEFAULT_TOML, "ops", "speech_start", "0.2").unwrap();
+        let (out, id) = clone_profile(&tuned, "ops", "Command and control").unwrap();
+        assert_eq!(
+            id, "command-and-control",
+            "an id comes from the name, not the source"
+        );
+        let (out, again) = clone_profile(&out, "ops", "Command and control").unwrap();
+        assert_eq!(again, "command-and-control-2");
+        let c = Config::from_toml(&out).unwrap();
+        let (a, b) = (profile(&c, "ops"), profile(&c, &id));
+        assert_eq!(b.priority, a.priority);
+        assert!((b.speech_start - 0.2).abs() < 1e-9);
+        assert_eq!(b.duck, a.duck);
+        assert_eq!(profile(&c, &id).label, "Command and control");
+    }
+
+    #[test]
+    fn cloning_or_adding_needs_a_real_name_and_an_existing_source() {
+        assert_eq!(
+            add_profile(DEFAULT_TOML, "  ").unwrap_err(),
+            EditError::NoName
+        );
+        assert_eq!(
+            clone_profile(DEFAULT_TOML, "ops", "").unwrap_err(),
+            EditError::NoName
+        );
+        assert_eq!(
+            clone_profile(DEFAULT_TOML, "nope", "x").unwrap_err(),
+            EditError::NoProfile("nope".into())
+        );
+    }
+
+    #[test]
+    fn renaming_changes_the_label_and_not_the_id() {
+        let out = rename_profile(DEFAULT_TOML, "casual", "Chill").unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        assert_eq!(profile(&c, "casual").label, "Chill");
+        assert_eq!(ids(&c), ["ops", "casual"]);
+        assert_eq!(
+            rename_profile(DEFAULT_TOML, "nope", "x").unwrap_err(),
+            EditError::NoProfile("nope".into())
+        );
+    }
+
+    #[test]
+    fn deleting_the_active_profile_activates_another() {
+        // `casual` has a hotkey, so remove that first by deleting a profile nothing uses.
+        let (with_extra, id) = add_profile(DEFAULT_TOML, "Extra").unwrap();
+        let active = set_active_profile(&with_extra, &id).unwrap();
+        let out = delete_profile(&active, &id).unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        assert_eq!(ids(&c), ["ops", "casual"]);
+        assert_eq!(c.active_profile, "ops");
+    }
+
+    #[test]
+    fn a_profile_a_hotkey_switches_to_is_not_deleted() {
+        let err = delete_profile(DEFAULT_TOML, "casual").unwrap_err();
+        assert!(
+            matches!(&err, EditError::InUse(keys) if keys.contains("Casual mode")),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn the_last_profile_and_unknown_profiles_are_not_deleted() {
+        let one = delete_profile(&delete_profile_ignoring_hotkeys(), "casual");
+        assert_eq!(one.unwrap_err(), EditError::LastProfile);
+        assert_eq!(
+            delete_profile(DEFAULT_TOML, "nope").unwrap_err(),
+            EditError::NoProfile("nope".into())
+        );
+    }
+
+    /// The default config with the hotkey that switches profile removed, and `ops` deleted.
+    fn delete_profile_ignoring_hotkeys() -> String {
+        let mut doc: DocumentMut = DEFAULT_TOML.parse().unwrap();
+        let keys = doc["hotkeys"].as_array_of_tables_mut().unwrap();
+        let at = keys
+            .iter()
+            .position(|k| k.get("id").and_then(Item::as_str) == Some("casual-mode"))
+            .unwrap();
+        keys.remove(at);
+        delete_profile(&doc.to_string(), "ops").unwrap()
     }
 }
