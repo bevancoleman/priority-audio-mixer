@@ -1,0 +1,293 @@
+//! Base-volume tracking (ducking rules 6 and 8, scenarios A3, A5, A7, A8, E3).
+//!
+//! The applied volume of a stream is `base * gain`. The tracker remembers each stream's base,
+//! tells echoes of its own writes from outside changes, and survives the `WirePlumber` restart
+//! trap: `WirePlumber` gives a restarting app its last volume back, which may be a ducked value
+//! the engine wrote, so an app's last base and last applied volume are remembered per app.
+
+use std::collections::HashMap;
+
+/// Volumes closer than this are the same volume (0.5% of full scale).
+const EPSILON: f32 = 0.005;
+
+/// Opaque id of a stream, valid while the stream lives. Never reused as an identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct StreamId(pub u64);
+
+/// A volume write the caller must perform.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetVolume {
+    /// Stream to write.
+    pub stream: StreamId,
+    /// New volume, Plasma slider scale.
+    pub volume: f32,
+}
+
+#[derive(Debug, Clone)]
+struct Tracked {
+    app: String,
+    base: f32,
+    /// What the stream is believed to be at right now.
+    applied: f32,
+}
+
+/// What we know about an app across stream lifetimes.
+#[derive(Debug, Clone, Copy)]
+struct AppMemory {
+    base: f32,
+    last_applied: f32,
+}
+
+fn close(a: f32, b: f32) -> bool {
+    (a - b).abs() <= EPSILON
+}
+
+/// Tracks base and applied volume per stream.
+#[derive(Debug, Default)]
+pub struct VolumeTracker {
+    streams: HashMap<StreamId, Tracked>,
+    apps: HashMap<String, AppMemory>,
+}
+
+impl VolumeTracker {
+    /// An empty tracker.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn remember(&mut self, stream: StreamId) {
+        if let Some(t) = self.streams.get(&stream) {
+            self.apps.insert(
+                t.app.clone(),
+                AppMemory {
+                    base: t.base,
+                    last_applied: t.applied,
+                },
+            );
+        }
+    }
+
+    /// A stream of `app` appeared with `observed` volume while the app's gain is `gain`.
+    ///
+    /// Decides the base. If the volume equals what the engine last applied to this app, it is
+    /// `WirePlumber` restoring a ducked value, so the remembered base is used. Any other volume is
+    /// the app's own and becomes the base.
+    pub fn add_stream(
+        &mut self,
+        stream: StreamId,
+        app: &str,
+        observed: f32,
+        gain: f32,
+    ) -> Option<SetVolume> {
+        let observed = observed.clamp(0.0, 1.0);
+        let base = match self.apps.get(app) {
+            Some(m) if !close(m.base, m.last_applied) && close(observed, m.last_applied) => m.base,
+            _ => observed,
+        };
+        self.streams.insert(
+            stream,
+            Tracked {
+                app: app.to_owned(),
+                base,
+                applied: observed,
+            },
+        );
+        self.apply(stream, gain)
+    }
+
+    /// The stream is gone. Nothing to restore, and no write to a dead node (A5).
+    pub fn remove_stream(&mut self, stream: StreamId) {
+        self.remember(stream);
+        self.streams.remove(&stream);
+    }
+
+    /// The graph reported a volume for `stream`. Our own writes echo back and are ignored. Any
+    /// other value is the user's or the app's, and becomes the base (E3, A8). The caller follows
+    /// with [`VolumeTracker::apply_gain`] so the applied volume becomes `base * gain`.
+    pub fn observed(&mut self, stream: StreamId, observed: f32) {
+        let observed = observed.clamp(0.0, 1.0);
+        let Some(t) = self.streams.get_mut(&stream) else {
+            return;
+        };
+        if close(observed, t.applied) {
+            return;
+        }
+        t.base = observed;
+        t.applied = observed;
+        self.remember(stream);
+    }
+
+    fn apply(&mut self, stream: StreamId, gain: f32) -> Option<SetVolume> {
+        let t = self.streams.get_mut(&stream)?;
+        let target = (t.base * gain).clamp(0.0, 1.0);
+        let write = (!close(target, t.applied)).then_some(SetVolume {
+            stream,
+            volume: target,
+        });
+        t.applied = target;
+        self.remember(stream);
+        write
+    }
+
+    /// Set the gain of every stream of `app`. Returns the writes needed (A3: all streams of an
+    /// app move together).
+    pub fn apply_gain(&mut self, app: &str, gain: f32) -> Vec<SetVolume> {
+        let mut ids: Vec<StreamId> = self
+            .streams
+            .iter()
+            .filter(|(_, t)| t.app == app)
+            .map(|(id, _)| *id)
+            .collect();
+        ids.sort();
+        ids.into_iter()
+            .filter_map(|id| self.apply(id, gain))
+            .collect()
+    }
+
+    /// Restore every stream to its base volume (C3, E7).
+    pub fn restore_all(&mut self) -> Vec<SetVolume> {
+        let mut ids: Vec<StreamId> = self.streams.keys().copied().collect();
+        ids.sort();
+        ids.into_iter()
+            .filter_map(|id| self.apply(id, 1.0))
+            .collect()
+    }
+
+    /// Base volume of a stream, if it is tracked.
+    #[must_use]
+    pub fn base(&self, stream: StreamId) -> Option<f32> {
+        self.streams.get(&stream).map(|t| t.base)
+    }
+
+    /// Volume the stream is believed to have right now.
+    #[must_use]
+    pub fn applied(&self, stream: StreamId) -> Option<f32> {
+        self.streams.get(&stream).map(|t| t.applied)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::assert_is_empty)] // `is_empty()` reads better than comparing to an empty array
+mod tests {
+    use super::*;
+
+    const S1: StreamId = StreamId(1);
+    const S2: StreamId = StreamId(2);
+
+    fn approx(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    #[test]
+    fn a2_new_stream_is_ducked_at_once_when_a_trigger_is_active() {
+        let mut t = VolumeTracker::new();
+        let w = t.add_stream(S1, "discord", 1.0, 0.35).unwrap();
+        assert!(approx(w.volume, 0.35));
+        assert!(approx(t.base(S1).unwrap(), 1.0));
+    }
+
+    #[test]
+    fn a3_all_streams_of_an_app_move_together_and_one_can_leave() {
+        let mut t = VolumeTracker::new();
+        t.add_stream(S1, "firefox", 1.0, 1.0);
+        t.add_stream(S2, "firefox", 0.8, 1.0);
+        let writes = t.apply_gain("firefox", 0.5);
+        assert_eq!(writes.len(), 2);
+        assert!(approx(t.applied(S1).unwrap(), 0.5) && approx(t.applied(S2).unwrap(), 0.4));
+        t.remove_stream(S1);
+        let back = t.restore_all();
+        assert_eq!(
+            back,
+            vec![SetVolume {
+                stream: S2,
+                volume: 0.8
+            }]
+        );
+    }
+
+    #[test]
+    fn a5_removed_stream_is_dropped_without_writes() {
+        let mut t = VolumeTracker::new();
+        t.add_stream(S1, "game", 1.0, 0.3);
+        t.remove_stream(S1);
+        assert!(t.apply_gain("game", 1.0).is_empty());
+        assert!(t.restore_all().is_empty());
+    }
+
+    #[test]
+    fn a7_restart_after_ducking_does_not_adopt_the_ducked_value() {
+        // The `WirePlumber` restart trap: the new stream comes back at the ducked 0.35.
+        let mut t = VolumeTracker::new();
+        t.add_stream(S1, "discord", 1.0, 1.0);
+        t.apply_gain("discord", 0.35);
+        t.remove_stream(S1);
+        let w = t.add_stream(S2, "discord", 0.35, 1.0).unwrap();
+        assert!(
+            approx(t.base(S2).unwrap(), 1.0),
+            "base must be the remembered 1.0"
+        );
+        assert!(approx(w.volume, 1.0), "and with no trigger it is restored");
+    }
+
+    #[test]
+    fn a7_restart_while_still_ducked_keeps_the_duck() {
+        let mut t = VolumeTracker::new();
+        t.add_stream(S1, "discord", 1.0, 1.0);
+        t.apply_gain("discord", 0.35);
+        t.remove_stream(S1);
+        let w = t.add_stream(S2, "discord", 0.35, 0.35);
+        assert!(w.is_none(), "already at base * gain");
+        assert!(approx(t.base(S2).unwrap(), 1.0));
+    }
+
+    #[test]
+    fn a8_app_that_remembers_its_own_volume_has_it_adopted() {
+        let mut t = VolumeTracker::new();
+        t.add_stream(S1, "discord", 1.0, 1.0);
+        t.apply_gain("discord", 0.35);
+        t.remove_stream(S1);
+        t.add_stream(S2, "discord", 0.6, 1.0);
+        assert!(approx(t.base(S2).unwrap(), 0.6));
+        let ducked = t.apply_gain("discord", 0.35);
+        assert!(approx(ducked[0].volume, 0.21));
+        let released = t.apply_gain("discord", 1.0);
+        assert!(
+            approx(released[0].volume, 0.6),
+            "release returns to 0.6, not 1.0"
+        );
+    }
+
+    #[test]
+    fn e3_external_change_while_ducked_becomes_the_base() {
+        let mut t = VolumeTracker::new();
+        t.add_stream(S1, "game", 1.0, 1.0);
+        t.apply_gain("game", 0.3);
+        t.observed(S1, 0.5);
+        assert!(approx(t.base(S1).unwrap(), 0.5));
+        let w = t.apply_gain("game", 0.3);
+        assert!(approx(w[0].volume, 0.15), "applied is base * gain");
+    }
+
+    #[test]
+    fn echo_of_our_own_write_is_not_adopted() {
+        let mut t = VolumeTracker::new();
+        t.add_stream(S1, "game", 1.0, 1.0);
+        t.apply_gain("game", 0.3);
+        t.observed(S1, 0.3);
+        assert!(approx(t.base(S1).unwrap(), 1.0));
+    }
+
+    #[test]
+    fn restore_all_returns_every_stream_to_base() {
+        let mut t = VolumeTracker::new();
+        t.add_stream(S1, "game", 0.9, 1.0);
+        t.add_stream(S2, "music", 0.7, 1.0);
+        t.apply_gain("game", 0.3);
+        t.apply_gain("music", 0.2);
+        let mut w = t.restore_all();
+        w.sort_by_key(|w| w.stream);
+        assert!(approx(w[0].volume, 0.9) && approx(w[1].volume, 0.7));
+        assert!(t.restore_all().is_empty(), "idempotent");
+    }
+}
