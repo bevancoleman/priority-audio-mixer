@@ -386,6 +386,8 @@ mod tests {
             profile: "ops".into(),
             talk_target: "discord".into(),
             paused: false,
+            profiles: vec![],
+            priority: vec!["mumble".into(), "discord".into()],
             detection: Detection {
                 start: 0.12,
                 keep: 0.06,

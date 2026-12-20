@@ -20,6 +20,15 @@ pub struct AppStatus {
     pub gain: f32,
 }
 
+/// A profile a client can switch to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileInfo {
+    /// Config id.
+    pub id: String,
+    /// Display name.
+    pub label: String,
+}
+
 /// The speech detector's settings in the profile in effect, so a client can draw them on a
 /// level meter.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -45,6 +54,10 @@ pub struct Status {
     pub talk_target: String,
     /// Ducking is paused.
     pub paused: bool,
+    /// Every profile, in config order.
+    pub profiles: Vec<ProfileInfo>,
+    /// Chat ids, highest priority first, in the profile in effect.
+    pub priority: Vec<String>,
     /// The speech detector's settings in the profile in effect.
     pub detection: Detection,
     /// Every configured app, in config order.
