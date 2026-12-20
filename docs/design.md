@@ -618,13 +618,13 @@ Several choices rest on unverified claims. Milestone M0 proves or disproves each
 | --- | --- | --- | --- |
 | M0.1 Portal press and release | Does Plasma deliver `Activated` and `Deactivated` for F9 and F10 via `ashpd`, promptly, every time? Does the first-run dialog bind the requested key? | 100 of 100 hold cycles report both events, and the release arrives within 50 ms of the real release | Use the evdev backend for hold mode. Portal stays for toggles |
 | M0.2 Per-stream volume and mute (**pass**, synthetic) | Can the `pipewire` crate set per-stream volume and mute and read it back? Do Discord and Mumble honor it? Which curve maps Pulse volume to PipeWire linear volume? | Writes visible in `wpctl` and audibly effective, read-back matches | libpulse is the primary backend (already the default) |
-| M0.3 Kirigami plus cxx-qt | Does a Kirigami window with a Rust-backed model build and run on CachyOS with current packages? | A window with a live list, built from a clean checkout in one command | Pin older cxx-qt, or write the GUI shell in C++ and keep Rust for the model |
+| M0.3 Kirigami plus cxx-qt (**pass**) | Does a Kirigami window with a Rust-backed model build and run on CachyOS with current packages? | A window with a live list, built from a clean checkout in one command | Pin older cxx-qt, or write the GUI shell in C++ and keep Rust for the model |
 | M0.4 Mumble rpc | Latency and reliability of `mumble rpc starttalking` and `stoptalking` (Mumble 1.5.939 installed). Is a subprocess fast enough? | Median under 50 ms, no lost calls in 200 cycles | Use Mumble's D-Bus interface directly through `zbus` |
 | M0.5 Shared key | Can Mumble's own F10 shout binding and this app's F10 hold detection both see the key at the same time? | Both fire | Use a different physical key for the daemon, or require evdev for that hotkey |
 | M0.6 Speech detection | Can the app read stream levels (peak) cheaply enough to detect speech on playback streams? | Under 2% of one core at 20 Hz for 6 streams | Use the app's own talk-state where it exists, or a lower rate |
 | M0.7 Real stream names | What properties do Discord and Mumble streams really carry (binary, name, media name)? Is `WEBRTC VoiceEngine` right? | Default match rules match exactly one playback and one capture stream per app | Fix the default rules |
 
-Status at 2026-12-20: M0.2 and M0.6 pass on synthetic streams, the rest open (see `docs/spikes.md`).
+Status at 2026-12-20: M0.2, M0.3 and M0.6 pass (M0.2 and M0.6 on synthetic streams), the rest open (see `docs/spikes.md`).
 
 ### Milestones
 
