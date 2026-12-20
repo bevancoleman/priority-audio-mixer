@@ -155,6 +155,24 @@ A profile switched with `pamctl` is saved to the config, so it is still the prof
 Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`, `release_ms`,
 `duck.chat`, `duck.game`, `duck.media`. Levels are 0 to 1 and times are milliseconds.
 
+### Running as a service
+
+Build a release (`cargo build --release`), stop any `pamd` you started by hand, then:
+
+```
+scripts/dev-systemd-unit.sh          # installs a user service that runs this build, and starts it
+journalctl --user -u pamd -f         # its log
+scripts/dev-systemd-unit.sh --remove # undo all of it
+```
+
+| # | Do | Expected |
+| --- | --- | --- |
+| T36 | Install it, then `systemctl --user status pamd`. | `active (running)`. `pamctl status` answers. |
+| T37 | Duck some music by talking, then `systemctl --user stop pamd`. | The music returns to its volume (stop restores everything, like Ctrl-C). |
+| T38 | `systemctl --user kill -s KILL pamd` while music is ducked. | systemd restarts it within about 2 seconds, and it repairs the lowered volume (the crash recovery from T8, now automatic). |
+| T39 | Log out and back in (or reboot). | `pamd` is already running when you are back, and hotkeys work. |
+| T40 | Break the config (typo), then `systemctl --user restart pamd`. | It stops with the error in the journal and does not restart in a loop. Fix the typo and start it again. |
+
 ### Things that do not work yet (do not report these)
 
 - The GUI, the tray icon and notifications.
