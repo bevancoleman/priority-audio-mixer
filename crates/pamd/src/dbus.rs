@@ -1,0 +1,321 @@
+//! The D-Bus face of the daemon (`docs/design.md`, "Daemon D-Bus interface").
+//!
+//! The interface object owns nothing. Each call becomes a [`Request`] sent to the daemon loop,
+//! which is the only owner of the runtime, so a client can never race the audio logic.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use tokio::sync::{mpsc::UnboundedSender, oneshot};
+use zbus::{connection, fdo, interface, object_server::InterfaceRef};
+
+pub use pam_runtime::ipc::BUS_NAME as NAME;
+use pam_runtime::ipc::OBJECT_PATH as PATH;
+
+/// A call from a client, for the daemon loop to answer.
+#[derive(Debug)]
+pub enum Request {
+    /// The status snapshot, as JSON.
+    GetState(oneshot::Sender<String>),
+    /// The config in force, as TOML.
+    GetConfig(oneshot::Sender<String>),
+    /// Switch profile. Replies whether such a profile exists.
+    SetProfile(String, oneshot::Sender<bool>),
+    /// Pause or resume ducking.
+    SetPaused(bool, oneshot::Sender<()>),
+}
+
+/// The few values that are D-Bus properties. Clients cache properties and learn of changes from
+/// `PropertiesChanged`, so the daemon publishes them as they change.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Summary {
+    /// The profile in effect.
+    pub profile: String,
+    /// The chat that has the microphone.
+    pub talk_target: String,
+    /// Ducking is paused.
+    pub paused: bool,
+}
+
+impl From<&pam_runtime::Status> for Summary {
+    fn from(s: &pam_runtime::Status) -> Self {
+        Self {
+            profile: s.profile.clone(),
+            talk_target: s.talk_target.clone(),
+            paused: s.paused,
+        }
+    }
+}
+
+/// The object served at [`PATH`].
+pub struct Control {
+    tx: UnboundedSender<Request>,
+    summary: Arc<Mutex<Summary>>,
+}
+
+/// Keeps the properties current and tells clients when one changes.
+pub struct Publisher {
+    summary: Arc<Mutex<Summary>>,
+    iface: Option<InterfaceRef<Control>>,
+}
+
+impl Publisher {
+    /// A publisher with nobody to tell, for when there is no bus.
+    #[must_use]
+    pub fn none() -> Self {
+        Self {
+            summary: Arc::default(),
+            iface: None,
+        }
+    }
+
+    /// Record `now`, and announce whatever differs from before.
+    pub async fn publish(&self, now: Summary) {
+        let before = {
+            let mut cell = self.summary.lock().unwrap_or_else(PoisonError::into_inner);
+            if *cell == now {
+                return;
+            }
+            std::mem::replace(&mut *cell, now.clone())
+        };
+        let Some(iface) = &self.iface else { return };
+        let (control, emitter) = (iface.get().await, iface.signal_emitter());
+        if before.profile != now.profile {
+            let _ = control.active_profile_changed(emitter).await;
+        }
+        if before.talk_target != now.talk_target {
+            let _ = control.talk_target_changed(emitter).await;
+        }
+        if before.paused != now.paused {
+            let _ = control.paused_changed(emitter).await;
+        }
+    }
+}
+
+impl Control {
+    async fn ask<T>(&self, make: impl FnOnce(oneshot::Sender<T>) -> Request) -> fdo::Result<T> {
+        let (reply, answer) = oneshot::channel();
+        self.tx
+            .send(make(reply))
+            .map_err(|_| fdo::Error::Failed("the daemon is shutting down".into()))?;
+        answer
+            .await
+            .map_err(|_| fdo::Error::Failed("the daemon is shutting down".into()))
+    }
+
+    fn summary(&self) -> Summary {
+        self.summary
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[interface(name = "io.github.bevancoleman.PriorityAudioMixer1.Control")] // = ipc::INTERFACE
+impl Control {
+    /// The full status as JSON text (`pam_runtime::Status`).
+    async fn get_state(&self) -> fdo::Result<String> {
+        self.ask(Request::GetState).await
+    }
+
+    /// The config in force, as TOML.
+    async fn get_config(&self) -> fdo::Result<String> {
+        self.ask(Request::GetConfig).await
+    }
+
+    /// Switch the active profile.
+    async fn set_profile(&self, name: String) -> fdo::Result<()> {
+        let known = self.ask(|r| Request::SetProfile(name.clone(), r)).await?;
+        if known {
+            Ok(())
+        } else {
+            Err(fdo::Error::InvalidArgs(format!("no profile `{name}`")))
+        }
+    }
+
+    /// Pause ducking (and put volumes back) or resume it.
+    async fn set_paused(&self, paused: bool) -> fdo::Result<()> {
+        self.ask(|r| Request::SetPaused(paused, r)).await
+    }
+
+    #[zbus(property)]
+    #[allow(clippy::unused_self)] // the interface macro needs a method
+    fn version(&self) -> String {
+        env!("CARGO_PKG_VERSION").to_owned()
+    }
+
+    #[zbus(property)]
+    fn active_profile(&self) -> String {
+        self.summary().profile
+    }
+
+    #[zbus(property)]
+    fn talk_target(&self) -> String {
+        self.summary().talk_target
+    }
+
+    #[zbus(property)]
+    fn paused(&self) -> bool {
+        self.summary().paused
+    }
+}
+
+/// Why the daemon could not take its place on the bus.
+#[derive(Debug)]
+pub enum ServeError {
+    /// Another `pamd` already owns the name.
+    AlreadyRunning,
+    /// No session bus, or it refused us. The daemon can still duck without it.
+    Unavailable(String),
+}
+
+/// Take [`NAME`] on `builder`'s bus and serve the control object. Keep the result alive.
+///
+/// # Errors
+/// [`ServeError::AlreadyRunning`] if another daemon has the name.
+pub async fn serve(
+    builder: connection::Builder<'_>,
+    tx: UnboundedSender<Request>,
+) -> Result<(zbus::Connection, Publisher), ServeError> {
+    let summary = Arc::new(Mutex::new(Summary::default()));
+    let control = Control {
+        tx,
+        summary: Arc::clone(&summary),
+    };
+    let unavailable = |e: zbus::Error| match e {
+        zbus::Error::NameTaken => ServeError::AlreadyRunning,
+        other => ServeError::Unavailable(other.to_string()),
+    };
+    // By default zbus lets a newcomer take the name over. Two daemons would fight over every
+    // volume, so the second must be refused instead.
+    let conn = builder
+        .allow_name_replacements(false)
+        .replace_existing_names(false)
+        .name(NAME)
+        .serve_at(PATH, control)
+        .build()
+        .await
+        .map_err(unavailable)?;
+    let iface = conn
+        .object_server()
+        .interface::<_, Control>(PATH)
+        .await
+        .map_err(unavailable)?;
+    Ok((
+        conn,
+        Publisher {
+            summary,
+            iface: Some(iface),
+        },
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{BufRead, BufReader},
+        process::{Child, Command, Stdio},
+    };
+
+    use pam_graph::fake::FakeGraph;
+    use zbus::Proxy;
+
+    use super::*;
+    use crate::{daemon::Daemon, files};
+
+    /// A private session bus that dies with the test, so nothing touches the user's own bus.
+    struct PrivateBus {
+        child: Child,
+        address: String,
+    }
+
+    impl PrivateBus {
+        fn start() -> Option<Self> {
+            let mut child = Command::new("dbus-daemon")
+                .args(["--session", "--nofork", "--print-address=1"])
+                .stdout(Stdio::piped())
+                .spawn()
+                .ok()?;
+            let mut address = String::new();
+            BufReader::new(child.stdout.take()?)
+                .read_line(&mut address)
+                .ok()?;
+            Some(Self {
+                child,
+                address: address.trim().to_owned(),
+            })
+        }
+
+        fn builder(&self) -> connection::Builder<'static> {
+            connection::Builder::address(self.address.as_str())
+        }
+    }
+
+    impl Drop for PrivateBus {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_client_can_read_the_state_switch_profile_and_pause() {
+        let Some(bus) = PrivateBus::start() else {
+            eprintln!("skipped: dbus-daemon is not installed");
+            return;
+        };
+        let config = files::parse_config(pam_config::DEFAULT_TOML).unwrap();
+        let mut daemon = Daemon::new(FakeGraph::new(), config, None);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_server, publisher) = serve(bus.builder(), tx).await.expect("the name is free");
+        tokio::spawn(async move {
+            publisher.publish(Summary::from(&daemon.status(0))).await;
+            while let Some(request) = rx.recv().await {
+                daemon.request(request, 0);
+                publisher.publish(Summary::from(&daemon.status(0))).await;
+            }
+        });
+        // Let the first publish land before the client reads.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+        let client = bus.builder().build().await.unwrap();
+        let proxy = Proxy::new(&client, NAME, PATH, pam_runtime::ipc::INTERFACE)
+            .await
+            .unwrap();
+
+        let state: String = proxy.call("GetState", &()).await.unwrap();
+        let state: pam_runtime::Status = serde_json::from_str(&state).unwrap();
+        assert_eq!(state.profile, "ops");
+        assert!(!state.paused);
+        assert!(state.apps.iter().any(|a| a.id == "mumble"));
+
+        let config: String = proxy.call("GetConfig", &()).await.unwrap();
+        assert!(config.contains("active_profile"));
+
+        proxy
+            .call::<_, _, ()>("SetProfile", &("casual",))
+            .await
+            .unwrap();
+        let profile: String = proxy.get_property("ActiveProfile").await.unwrap();
+        assert_eq!(profile, "casual");
+        let bad = proxy.call::<_, _, ()>("SetProfile", &("nope",)).await;
+        assert!(
+            bad.is_err(),
+            "an unknown profile is an error, not a silent no-op"
+        );
+
+        proxy.call::<_, _, ()>("SetPaused", &(true,)).await.unwrap();
+        assert!(proxy.get_property::<bool>("Paused").await.unwrap());
+        let version: String = proxy.get_property("Version").await.unwrap();
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
+        let target: String = proxy.get_property("TalkTarget").await.unwrap();
+        assert_eq!(target, "discord");
+
+        // A second daemon on the same bus is refused rather than fighting over the volumes.
+        let (tx2, _rx2) = tokio::sync::mpsc::unbounded_channel();
+        let second = serve(bus.builder(), tx2).await.err();
+        assert!(
+            matches!(second, Some(ServeError::AlreadyRunning)),
+            "got {second:?}"
+        );
+    }
+}

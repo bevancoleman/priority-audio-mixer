@@ -849,3 +849,57 @@ mod reload_tests {
         assert!(near(r.volume(music), 0.20), "back on `ops`");
     }
 }
+
+mod status_tests {
+    use super::*;
+    use pam_config::Role;
+
+    #[test]
+    fn status_shows_who_is_speaking_who_is_ducked_and_where_the_microphone_is() {
+        let mut r = Rig::new();
+        let mumble = r.play("mumble", 1.0);
+        r.play("spotify", 1.0);
+        r.play("spotify", 1.0);
+        r.rt.graph().level(mumble, 0.5);
+        r.run(1000);
+
+        let s = r.rt.status(r.now);
+        assert_eq!(s.profile, "ops");
+        assert_eq!(s.talk_target, "discord");
+        assert!(!s.paused);
+        let app = |id: &str| s.apps.iter().find(|a| a.id == id).unwrap().clone();
+        assert!(app("mumble").speaking);
+        assert!(!app("discord").speaking);
+        assert_eq!(app("music").streams, 2);
+        assert_eq!(app("music").role, Role::Media);
+        assert!(near(app("music").gain, 0.20));
+        assert!(near(app("mumble").gain, 1.0));
+        assert_eq!(
+            s.apps.len(),
+            4,
+            "every configured app, even one with no streams"
+        );
+        assert_eq!(app("game").streams, 0);
+    }
+
+    #[test]
+    fn status_follows_a_profile_switch_and_a_held_talk_key() {
+        let mut r = Rig::new();
+        r.rt.hotkey_pressed("talk-mumble", 0);
+        assert_eq!(r.rt.status(0).talk_target, "mumble");
+        r.rt.hotkey_released("talk-mumble");
+        assert!(r.rt.set_profile("casual"));
+        assert_eq!(r.rt.status(0).profile, "casual");
+    }
+
+    #[test]
+    fn status_round_trips_through_json() {
+        let r = Rig::new();
+        let s = r.rt.status(0);
+        let text = serde_json::to_string(&s).unwrap();
+        assert_eq!(
+            serde_json::from_str::<super::super::Status>(&text).unwrap(),
+            s
+        );
+    }
+}

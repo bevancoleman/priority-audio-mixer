@@ -1,6 +1,7 @@
 //! `pamd`: the Priority Audio Mixer daemon.
 
 mod daemon;
+mod dbus;
 mod files;
 mod watch;
 
@@ -104,21 +105,47 @@ async fn main() -> std::process::ExitCode {
         .filter(|p| p.exists())
         .and_then(|p| watch::watch(p, reload_tx));
     let reload = config_path.filter(|_| watcher.is_some());
+    // Take the name before touching any audio, so a second daemon stops here instead of
+    // fighting the first over every volume.
+    let (request_tx, request_rx) = tokio::sync::mpsc::unbounded_channel();
+    let bus = dbus::serve(zbus::connection::Builder::session(), request_tx).await;
+    let (_bus, publisher) = match bus {
+        Ok((conn, publisher)) => (Some(conn), publisher),
+        Err(dbus::ServeError::AlreadyRunning) => {
+            tracing::error!("pamd is already running ({})", dbus::NAME);
+            return std::process::ExitCode::FAILURE;
+        }
+        Err(dbus::ServeError::Unavailable(why)) => {
+            tracing::warn!("no D-Bus control ({why}); ducking works, pamctl and the GUI do not");
+            (None, dbus::Publisher::none())
+        }
+    };
     run(
         Daemon::new(graph, config, state_path),
-        rx,
-        reload_rx,
+        Channels {
+            hotkeys: rx,
+            saved: reload_rx,
+            requests: request_rx,
+        },
         reload,
+        publisher,
     )
     .await;
     std::process::ExitCode::SUCCESS
 }
 
+/// Everything that wakes the loop besides the clock.
+struct Channels {
+    hotkeys: tokio::sync::mpsc::UnboundedReceiver<pam_hotkeys::KeyEvent>,
+    saved: tokio::sync::mpsc::UnboundedReceiver<()>,
+    requests: tokio::sync::mpsc::UnboundedReceiver<dbus::Request>,
+}
+
 async fn run<G: Graph>(
     mut daemon: Daemon<G>,
-    mut hotkeys: tokio::sync::mpsc::UnboundedReceiver<pam_hotkeys::KeyEvent>,
-    mut saved: tokio::sync::mpsc::UnboundedReceiver<()>,
+    mut ch: Channels,
     config_path: Option<PathBuf>,
+    publisher: dbus::Publisher,
 ) {
     let (Ok(mut term), Ok(mut int)) = (
         signal(SignalKind::terminate()),
@@ -135,7 +162,7 @@ async fn run<G: Graph>(
     let mut reload_at: Option<Instant> = None;
     loop {
         tokio::select! {
-            Some(()) = saved.recv() => {
+            Some(()) = ch.saved.recv() => {
                 reload_at = Some(Instant::now() + RELOAD_SETTLE);
             }
             () = async { tokio::time::sleep_until(reload_at.unwrap_or_else(Instant::now)).await },
@@ -151,13 +178,22 @@ async fn run<G: Graph>(
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                 daemon.step(ms);
             }
-            Some(event) = hotkeys.recv() => {
+            Some(request) = ch.requests.recv() => {
+                let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                daemon.request(request, ms);
+            }
+            Some(event) = ch.hotkeys.recv() => {
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                 daemon.hotkey(&event, ms);
             }
             _ = term.recv() => break,
             _ = int.recv() => break,
         }
+        // Clients cache properties, so tell them when one changed, whatever the cause.
+        let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        publisher
+            .publish(dbus::Summary::from(&daemon.status(ms)))
+            .await;
     }
     tracing::info!("stopping, restoring volumes and microphones");
     daemon.shutdown();
