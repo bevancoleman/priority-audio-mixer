@@ -81,6 +81,9 @@ pub trait Graph {
     /// As for [`Graph::set_volume`].
     fn read_mute(&mut self, id: StreamId) -> Result<bool, GraphError>;
 
+    /// Whether the audio server is reachable right now.
+    fn connected(&self) -> bool;
+
     /// Take every event since the last call, oldest first.
     fn poll_events(&mut self) -> Vec<GraphEvent>;
 }

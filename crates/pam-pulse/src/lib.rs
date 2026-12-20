@@ -469,6 +469,10 @@ impl Graph for PulseGraph {
             .ok_or(GraphError::NoSuchStream(id))
     }
 
+    fn connected(&self) -> bool {
+        self.conn.is_some()
+    }
+
     fn poll_events(&mut self) -> Vec<GraphEvent> {
         if let Some(c) = self.conn.as_mut()
             && !c.alive()

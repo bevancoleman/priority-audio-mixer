@@ -142,6 +142,22 @@ With the daemon running, in another terminal:
 
 A profile switched with `pamctl` is saved to the config, so it is still the profile after a restart.
 
+### Setup checks
+
+| # | Do | Expected |
+| --- | --- | --- |
+| T41 | `pamctl check` with everything running. | Problems first, then what is fine. Chats that are not playing are `info`, not errors. The last line says whether anything needs fixing. Exit code 0 (1 for warnings, 2 for errors). |
+| T42 | Before pressing any hotkey, run `pamctl check`. | Each hotkey says `Press F9 once to check it works`. Press it, run again: it says the key works. A key another app owns (leave Discord on F9 to see it) stays on that line forever: that is the check working. |
+| T43 | Hold F9 and release, run `pamctl check`. | No complaint about releases. |
+| T44 | Stop the audio server (`systemctl --user stop pipewire pipewire-pulse wireplumber`), wait, run `pamctl check`. | `ERROR S1 Cannot reach the audio server` with the command to start it, and `ERROR S2` for WirePlumber. Start them again and the errors clear within 30 seconds (or run `pamctl check`). |
+| T45 | Put a typo in the config and save. | `pamctl check` shows `ERROR S12` saying the old settings are in use, with the line number. Fix it and it clears. |
+| T46 | Remove yourself from the `input` group (or test on another account), with the F10 key on evdev. | `ERROR S7 Keyboards cannot be read` with the `usermod` command. |
+| T47 | Run EasyEffects, then `pamctl check`. | `info S14 EasyEffects is also running`. |
+
+`busctl --user get-property io.github.bevancoleman.PriorityAudioMixer1 /io/github/bevancoleman/PriorityAudioMixer1 io.github.bevancoleman.PriorityAudioMixer1.Control WorstSeverity`
+gives `ok`, `info`, `warn` or `error`. Not built yet: S10 (read-back), S11 (stuck state) and S13
+(default microphone).
+
 ### Tuning without editing the file
 
 | # | Do | Expected |
@@ -160,7 +176,7 @@ Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`
 - The GUI, the tray icon and notifications.
 - Profile switching from a hotkey works, but there is no key bound to it by default.
 - Discord match rules are unverified (M0.7).
-- The setup-check findings (S1 to S14) and the D-Bus interface.
+- Setup checks S10, S11 and S13 (the rest work: see `pamctl check`).
 
 ### When you have a Discord call: M0.7
 

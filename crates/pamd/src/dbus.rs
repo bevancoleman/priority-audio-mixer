@@ -27,6 +27,10 @@ pub enum Request {
     SetProfileField(String, String, String, oneshot::Sender<Result<(), String>>),
     /// Pause or resume ducking.
     SetPaused(bool, oneshot::Sender<()>),
+    /// The findings of the setup checks, as JSON.
+    GetFindings(oneshot::Sender<String>),
+    /// Run the setup checks now.
+    RunChecks(oneshot::Sender<()>),
     /// Start (or renew) or stop the `Levels` signal.
     WatchLevels(bool, oneshot::Sender<()>),
 }
@@ -41,6 +45,8 @@ pub struct Summary {
     pub talk_target: String,
     /// Ducking is paused.
     pub paused: bool,
+    /// The most severe setup finding: `ok`, `info`, `warn` or `error`.
+    pub worst: String,
 }
 
 impl From<&pam_runtime::Status> for Summary {
@@ -49,6 +55,7 @@ impl From<&pam_runtime::Status> for Summary {
             profile: s.profile.clone(),
             talk_target: s.talk_target.clone(),
             paused: s.paused,
+            worst: String::new(),
         }
     }
 }
@@ -73,6 +80,14 @@ impl Publisher {
         Self {
             summary: Arc::default(),
             iface: None,
+        }
+    }
+
+    /// Send the `FindingsChanged` signal.
+    pub async fn findings(&self, findings: &[pam_checks::Finding]) {
+        if let Some(iface) = &self.iface {
+            let json = serde_json::to_string(findings).unwrap_or_default();
+            let _ = Control::findings_changed(iface.signal_emitter(), json).await;
         }
     }
 
@@ -102,6 +117,9 @@ impl Publisher {
         }
         if before.paused != now.paused {
             let _ = control.paused_changed(emitter).await;
+        }
+        if before.worst != now.worst {
+            let _ = control.worst_severity_changed(emitter).await;
         }
     }
 }
@@ -160,6 +178,20 @@ impl Control {
             .map_err(fdo::Error::InvalidArgs)
     }
 
+    /// The results of the setup checks, as JSON (`pam_checks::Finding`).
+    async fn get_findings(&self) -> fdo::Result<String> {
+        self.ask(Request::GetFindings).await
+    }
+
+    /// Run the setup checks now. `FindingsChanged` follows if anything is different.
+    async fn run_checks(&self) -> fdo::Result<()> {
+        self.ask(Request::RunChecks).await
+    }
+
+    /// The findings changed: all of them, as JSON.
+    #[zbus(signal)]
+    async fn findings_changed(emitter: &SignalEmitter<'_>, findings: String) -> zbus::Result<()>;
+
     /// Ask for the `Levels` signal, about ten times a second. It stops 30 seconds after the last
     /// call with `true`, so a client that vanishes does not leave it running: renew it while
     /// the meter is on screen. `false` stops it now.
@@ -195,6 +227,11 @@ impl Control {
     #[zbus(property)]
     fn paused(&self) -> bool {
         self.summary().paused
+    }
+
+    #[zbus(property)]
+    fn worst_severity(&self) -> String {
+        self.summary().worst
     }
 }
 
@@ -350,6 +387,13 @@ mod tests {
         assert_eq!(version, env!("CARGO_PKG_VERSION"));
         let target: String = proxy.get_property("TalkTarget").await.unwrap();
         assert_eq!(target, "discord");
+
+        let findings: String = proxy.call("GetFindings", &()).await.unwrap();
+        let findings: Vec<pam_checks::Finding> = serde_json::from_str(&findings).unwrap();
+        assert!(findings.iter().any(|f| f.id == "S1"), "{findings:?}");
+        proxy.call::<_, _, ()>("RunChecks", &()).await.unwrap();
+        let worst: String = proxy.get_property("WorstSeverity").await.unwrap();
+        assert!(["", "ok", "info", "warn", "error"].contains(&worst.as_str()));
 
         // Levels arrive as a signal once the daemon publishes them.
         let mut signals = proxy.receive_signal("Levels").await.unwrap();

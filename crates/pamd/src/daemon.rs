@@ -2,16 +2,23 @@
 //! Generic over the graph so it runs against `FakeGraph` in tests.
 
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     process::Command as Process,
+    sync::{Arc, Mutex, PoisonError},
 };
 
-use pam_config::{Config, TalkControl};
+use pam_checks::{AppInput, Backend, HotkeyInput, Inputs, MumbleState, Portal};
+use pam_config::{Action, Config, HotkeyMode, TalkControl};
 use pam_graph::Graph;
 use pam_hotkeys::KeyEvent;
 use pam_runtime::{Command, Finding, Runtime};
 
-use crate::{dbus::Request, files};
+use crate::{dbus::Request, files, system};
+
+/// What the hotkey backends reported once they had registered. They register in the
+/// background, so this starts empty.
+pub type Registration = Arc<Mutex<Option<pam_hotkeys::Started>>>;
 
 pub struct Daemon<G: Graph> {
     runtime: Runtime<G>,
@@ -21,6 +28,15 @@ pub struct Daemon<G: Graph> {
     config_path: Option<PathBuf>,
     /// A client asked for levels until this time (milliseconds on the daemon's clock).
     watch_until: Option<u64>,
+    registration: Registration,
+    press_seen: HashSet<String>,
+    release_seen: HashSet<String>,
+    /// How the last `mumble rpc` went, written by the thread that ran it.
+    rpc: Arc<Mutex<Option<Result<(), String>>>>,
+    /// Why the config file could not be loaded, while that is so (S12).
+    config_error: Option<String>,
+    /// The findings last published.
+    findings: Vec<pam_checks::Finding>,
 }
 
 /// How long a `WatchLevels(true)` lasts without being renewed.
@@ -43,7 +59,141 @@ impl<G: Graph> Daemon<G> {
             state_path,
             config_path: None,
             watch_until: None,
+            registration: Registration::default(),
+            press_seen: HashSet::new(),
+            release_seen: HashSet::new(),
+            rpc: Arc::default(),
+            config_error: None,
+            findings: Vec::new(),
         }
+    }
+
+    /// Where the hotkey backends report their registration.
+    #[must_use]
+    pub fn with_registration(mut self, registration: Registration) -> Self {
+        self.registration = registration;
+        self
+    }
+
+    fn has_rpc(&self, chat: &str) -> bool {
+        self.config
+            .apps
+            .iter()
+            .any(|a| a.id == chat && a.talk_control.contains(&TalkControl::MumbleRpc))
+    }
+
+    /// The snapshot the setup checks run on.
+    fn inputs(&self, programs: &HashSet<String>, keyboards_readable: usize) -> Inputs {
+        let started = self
+            .registration
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let portal = started.as_ref().and_then(|s| {
+            if let Some(e) = &s.portal_error {
+                Some(Portal::Unavailable(e.to_string()))
+            } else if s.portal.is_empty() {
+                None
+            } else {
+                Some(Portal::Ready)
+            }
+        });
+        // Until the backends have registered there is nothing to judge.
+        let hotkeys = started.as_ref().map_or_else(Vec::new, |s| {
+            self.config
+                .hotkeys
+                .iter()
+                .filter(|h| !h.trigger.is_empty())
+                .map(|h| HotkeyInput {
+                    id: h.id.clone(),
+                    label: h.label.clone(),
+                    wanted: h.trigger.clone(),
+                    hold: h.mode == HotkeyMode::Hold,
+                    backend: if let Some(b) = s.portal.iter().find(|b| b.id == h.id) {
+                        Backend::Portal {
+                            bound: b.trigger.clone(),
+                        }
+                    } else if s.evdev.contains(&h.id) {
+                        Backend::Evdev
+                    } else {
+                        Backend::None
+                    },
+                    press_seen: self.press_seen.contains(&h.id),
+                    release_seen: self.release_seen.contains(&h.id),
+                })
+                .collect()
+        });
+        drop(started);
+
+        let rpc_wanted =
+            self.config.hotkeys.iter().any(
+                |h| matches!(&h.action, Action::TalkTo { chat, rpc: true } if self.has_rpc(chat)),
+            );
+        let mumble = if !rpc_wanted {
+            MumbleState::NotNeeded
+        } else if !programs.contains("mumble") {
+            MumbleState::NotRunning
+        } else {
+            match &*self.rpc.lock().unwrap_or_else(PoisonError::into_inner) {
+                None => MumbleState::Untested,
+                Some(Ok(())) => MumbleState::Works,
+                Some(Err(why)) => MumbleState::Fails(why.clone()),
+            }
+        };
+        let apps = self
+            .runtime
+            .status(0)
+            .apps
+            .into_iter()
+            .map(|a| AppInput {
+                also_matched_by: self.runtime.also_matched_by(&a.id),
+                id: a.id,
+                label: a.label,
+                streams: a.streams,
+            })
+            .collect();
+        Inputs {
+            audio_server: self.runtime.connected(),
+            wireplumber: Some(programs.contains("wireplumber")),
+            portal,
+            keyboards_readable,
+            hotkeys,
+            apps,
+            mumble,
+            config_error: self.config_error.clone(),
+            default_microphone: None,
+            other_tools: system::other_tools(programs),
+        }
+    }
+
+    /// Run the setup checks against the machine as it is now.
+    pub fn check_now(&self) -> Vec<pam_checks::Finding> {
+        let inputs = self.inputs(
+            &system::running_programs(),
+            pam_hotkeys::evdev_backend::readable_keyboards(),
+        );
+        pam_checks::evaluate(&inputs)
+    }
+
+    /// Run the checks and return the findings if they differ from the last ones.
+    pub fn refresh_findings(&mut self) -> Option<Vec<pam_checks::Finding>> {
+        let now = self.check_now();
+        if now == self.findings {
+            return None;
+        }
+        for f in now
+            .iter()
+            .filter(|f| f.severity >= pam_checks::Severity::Warn && !self.findings.contains(f))
+        {
+            tracing::warn!("{}: {} ({})", f.id, f.title, f.cause);
+        }
+        self.findings.clone_from(&now);
+        Some(now)
+    }
+
+    /// The most severe finding, as a word.
+    #[must_use]
+    pub fn worst_severity(&self) -> String {
+        format!("{:?}", pam_checks::worst(&self.findings)).to_lowercase()
     }
 
     /// The chat levels to send now, if a client is watching them.
@@ -121,9 +271,11 @@ impl<G: Graph> Daemon<G> {
             }
             Err(e) => {
                 tracing::error!("config not reloaded, still using the old one:\n{e}");
+                self.config_error = Some(e);
                 return;
             }
         };
+        self.config_error = None;
         if config == self.config {
             return;
         }
@@ -177,6 +329,18 @@ impl<G: Graph> Daemon<G> {
                 }
                 let _ = reply.send(result);
             }
+            Request::GetFindings(reply) => {
+                let findings = if self.findings.is_empty() {
+                    self.check_now()
+                } else {
+                    self.findings.clone()
+                };
+                let _ = reply.send(serde_json::to_string(&findings).unwrap_or_default());
+            }
+            Request::RunChecks(reply) => {
+                // The loop publishes whatever changed right after this request.
+                let _ = reply.send(());
+            }
             Request::WatchLevels(on, reply) => {
                 self.watch_until = on.then(|| now_ms + WATCH_LEASE_MS);
                 let _ = reply.send(());
@@ -194,8 +358,14 @@ impl<G: Graph> Daemon<G> {
     /// A hotkey went down or up.
     pub fn hotkey(&mut self, event: &KeyEvent, now_ms: u64) {
         match event {
-            KeyEvent::Pressed(id) => self.runtime.hotkey_pressed(id, now_ms),
-            KeyEvent::Released(id) => self.runtime.hotkey_released(id),
+            KeyEvent::Pressed(id) => {
+                self.press_seen.insert(id.clone());
+                self.runtime.hotkey_pressed(id, now_ms);
+            }
+            KeyEvent::Released(id) => {
+                self.release_seen.insert(id.clone());
+                self.runtime.hotkey_released(id);
+            }
         }
         // Mutes and rpc commands follow the hotkey at once, not on the next tick.
         for command in self.runtime.take_commands() {
@@ -232,21 +402,21 @@ impl<G: Graph> Daemon<G> {
             Command::StartTalking(c) => (c, "starttalking"),
             Command::StopTalking(c) => (c, "stoptalking"),
         };
-        let has_rpc = self
-            .config
-            .apps
-            .iter()
-            .any(|a| &a.id == chat && a.talk_control.contains(&TalkControl::MumbleRpc));
-        if !has_rpc {
+        if !self.has_rpc(chat) {
             return;
         }
-        std::thread::spawn(
-            move || match Process::new("mumble").args(["rpc", verb]).status() {
-                Ok(s) if s.success() => {}
-                Ok(s) => tracing::warn!("mumble rpc {verb} exited with {s}"),
-                Err(e) => tracing::warn!("mumble rpc {verb} could not run: {e}"),
-            },
-        );
+        let result = Arc::clone(&self.rpc);
+        std::thread::spawn(move || {
+            let outcome = match Process::new("mumble").args(["rpc", verb]).status() {
+                Ok(s) if s.success() => Ok(()),
+                Ok(s) => Err(format!("exited with {s}")),
+                Err(e) => Err(e.to_string()),
+            };
+            if let Err(why) = &outcome {
+                tracing::warn!("mumble rpc {verb} failed: {why}");
+            }
+            *result.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
+        });
     }
 }
 
@@ -576,5 +746,147 @@ mod tests {
         ask(&mut d, true, 40_000);
         ask(&mut d, false, 40_100);
         assert!(d.levels_to_send(40_200).is_none(), "stopped on request");
+    }
+
+    /// The default config's hotkeys: `talk-mumble` (F9, portal) and `whisper-mumble` (F10,
+    /// evdev).
+    fn registered(d: &Daemon<FakeGraph>, portal: &[(&str, &str)], evdev: &[&str]) {
+        *d.registration.lock().unwrap() = Some(pam_hotkeys::Started {
+            portal: portal
+                .iter()
+                .map(|(id, trigger)| pam_hotkeys::Bound {
+                    id: (*id).into(),
+                    trigger: (*trigger).into(),
+                })
+                .collect(),
+            evdev: evdev.iter().map(|s| (*s).to_owned()).collect(),
+            portal_error: None,
+        });
+    }
+
+    fn findings_of(d: &Daemon<FakeGraph>, programs: &[&str]) -> Vec<pam_checks::Finding> {
+        let programs = programs.iter().map(|p| (*p).to_owned()).collect();
+        pam_checks::evaluate(&d.inputs(&programs, 2))
+    }
+
+    fn one<'a>(
+        f: &'a [pam_checks::Finding],
+        id: &str,
+        subject: Option<&str>,
+    ) -> &'a pam_checks::Finding {
+        f.iter()
+            .find(|x| x.id == id && x.subject.as_deref() == subject)
+            .unwrap_or_else(|| panic!("no {id} for {subject:?} in {f:#?}"))
+    }
+
+    #[test]
+    fn a_key_is_only_proven_by_a_press_and_a_hold_key_also_by_its_release() {
+        let d = Daemon::new(FakeGraph::new(), config(), None);
+        registered(&d, &[("talk-mumble", "F9")], &["whisper-mumble"]);
+        let mut d = d;
+
+        let f = findings_of(&d, &["wireplumber", "mumble"]);
+        assert_eq!(
+            one(&f, "S5", Some("talk-mumble")).severity,
+            pam_checks::Severity::Info
+        );
+
+        d.hotkey(&KeyEvent::Pressed("talk-mumble".into()), 100);
+        let f = findings_of(&d, &["wireplumber", "mumble"]);
+        assert_eq!(
+            one(&f, "S5", Some("talk-mumble")).severity,
+            pam_checks::Severity::Ok
+        );
+        assert_eq!(
+            one(&f, "S6", Some("talk-mumble")).severity,
+            pam_checks::Severity::Warn,
+            "pressed but never released"
+        );
+
+        d.hotkey(&KeyEvent::Released("talk-mumble".into()), 200);
+        let f = findings_of(&d, &["wireplumber", "mumble"]);
+        assert_eq!(
+            one(&f, "S6", Some("talk-mumble")).severity,
+            pam_checks::Severity::Ok
+        );
+    }
+
+    #[test]
+    fn a_hotkey_nothing_delivers_and_a_moved_one_are_reported() {
+        let d = Daemon::new(FakeGraph::new(), config(), None);
+        registered(&d, &[("talk-mumble", "Shift+F9")], &[]);
+        let f = findings_of(&d, &["wireplumber"]);
+        assert!(
+            one(&f, "S5", Some("talk-mumble"))
+                .title
+                .contains("Shift+F9"),
+            "moved"
+        );
+        assert_eq!(
+            one(&f, "S5", Some("whisper-mumble")).severity,
+            pam_checks::Severity::Warn,
+            "no backend has it"
+        );
+    }
+
+    #[test]
+    fn nothing_is_judged_before_the_hotkeys_have_registered() {
+        let d = Daemon::new(FakeGraph::new(), config(), None);
+        let f = findings_of(&d, &["wireplumber"]);
+        assert!(f.iter().all(|x| x.id != "S5" && x.id != "S4"), "{f:#?}");
+    }
+
+    #[test]
+    fn mumble_is_untested_until_a_command_has_run_and_missing_when_it_is_not_running() {
+        let d = Daemon::new(FakeGraph::new(), config(), None);
+        let f = findings_of(&d, &["wireplumber"]);
+        assert_eq!(one(&f, "S9", None).title, "Mumble is not running");
+        let f = findings_of(&d, &["wireplumber", "mumble"]);
+        assert_eq!(one(&f, "S9", None).title, "Mumble is running");
+
+        *d.rpc.lock().unwrap() = Some(Err("exited with 1".into()));
+        let f = findings_of(&d, &["wireplumber", "mumble"]);
+        assert_eq!(one(&f, "S9", None).severity, pam_checks::Severity::Warn);
+        *d.rpc.lock().unwrap() = Some(Ok(()));
+        let f = findings_of(&d, &["wireplumber", "mumble"]);
+        assert_eq!(one(&f, "S9", None).severity, pam_checks::Severity::Ok);
+    }
+
+    #[test]
+    fn a_lost_audio_server_and_a_stopped_wireplumber_are_errors() {
+        let mut d = Daemon::new(FakeGraph::new(), config(), None);
+        assert_eq!(
+            one(&findings_of(&d, &["wireplumber"]), "S1", None).severity,
+            pam_checks::Severity::Ok
+        );
+        d.runtime().graph().disconnect();
+        let f = findings_of(&d, &[]);
+        assert_eq!(one(&f, "S1", None).severity, pam_checks::Severity::Error);
+        assert_eq!(one(&f, "S2", None).severity, pam_checks::Severity::Error);
+    }
+
+    #[test]
+    fn a_broken_config_edit_is_a_finding_until_it_is_fixed() {
+        let (mut d, file, _) = reload_rig("finding");
+        std::fs::write(&file, "version = 1\nactive_profile = \n").unwrap();
+        d.reload(&file, 100);
+        let f = findings_of(&d, &["wireplumber"]);
+        assert_eq!(one(&f, "S12", None).severity, pam_checks::Severity::Error);
+
+        std::fs::write(&file, pam_config::DEFAULT_TOML).unwrap();
+        d.reload(&file, 200);
+        assert!(
+            findings_of(&d, &["wireplumber"])
+                .iter()
+                .all(|x| x.id != "S12")
+        );
+    }
+
+    #[test]
+    fn findings_are_published_once_then_only_when_they_change() {
+        let mut d = Daemon::new(FakeGraph::new(), config(), None);
+        assert!(d.refresh_findings().is_some(), "the first run is news");
+        assert!(d.refresh_findings().is_none(), "nothing changed");
+        assert!(["ok", "info", "warn", "error"].contains(&d.worst_severity().as_str()));
     }
 }

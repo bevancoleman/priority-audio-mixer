@@ -3,6 +3,7 @@
 mod daemon;
 mod dbus;
 mod files;
+mod system;
 mod watch;
 
 use std::{path::PathBuf, time::Duration};
@@ -83,6 +84,8 @@ async fn main() -> std::process::ExitCode {
     for (id, why) in &plan.invalid {
         tracing::warn!("hotkey `{id}` ignored: {why}");
     }
+    let registration = daemon::Registration::default();
+    let shared = std::sync::Arc::clone(&registration);
     tokio::spawn(async move {
         let started = pam_hotkeys::start(&plan, tx).await;
         tracing::info!(
@@ -96,6 +99,9 @@ async fn main() -> std::process::ExitCode {
                 "evdev hotkeys need read access to /dev/input: add yourself to the `input` group"
             );
         }
+        *shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(started);
     });
     // Edits to the config file apply while running. A path that does not exist yet is not
     // watched, so creating the first config needs one restart.
@@ -121,7 +127,9 @@ async fn main() -> std::process::ExitCode {
         }
     };
     run(
-        Daemon::new(graph, config, state_path).with_config_path(config_path.clone()),
+        Daemon::new(graph, config, state_path)
+            .with_config_path(config_path.clone())
+            .with_registration(registration),
         Channels {
             hotkeys: rx,
             saved: reload_rx,
@@ -161,6 +169,7 @@ async fn run<G: Graph>(
     // ticker.
     let mut reload_at: Option<Instant> = None;
     let mut ticks = 0_u64;
+    let mut recheck = false;
     loop {
         tokio::select! {
             Some(()) = ch.saved.recv() => {
@@ -173,6 +182,7 @@ async fn run<G: Graph>(
                 if let Some(path) = &config_path {
                     let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                     daemon.reload(path, ms);
+                    recheck = true;
                 }
             }
             _ = ticker.tick() => {
@@ -180,6 +190,11 @@ async fn run<G: Graph>(
                 daemon.step(ms);
                 // Every second tick: 10 a second is smooth enough for a meter.
                 ticks += 1;
+                // The checks also run on their own every 30 seconds (600 ticks), so a problem
+                // that appears without any event, like WirePlumber dying, is still found.
+                if ticks == 40 || ticks.is_multiple_of(600) {
+                    recheck = true;
+                }
                 if ticks.is_multiple_of(2)
                     && let Some(peaks) = daemon.levels_to_send(ms)
                 {
@@ -189,18 +204,28 @@ async fn run<G: Graph>(
             Some(request) = ch.requests.recv() => {
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                 daemon.request(request, ms);
+                recheck = true;
             }
             Some(event) = ch.hotkeys.recv() => {
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                 daemon.hotkey(&event, ms);
+                recheck = true;
             }
             _ = term.recv() => break,
             _ = int.recv() => break,
         }
         // Clients cache properties, so tell them when one changed, whatever the cause.
         let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if std::mem::take(&mut recheck)
+            && let Some(findings) = daemon.refresh_findings()
+        {
+            publisher.findings(&findings).await;
+        }
         publisher
-            .publish(dbus::Summary::from(&daemon.status(ms)))
+            .publish(dbus::Summary {
+                worst: daemon.worst_severity(),
+                ..dbus::Summary::from(&daemon.status(ms))
+            })
             .await;
     }
     tracing::info!("stopping, restoring volumes and microphones");
