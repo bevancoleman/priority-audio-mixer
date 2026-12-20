@@ -14,6 +14,9 @@ pub use model::{
 };
 pub use validate::ValidationError;
 
+/// The configuration the daemon runs on when the user has no config file.
+pub const DEFAULT_TOML: &str = include_str!("../default.toml");
+
 /// Highest config `version` this build understands.
 pub const CONFIG_VERSION: u32 = 1;
 
@@ -30,5 +33,16 @@ impl Config {
     /// match the model.
     pub fn from_toml(text: &str) -> Result<Self, ParseError> {
         Ok(toml::from_str(text)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shipped_default_config_parses_and_is_valid() {
+        let config = Config::from_toml(DEFAULT_TOML).unwrap();
+        assert_eq!(config.validate(), vec![]);
     }
 }
