@@ -255,6 +255,7 @@ The wireframes are text so an agent can read them exactly. They show layout and 
 2. **Apps that are set up but not shown.** An "All set-up apps" view lists every app in the config, including ones that are not running and ones that are not in the active profile, with where each is used (which profiles, which role, which priority) and a way to edit or remove it. Dimmed cards on the Now page are only the ones in the active profile.
 3. **Profiles can be added, cloned, renamed and deleted** from the window and `pamctl`. The daemon owns this (D-Bus `CreateProfile`, `CloneProfile`, `RenameProfile`, `DeleteProfile`, edited with `toml_edit` so comments survive). It refuses to delete the last profile, and deleting the active one switches to another first. A clone copies priority, ducking and detection settings, and hotkeys that are specific to the profile.
 4. **Detecting games** (see "Finding games" below).
+5. **Real icons.** Cards show the app's own icon instead of a generic one: the icon named in the app's desktop entry or the stream's `application.icon_name`, and for a Steam game its library icon from Steam's local cache (`appcache/librarycache`). The daemon resolves the name and the GUI loads it from the icon theme or the file, falling back to the role icon, so a missing icon is never an error.
 
 ### Finding games
 
