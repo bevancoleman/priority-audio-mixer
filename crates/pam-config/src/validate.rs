@@ -72,6 +72,15 @@ pub enum ValidationError {
         value: f32,
     },
     /// A fade time is zero.
+    #[error(
+        "profile `{profile}`: speech levels must satisfy 0 < speech_keep <= speech_start <= 1 \
+         (got keep {keep}, start {start})"
+    )]
+    SpeechLevels {
+        profile: String,
+        start: f32,
+        keep: f32,
+    },
     #[error("profile `{profile}`: `{field}` must be greater than 0")]
     FadeNotPositive {
         /// Profile id.
@@ -264,10 +273,18 @@ fn validate_profile(p: &ProfileConfig, chats: &[&str], errs: &mut Vec<Validation
             });
         }
     }
+    if !(p.speech_keep > 0.0 && p.speech_keep <= p.speech_start && p.speech_start <= 1.0) {
+        errs.push(ValidationError::SpeechLevels {
+            profile: profile.clone(),
+            start: p.speech_start,
+            keep: p.speech_keep,
+        });
+    }
     for (field, value) in [
         ("attack_ms", p.attack_ms),
         ("hold_ms", p.hold_ms),
         ("release_ms", p.release_ms),
+        ("speech_min_ms", p.speech_min_ms),
     ] {
         if value == 0 {
             errs.push(ValidationError::FadeNotPositive {
@@ -369,6 +386,8 @@ action = { kind = "profile", profile = "casual" }
         );
         assert_eq!(c.hotkeys[2].mode, HotkeyMode::Toggle);
         assert_eq!(c.profiles[0].hold_ms, 500, "fade defaults apply");
+        assert!((c.profiles[0].speech_start - 0.05).abs() < f32::EPSILON);
+        assert_eq!(c.profiles[0].speech_min_ms, 150);
     }
 
     #[test]
@@ -502,6 +521,28 @@ action = { kind = "profile", profile = "casual" }
         assert_eq!(
             with(|c| c.version = 2),
             vec![ValidationError::UnsupportedVersion { found: 2 }]
+        );
+    }
+
+    #[test]
+    fn speech_levels_must_be_ordered_and_in_range() {
+        let errs = with(|c| {
+            c.profiles[0].speech_keep = 0.2;
+            c.profiles[0].speech_start = 0.1;
+        });
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, ValidationError::SpeechLevels { .. }))
+        );
+        let errs = with(|c| c.profiles[0].speech_start = 1.5);
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, ValidationError::SpeechLevels { .. }))
+        );
+        let errs = with(|c| c.profiles[0].speech_min_ms = 0);
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, ValidationError::FadeNotPositive { .. }))
         );
     }
 }

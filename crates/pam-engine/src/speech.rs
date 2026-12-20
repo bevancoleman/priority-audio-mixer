@@ -19,6 +19,17 @@ pub struct SpeechParams {
 }
 
 impl SpeechParams {
+    /// Levels and timings from a profile.
+    #[must_use]
+    pub const fn new(start: f32, keep: f32, min_ms: u32, hold_ms: u32) -> Self {
+        Self {
+            start,
+            keep,
+            min_ms,
+            hold_ms,
+        }
+    }
+
     /// Starting values, to be tuned against real Discord and Mumble streams (spike M0.7).
     #[must_use]
     pub const fn with_hold(hold_ms: u32) -> Self {
