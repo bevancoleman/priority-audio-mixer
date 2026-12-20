@@ -25,7 +25,7 @@ Spec: `docs/design-spec.md`. M1 does not start until every spike below is record
 | M0.1 Portal press/release | PASS | 100/100 F9 and 92/92 F10 cycles delivered both events. Release arrived with evdev (median 0 ms, max 2 ms). A key already owned by another app is never delivered, though the bind reports success |
 | M0.2 Per-stream volume and mute | PASS for synthetic streams | `pipewire` 0.10.1 writes and reads back. Not yet tried on real Discord and Mumble |
 | M0.3 Kirigami + cxx-qt | PASS | cxx-qt 0.10.0, cargo only, 80 s clean build. Run offscreen only |
-| M0.4 Mumble rpc | TODO, needs Mumble running | |
+| M0.4 Mumble rpc | PASS | 400 calls (200 start and stop cycles), 0 failures, median 33.9 ms, p95 38.0 ms, max 43.5 ms |
 | M0.5 Shared F10 | TODO, needs user at keyboard + Mumble | |
 | M0.6 Speech detection cost | PASS for capture cost | 0.00% of one core for 6 monitors at 20 Hz. Peak analysis cost not yet measured |
 | M0.7 Real stream names | TODO, needs Discord and Mumble in a call | |
