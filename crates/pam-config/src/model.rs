@@ -82,6 +82,18 @@ pub struct DuckConfig {
 const fn default_attack_ms() -> u32 {
     80
 }
+const fn default_speech_start() -> f32 {
+    0.05
+}
+
+const fn default_speech_keep() -> f32 {
+    0.02
+}
+
+const fn default_speech_min_ms() -> u32 {
+    150
+}
+
 const fn default_hold_ms() -> u32 {
     500
 }
@@ -115,6 +127,17 @@ pub struct ProfileConfig {
     /// Fade-up time.
     #[serde(default = "default_release_ms")]
     pub release_ms: u32,
+    /// Peak level (0 to 1) a chat must reach to start counting as speech. Raise it if
+    /// typing or background noise ducks your audio.
+    #[serde(default = "default_speech_start")]
+    pub speech_start: f32,
+    /// Peak level that keeps speech going once started. Not above `speech_start`.
+    #[serde(default = "default_speech_keep")]
+    pub speech_keep: f32,
+    /// How long the level must stay up before it counts as speech. Raise it to ignore
+    /// longer noises such as keystrokes.
+    #[serde(default = "default_speech_min_ms")]
+    pub speech_min_ms: u32,
 }
 
 impl ProfileConfig {

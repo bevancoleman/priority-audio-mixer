@@ -243,7 +243,8 @@ impl<G: Graph> Runtime<G> {
     }
 
     fn rebuild_detectors(&mut self) {
-        let params = SpeechParams::with_hold(self.profile.hold_ms);
+        let p = &self.profile;
+        let params = SpeechParams::new(p.speech_start, p.speech_keep, p.speech_min_ms, p.hold_ms);
         for app in self.apps.iter().filter(|a| a.role == Role::Chat) {
             self.detectors
                 .entry(app.id.clone())
@@ -537,7 +538,10 @@ impl<G: Graph> Runtime<G> {
             }
         }
         for app in triggers.difference(&self.speaking) {
-            tracing::info!("`{app}` started speaking");
+            tracing::info!(
+                "`{app}` started speaking (level {:.3})",
+                peak.get(app.as_str()).copied().unwrap_or(0.0)
+            );
         }
         for app in self.speaking.difference(&triggers) {
             tracing::info!("`{app}` stopped speaking");

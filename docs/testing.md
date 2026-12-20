@@ -81,6 +81,15 @@ about, with the log.
 | T5 | Play music at 50% in its own volume control, then talk. | Ducks to 20% **of 50%** (10% of full), and returns to 50% (base volume is remembered). |
 | T6 | Two chats at once (Mumble loopback and a Discord call), if you can. | The higher-priority chat (Mumble in `ops`) stays full, Discord drops to 35%, music and game drop to the deeper level (E1). |
 
+**If typing or room noise ducks your audio**, tune the speech detector in the profile
+(restart the daemon after editing). The log shows the level that started each speech:
+
+```
+speech_start = 0.05    # raise (for example 0.12) so only louder sounds count
+speech_keep = 0.02     # raise (for example 0.05) so noise does not hold speech open; not above speech_start
+speech_min_ms = 150    # raise (for example 300) to ignore longer noises such as keystrokes
+```
+
 ### Stopping and crashing
 
 | # | Do | Expected |
