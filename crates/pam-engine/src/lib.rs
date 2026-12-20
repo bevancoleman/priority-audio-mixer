@@ -6,10 +6,12 @@
 //! Volumes are on the Plasma slider (Pulse) scale, `0.0..=1.0`. Backends convert.
 
 mod ducking;
+mod types;
 mod volume;
 
 pub use ducking::{App, DuckLevels, Profile, target_gain};
-pub use volume::{SetVolume, StreamId, VolumeTracker};
+pub use types::{Direction, StreamId, StreamProps};
+pub use volume::{SetVolume, VolumeTracker};
 
 /// Role an app plays in the mix. Ranking is chats, then game, then media.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
