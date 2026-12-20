@@ -903,6 +903,11 @@ mod status_tests {
             "every configured app, even one with no streams"
         );
         assert_eq!(app("game").streams, 0);
+        assert_eq!(
+            s.profiles.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["ops", "casual"]
+        );
+        assert_eq!(s.priority, ["mumble", "discord"]);
     }
 
     #[test]

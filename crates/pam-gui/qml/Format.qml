@@ -1,0 +1,55 @@
+pragma Singleton
+import QtQuick
+
+QtObject {
+    // Words for what the daemon reports, so the pages stay plain.
+
+    function percent(gain) {
+        return Math.round(gain * 100) + "%"
+    }
+
+    function roleName(role) {
+        return { chat: "Voice", game: "Game", media: "Media" }[role] || role
+    }
+
+    // What an app is doing, in a few words.
+    function stateText(app, paused) {
+        if (app.speaking) return "speaking"
+        if (app.streams === 0) return "not running"
+        if (paused) return "paused"
+        if (app.gain < 0.995) return "ducked " + percent(app.gain)
+        return "playing"
+    }
+
+    // The rows of the Now page, highest priority first: chats in the profile's order, then game
+    // and media in config order.
+    function orderedApps(status) {
+        if (!status) return []
+        const rank = id => {
+            const i = status.priority.indexOf(id)
+            return i < 0 ? 1000 : i
+        }
+        const chats = status.apps.filter(a => a.role === "chat").sort((a, b) => rank(a.id) - rank(b.id))
+        const others = status.apps.filter(a => a.role !== "chat")
+        return chats.concat(others)
+    }
+
+    // "Voice 1" for the highest-priority chat, and so on.
+    function roleLabel(app, status) {
+        if (app.role !== "chat") return roleName(app.role)
+        return "Voice " + (status.priority.indexOf(app.id) + 1)
+    }
+
+    function worstSeverity(findings) {
+        const order = { ok: 0, info: 1, warn: 2, error: 3 }
+        let worst = "ok"
+        for (const f of findings) if (order[f.severity] > order[worst]) worst = f.severity
+        return worst
+    }
+
+    function summary(findings) {
+        const problems = findings.filter(f => f.severity === "warn" || f.severity === "error").length
+        if (problems === 0) return "all good"
+        return problems === 1 ? "1 thing needs attention" : problems + " things need attention"
+    }
+}

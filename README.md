@@ -41,6 +41,9 @@ pamctl profile casual             # switch profile (saved)
 ```
 
 Edits to the config file apply while the daemon runs. Stopping the daemon puts every volume and microphone back, and if it dies instead, the next start repairs what it left.
+## The window
+
+The Kirigami window shows what is playing and what is ducked, and switches profile. It needs Qt 6 and Kirigami, so it is built separately: `cd crates/pam-gui && cargo run` while `pamd` runs. It is only the Now page so far.
 
 ## Build from source
 

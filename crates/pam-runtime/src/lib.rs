@@ -7,7 +7,7 @@ mod state;
 mod status;
 
 pub use state::{State, StateError};
-pub use status::{AppStatus, Detection, Status};
+pub use status::{AppStatus, Detection, ProfileInfo, Status};
 
 use std::collections::{HashMap, HashSet};
 
@@ -328,6 +328,16 @@ impl<G: Graph> Runtime<G> {
             profile: self.profile.id.clone(),
             talk_target: self.stack.target(&self.profile.default_target).to_owned(),
             paused: self.paused,
+            profiles: self
+                .config
+                .profiles
+                .iter()
+                .map(|p| ProfileInfo {
+                    id: p.id.clone(),
+                    label: p.label.clone(),
+                })
+                .collect(),
+            priority: self.profile.priority.clone(),
             detection: Detection {
                 start: self.profile.speech_start,
                 keep: self.profile.speech_keep,
