@@ -83,15 +83,15 @@ const fn default_attack_ms() -> u32 {
     80
 }
 const fn default_speech_start() -> f32 {
-    0.05
+    0.12
 }
 
 const fn default_speech_keep() -> f32 {
-    0.02
+    0.06
 }
 
 const fn default_speech_min_ms() -> u32 {
-    150
+    250
 }
 
 const fn default_hold_ms() -> u32 {

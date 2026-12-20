@@ -386,8 +386,8 @@ action = { kind = "profile", profile = "casual" }
         );
         assert_eq!(c.hotkeys[2].mode, HotkeyMode::Toggle);
         assert_eq!(c.profiles[0].hold_ms, 500, "fade defaults apply");
-        assert!((c.profiles[0].speech_start - 0.05).abs() < f32::EPSILON);
-        assert_eq!(c.profiles[0].speech_min_ms, 150);
+        assert!((c.profiles[0].speech_start - 0.12).abs() < f32::EPSILON);
+        assert_eq!(c.profiles[0].speech_min_ms, 250);
     }
 
     #[test]
