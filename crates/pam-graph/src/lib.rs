@@ -1,0 +1,86 @@
+//! The `Graph` trait: everything that touches the audio server goes through it (design,
+//! "Design constraints from the stack"). Real backends (libpulse, `PipeWire`) and the in-memory
+//! [`fake::FakeGraph`] used by tests implement the same trait.
+//!
+//! Volumes use the Plasma slider (Pulse) scale. Backends convert.
+
+pub mod fake;
+
+use pam_engine::{Direction, StreamId, StreamProps};
+
+/// A stream as the audio server reports it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamInfo {
+    /// Server id, valid while the stream lives.
+    pub id: StreamId,
+    /// Playback or capture.
+    pub direction: Direction,
+    /// Properties used for matching.
+    pub props: StreamProps,
+    /// Current volume.
+    pub volume: f32,
+    /// Current mute state.
+    pub muted: bool,
+}
+
+/// Something that happened in the graph.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GraphEvent {
+    /// A stream appeared. Events for our own writes echo back as [`GraphEvent::Volume`].
+    Added(StreamInfo),
+    /// A stream is gone.
+    Removed(StreamId),
+    /// A stream's volume changed, by us or by anyone else.
+    Volume(StreamId, f32),
+    /// A stream's mute state changed.
+    Mute(StreamId, bool),
+    /// Peak level of a playback stream, `0.0..=1.0`, for speech detection.
+    Level(StreamId, f32),
+    /// The audio server went away. Tracking must be cleared, a rescan follows (C1).
+    Disconnected,
+    /// The audio server is back. [`GraphEvent::Added`] events follow for survivors.
+    Reconnected,
+}
+
+/// A graph operation failed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum GraphError {
+    /// The stream is gone. Not an error to report, the next event removes it.
+    #[error("stream {0:?} no longer exists")]
+    NoSuchStream(StreamId),
+    /// The audio server is not reachable.
+    #[error("audio server is not connected")]
+    Disconnected,
+}
+
+/// The audio graph. Calls are synchronous and cheap. Backends queue server events internally and
+/// hand them out through [`Graph::poll_events`].
+pub trait Graph {
+    /// Write a stream's volume.
+    ///
+    /// # Errors
+    /// [`GraphError::NoSuchStream`] if the stream is gone, [`GraphError::Disconnected`] if the
+    /// server is away.
+    fn set_volume(&mut self, id: StreamId, volume: f32) -> Result<(), GraphError>;
+
+    /// Write a stream's mute state.
+    ///
+    /// # Errors
+    /// As for [`Graph::set_volume`].
+    fn set_mute(&mut self, id: StreamId, muted: bool) -> Result<(), GraphError>;
+
+    /// Read a stream's volume back from the server (design, talk-target rule 6).
+    ///
+    /// # Errors
+    /// As for [`Graph::set_volume`].
+    fn read_volume(&mut self, id: StreamId) -> Result<f32, GraphError>;
+
+    /// Read a stream's mute state back from the server.
+    ///
+    /// # Errors
+    /// As for [`Graph::set_volume`].
+    fn read_mute(&mut self, id: StreamId) -> Result<bool, GraphError>;
+
+    /// Take every event since the last call, oldest first.
+    fn poll_events(&mut self) -> Vec<GraphEvent>;
+}

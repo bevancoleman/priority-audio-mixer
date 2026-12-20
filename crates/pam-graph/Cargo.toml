@@ -1,0 +1,16 @@
+[package]
+name = "pam-graph"
+description = "Audio graph abstraction and in-memory fake for Priority Audio Mixer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pam-engine = { path = "../pam-engine" }
+thiserror.workspace = true
+
+[lints]
+workspace = true

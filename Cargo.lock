@@ -353,6 +353,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pam-graph"
+version = "0.0.0"
+dependencies = [
+ "pam-engine",
+ "thiserror",
+]
+
+[[package]]
 name = "pamctl"
 version = "0.0.0"
 dependencies = [

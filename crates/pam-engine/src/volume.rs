@@ -7,12 +7,10 @@
 
 use std::collections::HashMap;
 
+use crate::StreamId;
+
 /// Volumes closer than this are the same volume (0.5% of full scale).
 const EPSILON: f32 = 0.005;
-
-/// Opaque id of a stream, valid while the stream lives. Never reused as an identity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct StreamId(pub u64);
 
 /// A volume write the caller must perform.
 #[derive(Debug, Clone, Copy, PartialEq)]

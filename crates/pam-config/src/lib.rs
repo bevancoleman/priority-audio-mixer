@@ -3,9 +3,11 @@
 //! Parsing and validation are separate. A file that parses but is invalid yields a list of
 //! [`ValidationError`]s, so the daemon can keep the old config and show every problem at once.
 
+mod matcher;
 mod model;
 mod validate;
 
+pub use matcher::{Classification, Matcher};
 pub use model::{
     Action, AppConfig, Config, DuckConfig, HotkeyConfig, HotkeyMode, MatchEntry, ProfileConfig,
     Role, TalkControl,
