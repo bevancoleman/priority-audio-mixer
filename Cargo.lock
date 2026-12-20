@@ -712,6 +712,11 @@ name = "pamctl"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "pam-config",
+ "pam-runtime",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
@@ -726,9 +731,12 @@ dependencies = [
  "pam-hotkeys",
  "pam-pulse",
  "pam-runtime",
+ "serde_json",
  "tokio",
+ "toml",
  "tracing",
  "tracing-subscriber",
+ "zbus",
 ]
 
 [[package]]
@@ -1095,6 +1103,7 @@ dependencies = [
  "signal-hook-registry",
  "socket2",
  "tokio-macros",
+ "tracing",
  "windows-sys 0.61.2",
 ]
 
@@ -1436,6 +1445,7 @@ dependencies = [
  "serde",
  "serde_repr",
  "tokio",
+ "tracing",
  "uds_windows",
  "uuid",
  "windows-sys 0.101.0",
@@ -1444,6 +1454,7 @@ dependencies = [
  "zbus_utils",
  "zcheapstr",
  "zocket",
+ "zoter",
  "zruntime",
 ]
 
@@ -1498,6 +1509,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "zoter"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f443372a23cd604c033c0ada0ac496fab76f72d77bc994ab6a25b71a293bb71b"
+dependencies = [
+ "libc",
+ "tracing",
+ "zocket",
+]
+
+[[package]]
 name = "zruntime"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1505,4 +1527,8 @@ checksum = "48c0667dd8e1db295f4b839a567215743351653ab1668026f47bf8ebc848eb23"
 dependencies = [
  "futures-core",
  "futures-io",
+ "libc",
+ "tracing",
+ "windows-sys 0.61.2",
+ "zocket",
 ]

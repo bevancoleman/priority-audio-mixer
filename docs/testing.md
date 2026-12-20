@@ -126,9 +126,26 @@ For these, connect Mumble to the local server. The default config has **F9 = tal
 | T23 | Save the config with a typo. | Log: `config not reloaded, still using the old one` with the line number. Ducking keeps working on the old settings. Fix the typo and save: `config reloaded`. |
 | T21 | Bind F9 in another app (or leave your old Discord binding on F9), start the daemon, press F9. | Nothing happens, and the daemon cannot tell yet. This is the known conflict from M0.1; the GUI Test button will catch it. |
 
+### Control from the command line
+
+With the daemon running, in another terminal:
+
+| # | Do | Expected |
+| --- | --- | --- |
+| T24 | `pamctl status` | The profile, who has the microphone, ducking on, and a table of your apps with `playing`, `not playing`, `speaking` or `lowered to N%`. |
+| T25 | Talk (Mumble loopback) and run `pamctl status` while the music is ducked. | `mumble` shows `speaking`, and `music` shows `lowered to 20%`. |
+| T26 | `pamctl profile casual`, then `pamctl status`. | The profile is `casual` and the duck depths change on the next speech. `pamctl profile nope` fails with `no profile`. |
+| T27 | `pamctl pause` while the music is ducked. | The music returns to its volume and stays there while you talk. `pamctl resume` brings ducking back. |
+| T28 | Start a second `pamd` while one is running. | It refuses: `pamd is already running`. |
+| T29 | `pamctl status` with no daemon running. | `pamd is not running. Start it with pamd.` |
+| T30 | `busctl --user introspect io.github.bevancoleman.PriorityAudioMixer1 /io/github/bevancoleman/PriorityAudioMixer1` | Lists the methods and the properties `ActiveProfile`, `TalkTarget`, `Paused`, `Version`. |
+
+A profile switched with `pamctl` lasts until the daemon restarts. Saving it to the config comes
+with the settings commands.
+
 ### Things that do not work yet (do not report these)
 
-- The GUI, the tray icon, notifications, and `pamctl` (it is a stub).
+- The GUI, the tray icon and notifications.
 - Profile switching from a hotkey works, but there is no key bound to it by default.
 - Discord match rules are unverified (M0.7).
 - The setup-check findings (S1 to S14) and the D-Bus interface.

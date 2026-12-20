@@ -2,9 +2,12 @@
 //! passage of time into volume writes. It reads no clock. The caller passes `now_ms` to
 //! [`Runtime::tick`], so every scenario runs as a plain test against `FakeGraph`.
 
+pub mod ipc;
 mod state;
+mod status;
 
 pub use state::{State, StateError};
+pub use status::{AppStatus, Status};
 
 use std::collections::{HashMap, HashSet};
 
@@ -271,6 +274,43 @@ impl<G: Graph> Runtime<G> {
     /// Ducking on or off (E7). Off lets everything fade back to base and ignores triggers.
     pub const fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
+    }
+
+    /// Whether ducking is paused.
+    #[must_use]
+    pub const fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    /// The config in force.
+    #[must_use]
+    pub const fn config(&self) -> &Config {
+        &self.config
+    }
+
+    /// A snapshot for clients.
+    #[must_use]
+    pub fn status(&self, now_ms: u64) -> Status {
+        let apps = self
+            .config
+            .apps
+            .iter()
+            .map(|a| AppStatus {
+                id: a.id.clone(),
+                label: a.label.clone(),
+                role: a.role,
+                streams: self.streams.values().filter(|m| m.app == a.id).count(),
+                speaking: self.speaking.contains(&a.id),
+                gain: self.faders.get(&a.id).map_or(1.0, |f| f.value(now_ms)),
+            })
+            .collect();
+        Status {
+            version: Status::VERSION,
+            profile: self.profile.id.clone(),
+            talk_target: self.stack.target(&self.profile.default_target).to_owned(),
+            paused: self.paused,
+            apps,
+        }
     }
 
     /// Process events and time. Call at about 20 Hz.

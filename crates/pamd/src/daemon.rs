@@ -11,7 +11,7 @@ use pam_graph::Graph;
 use pam_hotkeys::KeyEvent;
 use pam_runtime::{Command, Finding, Runtime};
 
-use crate::files;
+use crate::{dbus::Request, files};
 
 pub struct Daemon<G: Graph> {
     runtime: Runtime<G>,
@@ -72,6 +72,38 @@ impl<G: Graph> Daemon<G> {
         self.config = config;
         self.save();
         tracing::info!("config reloaded");
+    }
+
+    /// What a client sees right now.
+    pub fn status(&self, now_ms: u64) -> pam_runtime::Status {
+        self.runtime.status(now_ms)
+    }
+
+    /// Answer a client's call.
+    pub fn request(&mut self, request: Request, now_ms: u64) {
+        match request {
+            Request::GetState(reply) => {
+                let text = serde_json::to_string(&self.runtime.status(now_ms)).unwrap_or_default();
+                let _ = reply.send(text);
+            }
+            Request::GetConfig(reply) => {
+                let _ = reply.send(toml::to_string(self.runtime.config()).unwrap_or_default());
+            }
+            Request::SetProfile(name, reply) => {
+                let known = self.runtime.set_profile(&name);
+                if known {
+                    tracing::info!("profile is now `{name}`");
+                }
+                let _ = reply.send(known);
+            }
+            Request::SetPaused(paused, reply) => {
+                if self.runtime.is_paused() != paused {
+                    tracing::info!("ducking {}", if paused { "paused" } else { "resumed" });
+                }
+                self.runtime.set_paused(paused);
+                let _ = reply.send(());
+            }
+        }
     }
 
     /// A hotkey went down or up.

@@ -10,6 +10,11 @@ publish = false
 
 [dependencies]
 clap.workspace = true
+pam-config = { path = "../pam-config" }
+pam-runtime = { path = "../pam-runtime" }
+serde_json.workspace = true
+tokio.workspace = true
+zbus.workspace = true
 
 [lints]
 workspace = true
