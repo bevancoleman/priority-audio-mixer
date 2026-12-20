@@ -13,6 +13,7 @@ clap.workspace = true
 pam-config = { path = "../pam-config" }
 pam-engine = { path = "../pam-engine" }
 pam-graph = { path = "../pam-graph" }
+pam-hotkeys = { path = "../pam-hotkeys" }
 pam-pulse = { path = "../pam-pulse" }
 pam-runtime = { path = "../pam-runtime" }
 tokio.workspace = true

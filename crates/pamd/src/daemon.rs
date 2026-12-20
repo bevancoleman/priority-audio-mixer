@@ -5,6 +5,7 @@ use std::{path::PathBuf, process::Command as Process};
 
 use pam_config::{Config, TalkControl};
 use pam_graph::Graph;
+use pam_hotkeys::KeyEvent;
 use pam_runtime::{Command, Finding, Runtime};
 
 use crate::files;
@@ -38,6 +39,19 @@ impl<G: Graph> Daemon<G> {
         for finding in self.runtime.tick(now_ms) {
             log_finding(&finding);
         }
+        for command in self.runtime.take_commands() {
+            self.run(&command);
+        }
+        self.save();
+    }
+
+    /// A hotkey went down or up.
+    pub fn hotkey(&mut self, event: &KeyEvent, now_ms: u64) {
+        match event {
+            KeyEvent::Pressed(id) => self.runtime.hotkey_pressed(id, now_ms),
+            KeyEvent::Released(id) => self.runtime.hotkey_released(id),
+        }
+        // Mutes and rpc commands follow the hotkey at once, not on the next tick.
         for command in self.runtime.take_commands() {
             self.run(&command);
         }
@@ -164,6 +178,33 @@ mod tests {
         d.shutdown();
         assert!((d.runtime().graph().stream(music).unwrap().volume - 1.0).abs() < 0.01);
         assert!(files::load_state(&path).is_empty(), "C10");
+    }
+
+    #[test]
+    fn a_hotkey_event_mutes_the_other_chat_at_once_and_release_restores_it() {
+        let mut graph = FakeGraph::new();
+        let named = |n: &str| StreamProps {
+            name: Some(n.into()),
+            ..StreamProps::default()
+        };
+        let discord = graph.add_stream(Direction::Capture, props("discord"), 1.0, false);
+        let mumble = graph.add_stream(Direction::Capture, named("Mumble"), 1.0, false);
+        let mut d = Daemon::new(graph, config(), None);
+        d.step(50);
+        // Default target is discord, so mumble's microphone starts muted.
+        assert!(d.runtime().graph().stream(mumble).unwrap().muted);
+        assert!(!d.runtime().graph().stream(discord).unwrap().muted);
+
+        d.hotkey(&KeyEvent::Pressed("talk-mumble".into()), 100);
+        assert!(
+            d.runtime().graph().stream(discord).unwrap().muted,
+            "no tick needed"
+        );
+        assert!(!d.runtime().graph().stream(mumble).unwrap().muted);
+
+        d.hotkey(&KeyEvent::Released("talk-mumble".into()), 200);
+        assert!(!d.runtime().graph().stream(discord).unwrap().muted);
+        assert!(d.runtime().graph().stream(mumble).unwrap().muted);
     }
 
     #[test]
