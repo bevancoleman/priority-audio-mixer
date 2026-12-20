@@ -160,6 +160,7 @@ async fn run<G: Graph>(
     // Saving a file often raises several events. Wait for them to settle, without pausing the
     // ticker.
     let mut reload_at: Option<Instant> = None;
+    let mut ticks = 0_u64;
     loop {
         tokio::select! {
             Some(()) = ch.saved.recv() => {
@@ -177,6 +178,13 @@ async fn run<G: Graph>(
             _ = ticker.tick() => {
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                 daemon.step(ms);
+                // Every second tick: 10 a second is smooth enough for a meter.
+                ticks += 1;
+                if ticks.is_multiple_of(2)
+                    && let Some(peaks) = daemon.levels_to_send(ms)
+                {
+                    publisher.levels(peaks).await;
+                }
             }
             Some(request) = ch.requests.recv() => {
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);

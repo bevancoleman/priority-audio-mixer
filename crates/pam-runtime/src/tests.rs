@@ -916,6 +916,29 @@ mod status_tests {
     }
 
     #[test]
+    fn chat_levels_are_what_the_detector_is_fed_and_status_carries_the_thresholds() {
+        let mut r = Rig::new();
+        let m1 = r.play("mumble", 1.0);
+        let m2 = r.play("mumble", 1.0);
+        r.play("spotify", 1.0);
+        r.rt.graph().level(m1, 0.10);
+        r.rt.graph().level(m2, 0.30);
+        r.run(100);
+        let levels = r.rt.chat_levels();
+        assert_eq!(
+            levels.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+            ["discord", "mumble"],
+            "chats only, in config order"
+        );
+        assert!(near(levels[1].1, 0.30), "the loudest of its streams");
+        assert!(near(levels[0].1, 0.0), "a chat with no stream is silent");
+
+        let d = r.rt.status(0).detection;
+        assert!(near(d.start, 0.12) && near(d.keep, 0.06));
+        assert_eq!((d.min_ms, d.hold_ms), (250, 500));
+    }
+
+    #[test]
     fn status_round_trips_through_json() {
         let r = Rig::new();
         let s = r.rt.status(0);

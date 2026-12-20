@@ -19,7 +19,12 @@ pub struct Daemon<G: Graph> {
     state_path: Option<PathBuf>,
     /// Where the config file is, or would be. Settings changed over D-Bus are saved there.
     config_path: Option<PathBuf>,
+    /// A client asked for levels until this time (milliseconds on the daemon's clock).
+    watch_until: Option<u64>,
 }
+
+/// How long a `WatchLevels(true)` lasts without being renewed.
+const WATCH_LEASE_MS: u64 = 30_000;
 
 impl<G: Graph> Daemon<G> {
     /// Start, repairing whatever a crashed run left in the state file (A1, C4).
@@ -37,6 +42,25 @@ impl<G: Graph> Daemon<G> {
             config,
             state_path,
             config_path: None,
+            watch_until: None,
+        }
+    }
+
+    /// The chat levels to send now, if a client is watching them.
+    pub fn levels_to_send(&mut self, now_ms: u64) -> Option<Vec<(String, f64)>> {
+        match self.watch_until {
+            Some(until) if now_ms < until => Some(
+                self.runtime
+                    .chat_levels()
+                    .into_iter()
+                    .map(|(id, peak)| (id, f64::from(peak)))
+                    .collect(),
+            ),
+            Some(_) => {
+                self.watch_until = None;
+                None
+            }
+            None => None,
         }
     }
 
@@ -152,6 +176,10 @@ impl<G: Graph> Daemon<G> {
                     Err(e) => tracing::warn!("setting {profile}.{key} refused: {e}"),
                 }
                 let _ = reply.send(result);
+            }
+            Request::WatchLevels(on, reply) => {
+                self.watch_until = on.then(|| now_ms + WATCH_LEASE_MS);
+                let _ = reply.send(());
             }
             Request::SetPaused(paused, reply) => {
                 if self.runtime.is_paused() != paused {
@@ -527,5 +555,26 @@ mod tests {
             config().apps.len(),
             "the rest is the built-in config"
         );
+    }
+
+    #[test]
+    fn levels_are_sent_only_while_a_client_is_watching_and_the_lease_runs_out() {
+        let mut d = Daemon::new(FakeGraph::new(), config(), None);
+        assert!(d.levels_to_send(0).is_none(), "nobody asked");
+
+        let ask = |d: &mut Daemon<FakeGraph>, on, now| {
+            let (tx, _rx) = tokio::sync::oneshot::channel();
+            d.request(Request::WatchLevels(on, tx), now);
+        };
+        ask(&mut d, true, 1_000);
+        let sent = d.levels_to_send(1_100).expect("watching");
+        assert!(sent.iter().any(|(id, _)| id == "mumble"));
+        assert!(d.levels_to_send(30_999).is_some(), "still inside the lease");
+        assert!(d.levels_to_send(31_001).is_none(), "the client went away");
+        assert!(d.levels_to_send(31_100).is_none());
+
+        ask(&mut d, true, 40_000);
+        ask(&mut d, false, 40_100);
+        assert!(d.levels_to_send(40_200).is_none(), "stopped on request");
     }
 }

@@ -11,7 +11,7 @@ publish = false
 [dependencies]
 ashpd = { workspace = true, features = ["global_shortcuts"] }
 evdev.workspace = true
-futures-util = "0.3"
+futures-util.workspace = true
 pam-config = { path = "../pam-config" }
 thiserror.workspace = true
 tokio.workspace = true

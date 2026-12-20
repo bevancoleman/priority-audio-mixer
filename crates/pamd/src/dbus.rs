@@ -6,7 +6,10 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
-use zbus::{connection, fdo, interface, object_server::InterfaceRef};
+use zbus::{
+    connection, fdo, interface,
+    object_server::{InterfaceRef, SignalEmitter},
+};
 
 pub use pam_runtime::ipc::BUS_NAME as NAME;
 use pam_runtime::ipc::OBJECT_PATH as PATH;
@@ -24,6 +27,8 @@ pub enum Request {
     SetProfileField(String, String, String, oneshot::Sender<Result<(), String>>),
     /// Pause or resume ducking.
     SetPaused(bool, oneshot::Sender<()>),
+    /// Start (or renew) or stop the `Levels` signal.
+    WatchLevels(bool, oneshot::Sender<()>),
 }
 
 /// The few values that are D-Bus properties. Clients cache properties and learn of changes from
@@ -55,6 +60,7 @@ pub struct Control {
 }
 
 /// Keeps the properties current and tells clients when one changes.
+#[derive(Clone)]
 pub struct Publisher {
     summary: Arc<Mutex<Summary>>,
     iface: Option<InterfaceRef<Control>>,
@@ -67,6 +73,13 @@ impl Publisher {
         Self {
             summary: Arc::default(),
             iface: None,
+        }
+    }
+
+    /// Send the `Levels` signal.
+    pub async fn levels(&self, peaks: Vec<(String, f64)>) {
+        if let Some(iface) = &self.iface {
+            let _ = Control::levels(iface.signal_emitter(), peaks).await;
         }
     }
 
@@ -146,6 +159,17 @@ impl Control {
             .await?
             .map_err(fdo::Error::InvalidArgs)
     }
+
+    /// Ask for the `Levels` signal, about ten times a second. It stops 30 seconds after the last
+    /// call with `true`, so a client that vanishes does not leave it running: renew it while
+    /// the meter is on screen. `false` stops it now.
+    async fn watch_levels(&self, on: bool) -> fdo::Result<()> {
+        self.ask(|r| Request::WatchLevels(on, r)).await
+    }
+
+    /// The peak level of each chat, as the speech detector sees it (0 to 1).
+    #[zbus(signal)]
+    async fn levels(emitter: &SignalEmitter<'_>, peaks: Vec<(String, f64)>) -> zbus::Result<()>;
 
     /// Pause ducking (and put volumes back) or resume it.
     async fn set_paused(&self, paused: bool) -> fdo::Result<()> {
@@ -231,6 +255,7 @@ mod tests {
         process::{Child, Command, Stdio},
     };
 
+    use futures_util::StreamExt;
     use pam_graph::fake::FakeGraph;
     use zbus::Proxy;
 
@@ -282,6 +307,7 @@ mod tests {
         let mut daemon = Daemon::new(FakeGraph::new(), config, None);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let (_server, publisher) = serve(bus.builder(), tx).await.expect("the name is free");
+        let publisher_for_signals = publisher.clone();
         tokio::spawn(async move {
             publisher.publish(Summary::from(&daemon.status(0))).await;
             while let Some(request) = rx.recv().await {
@@ -324,6 +350,22 @@ mod tests {
         assert_eq!(version, env!("CARGO_PKG_VERSION"));
         let target: String = proxy.get_property("TalkTarget").await.unwrap();
         assert_eq!(target, "discord");
+
+        // Levels arrive as a signal once the daemon publishes them.
+        let mut signals = proxy.receive_signal("Levels").await.unwrap();
+        proxy
+            .call::<_, _, ()>("WatchLevels", &(true,))
+            .await
+            .unwrap();
+        publisher_for_signals
+            .levels(vec![("mumble".into(), 0.19)])
+            .await;
+        let message = tokio::time::timeout(std::time::Duration::from_secs(3), signals.next())
+            .await
+            .expect("a Levels signal")
+            .unwrap();
+        let (peaks,): (Vec<(String, f64)>,) = message.body().deserialize().unwrap();
+        assert_eq!(peaks, vec![("mumble".to_owned(), 0.19)]);
 
         // A second daemon on the same bus is refused rather than fighting over the volumes.
         let (tx2, _rx2) = tokio::sync::mpsc::unbounded_channel();
