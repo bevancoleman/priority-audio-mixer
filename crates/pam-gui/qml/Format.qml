@@ -15,7 +15,9 @@ QtObject {
     // What an app is doing, in a few words.
     function stateText(app, paused) {
         if (app.speaking) return "speaking"
-        if (app.streams === 0) return "not running"
+        // The daemon can only see audio streams. Discord, for one, opens none until you join a
+        // voice channel, so "no audio yet" is truer than "not running".
+        if (app.streams === 0) return "no audio yet"
         if (paused) return "paused"
         if (app.gain < 0.995) return "ducked " + percent(app.gain)
         return "playing"
