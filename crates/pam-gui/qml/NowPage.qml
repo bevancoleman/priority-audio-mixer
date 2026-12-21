@@ -111,6 +111,8 @@ Kirigami.ScrollablePage {
             Item { implicitWidth: Kirigami.Units.smallSpacing }
             QQC2.Label { text: "Profile" }
             QQC2.ComboBox {
+                // As wide as the longest profile name, so the list shows every name in full.
+                implicitContentWidthPolicy: QQC2.ComboBox.WidestText
                 model: page.status ? page.status.profiles : []
                 textRole: "label"
                 currentIndex: page.status ? page.status.profiles.findIndex(p => p.id === page.status.profile) : -1
@@ -233,6 +235,8 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             Layout.preferredHeight: micColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
             radius: Kirigami.Units.cornerRadius
+            Kirigami.Theme.colorSet: Kirigami.Theme.View
+            Kirigami.Theme.inherit: false
             color: page.dragging ? Qt.alpha(Kirigami.Theme.highlightColor, 0.18) : Kirigami.Theme.backgroundColor
             border.width: page.dragging ? 2 : 1
             border.color: page.dragging ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.2)
@@ -257,7 +261,7 @@ Kirigami.ScrollablePage {
                     spacing: 0
                     QQC2.Label {
                         text: "Your microphone is going to"
-                        color: Kirigami.Theme.disabledTextColor
+                        color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
                     }
                     Kirigami.Heading {
                         level: 3
@@ -301,7 +305,7 @@ Kirigami.ScrollablePage {
                             }
                             QQC2.Label {
                                 text: Format.hotkeyText(chip.modelData, page.status)
-                                color: chip.modelData.active ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
+                                color: chip.modelData.active ? Kirigami.Theme.highlightedTextColor : Qt.alpha(Kirigami.Theme.textColor, 0.7)
                             }
                         }
                     }
@@ -325,7 +329,7 @@ Kirigami.ScrollablePage {
             visible: page.chatIds.length > 0 || page.others.length > 0
             level: 4
             text: "Voice chats, highest priority first"
-            color: Kirigami.Theme.disabledTextColor
+            color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
         }
 
         // One card per voice chat. Drag a card up or down to change the order.
@@ -351,6 +355,8 @@ Kirigami.ScrollablePage {
                         height: slot.height
                         radius: Kirigami.Units.cornerRadius
                         readonly property bool hasMic: page.status !== null && page.status.talk_target === slot.modelData
+                        Kirigami.Theme.colorSet: Kirigami.Theme.View
+                        Kirigami.Theme.inherit: false
                         color: hasMic ? Qt.alpha(Kirigami.Theme.highlightColor, 0.14) : Kirigami.Theme.backgroundColor
                         Behavior on color { ColorAnimation { duration: 150 } }
                         border.width: handler.active || hasMic ? 2 : 1
@@ -428,7 +434,7 @@ Kirigami.ScrollablePage {
                                     text: slot.app ? "Voice " + (slot.index + 1) + "  ·  " + Format.stateText(slot.app, page.status.paused) + (card.hasMic ? "  ·  microphone" : "") : ""
                                     color: slot.app && slot.app.speaking ? Kirigami.Theme.positiveTextColor
                                          : slot.app && slot.app.gain < 0.995 && slot.app.streams > 0 ? Kirigami.Theme.neutralTextColor
-                                         : Kirigami.Theme.disabledTextColor
+                                         : Qt.alpha(Kirigami.Theme.textColor, 0.7)
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
@@ -436,7 +442,7 @@ Kirigami.ScrollablePage {
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: Kirigami.Units.smallSpacing
-                                QQC2.Label { text: "Voice"; font.pointSize: Kirigami.Theme.smallFont.pointSize; color: Kirigami.Theme.disabledTextColor }
+                                QQC2.Label { text: "Voice"; font.pointSize: Kirigami.Theme.smallFont.pointSize; color: Qt.alpha(Kirigami.Theme.textColor, 0.7) }
                                 LevelBar {
                                     Layout.fillWidth: true
                                     value: (page.levels[slot.modelData] ?? 0) * 2
@@ -445,13 +451,13 @@ Kirigami.ScrollablePage {
                                 }
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    QQC2.Label { text: "Volume"; font.pointSize: Kirigami.Theme.smallFont.pointSize; color: Kirigami.Theme.disabledTextColor }
+                                    QQC2.Label { text: "Volume"; font.pointSize: Kirigami.Theme.smallFont.pointSize; color: Qt.alpha(Kirigami.Theme.textColor, 0.7) }
                                     Item { Layout.fillWidth: true }
                                     QQC2.Label {
                                         visible: slot.app && slot.app.streams > 0
                                         text: slot.app ? Format.percent(slot.app.gain) : ""
                                         font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                        color: Kirigami.Theme.disabledTextColor
+                                        color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
                                     }
                                 }
                                 LevelBar {
@@ -495,7 +501,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     visible: page.chatIds.length === 0
                     text: "No voice chat yet. Drop one here."
-                    color: Kirigami.Theme.disabledTextColor
+                    color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
                 }
             }
         }
@@ -520,12 +526,12 @@ Kirigami.ScrollablePage {
                     Kirigami.Heading {
                         level: 4
                         text: area.modelData.title
-                        color: Kirigami.Theme.disabledTextColor
+                        color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
                     }
                     QQC2.Label {
                         visible: area.modelData.live.length + area.modelData.idle.length === 0
                         text: area.modelData.hint
-                        color: Kirigami.Theme.disabledTextColor
+                        color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
                     }
                     ColumnLayout {
                         spacing: page.cardSpacing
@@ -540,6 +546,8 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     Layout.preferredHeight: page.cardHeight * 0.8
                     radius: Kirigami.Units.cornerRadius
+                    Kirigami.Theme.colorSet: Kirigami.Theme.View
+                    Kirigami.Theme.inherit: false
                     color: Kirigami.Theme.backgroundColor
                     border.width: 1
                     border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
@@ -567,7 +575,7 @@ Kirigami.ScrollablePage {
                             QQC2.Label {
                                 text: other.app ? Format.roleName(other.app.role) + "  ·  " + Format.stateText(other.app, page.status.paused) : ""
                                 color: other.app && other.app.gain < 0.995 && other.app.streams > 0
-                                    ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
+                                    ? Kirigami.Theme.neutralTextColor : Qt.alpha(Kirigami.Theme.textColor, 0.7)
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -595,12 +603,15 @@ Kirigami.ScrollablePage {
                     }
 
                     // Set up but not running: small, three to a row, out of the way.
-                    Flow {
+                    GridLayout {
                         id: idleFlow
                         Layout.fillWidth: true
                         visible: area.modelData.idle.length > 0
-                        spacing: page.cardSpacing
-                        readonly property real cellWidth: Math.floor((width - 2 * spacing) / 3)
+                        columnSpacing: page.cardSpacing
+                        rowSpacing: page.cardSpacing
+                        uniformCellWidths: true
+                        // Three to a row, fewer when the window is narrow.
+                        columns: Math.max(1, Math.min(3, Math.floor(width / (Kirigami.Units.gridUnit * 9))))
                         Repeater {
                             model: area.modelData.idle
                             delegate: Rectangle {
@@ -608,10 +619,12 @@ Kirigami.ScrollablePage {
                                 required property string modelData
                                 readonly property var app: page.appById(modelData)
                                 visible: app !== undefined
-                                width: Math.max(idleFlow.cellWidth, Kirigami.Units.gridUnit * 8)
-                                height: Math.max(page.cardHeight * 0.5, Kirigami.Units.gridUnit * 2.6)
-                                clip: true
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredHeight: Kirigami.Units.gridUnit * 2.6
                                 radius: Kirigami.Units.cornerRadius
+                                Kirigami.Theme.colorSet: Kirigami.Theme.View
+                                Kirigami.Theme.inherit: false
                                 color: Kirigami.Theme.backgroundColor
                                 border.width: 1
                                 border.color: Qt.alpha(Kirigami.Theme.textColor, 0.15)
@@ -634,7 +647,7 @@ Kirigami.ScrollablePage {
                                     QQC2.ToolButton {
                                         text: "⋮"
                                         padding: 0
-                                        Layout.preferredHeight: small.height - Kirigami.Units.smallSpacing * 4
+                                        Layout.preferredHeight: Kirigami.Units.gridUnit * 2
                                         Layout.preferredWidth: Layout.preferredHeight
                                         onClicked: smallMenu.popup()
                                         QQC2.Menu {
@@ -658,7 +671,7 @@ Kirigami.ScrollablePage {
             visible: page.others.length > 0
             level: 4
             text: "Other apps playing sound: drag one onto Voice chats, Games or Media"
-            color: Kirigami.Theme.disabledTextColor
+            color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
         }
 
         ColumnLayout {
@@ -688,6 +701,8 @@ Kirigami.ScrollablePage {
                         width: stray.width
                         height: stray.height
                         radius: Kirigami.Units.cornerRadius
+                        Kirigami.Theme.colorSet: Kirigami.Theme.View
+                        Kirigami.Theme.inherit: false
                         color: Kirigami.Theme.backgroundColor
                         border.width: strayHandler.active ? 2 : 1
                         border.color: strayHandler.active ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.2)
@@ -742,7 +757,7 @@ Kirigami.ScrollablePage {
                                     text: stray.modelData.suggested_role
                                         ? "Looks like a " + stray.modelData.suggested_role + ": " + stray.modelData.reason
                                         : stray.modelData.streams + (stray.modelData.streams === 1 ? " stream" : " streams") + " playing, not managed"
-                                    color: Kirigami.Theme.disabledTextColor
+                                    color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
