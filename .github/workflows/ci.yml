@@ -97,7 +97,7 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
-      - run: pacman -Syu --noconfirm git cargo clang qt6-base qt6-declarative qt6-svg kirigami libpulse dbus ttf-dejavu
+      - run: pacman -Syu --noconfirm git cargo clang qt6-base qt6-declarative qt6-svg kirigami qqc2-desktop-style libpulse dbus ttf-dejavu
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -118,6 +118,9 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QT_FATAL_WARNINGS: "1"
+          # A bare container has no icon theme configured, so KDE's icon library warns about that.
+          # It is about the machine, not the window, so it is the one warning allowed.
+          QT_LOGGING_RULES: "kf.iconthemes.warning=false"
         run: |
           export XDG_CONFIG_HOME="$RUNNER_TEMP/config"
           for page in now log settings; do
