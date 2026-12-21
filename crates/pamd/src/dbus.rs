@@ -33,6 +33,7 @@ pub enum Request {
     RenameProfile(String, String, oneshot::Sender<Result<(), String>>),
     /// Delete a profile (id).
     DeleteProfile(String, oneshot::Sender<Result<(), String>>),
+    RemoveApp(String, oneshot::Sender<Result<(), String>>),
     /// Put a profile's chats in this order, highest first: profile, chat ids.
     SetPriority(String, Vec<String>, oneshot::Sender<Result<(), String>>),
     /// Set the chat a profile talks to by default: profile, chat id.
@@ -237,6 +238,14 @@ impl Control {
     /// was the active one another becomes active.
     async fn delete_profile(&self, profile: String) -> fdo::Result<()> {
         self.ask(|r| Request::DeleteProfile(profile, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Remove an app from the config. Refused while a profile sends the microphone to it by
+    /// default or a hotkey talks to it. A chat also leaves every priority list.
+    async fn remove_app(&self, app: String) -> fdo::Result<()> {
+        self.ask(|r| Request::RemoveApp(app, r))
             .await?
             .map_err(fdo::Error::InvalidArgs)
     }

@@ -45,9 +45,12 @@ pub enum EditError {
     /// The only profile cannot be deleted.
     #[error("the only profile cannot be deleted")]
     LastProfile,
-    /// Hotkeys still switch to the profile.
-    #[error("hotkeys still switch to this profile: {0}. Change or remove them first")]
+    /// Something still uses it.
+    #[error("it is still in use: {0}. Change or remove those first")]
     InUse(String),
+    /// No app has this id.
+    #[error("no app `{0}`")]
+    NoApp(String),
     /// The role is not `chat`, `game` or `media`.
     #[error("`{0}` is not a role: use chat, game or media")]
     BadRole(String),
@@ -272,6 +275,82 @@ fn free_app_id(doc: &DocumentMut, label: &str) -> String {
     id
 }
 
+/// Remove the app `id`. A chat also leaves every profile's priority list.
+///
+/// # Errors
+/// [`EditError::NoApp`] if there is no such app, [`EditError::InUse`] if a profile sends the
+/// microphone to it by default or a hotkey talks to it, or as for [`set_profile_field`].
+pub fn delete_app(text: &str, id: &str) -> Result<String, EditError> {
+    let mut doc = parse(text)?;
+    let mut users: Vec<String> = Vec::new();
+    for profile in profiles(&mut doc)?.iter() {
+        if profile.get("default_target").and_then(Item::as_str) == Some(id) {
+            let name = profile
+                .get("label")
+                .and_then(Item::as_str)
+                .unwrap_or("a profile");
+            users.push(format!("{name} sends the microphone to it by default"));
+        }
+    }
+    if let Some(keys) = doc.get("hotkeys").and_then(Item::as_array_of_tables) {
+        for key in keys {
+            let chat = key
+                .get("action")
+                .and_then(|a| a.get("chat"))
+                .and_then(Item::as_str);
+            if chat == Some(id) {
+                let name = key
+                    .get("label")
+                    .and_then(Item::as_str)
+                    .unwrap_or("a hotkey");
+                users.push(format!("the hotkey \"{name}\" talks to it"));
+            }
+        }
+    }
+    let apps = doc
+        .get_mut("apps")
+        .and_then(Item::as_array_of_tables_mut)
+        .ok_or_else(|| EditError::NoApp(id.to_owned()))?;
+    let at = apps
+        .iter()
+        .position(|a| a.get("id").and_then(Item::as_str) == Some(id))
+        .ok_or_else(|| EditError::NoApp(id.to_owned()))?;
+    if !users.is_empty() {
+        return Err(EditError::InUse(users.join("; ")));
+    }
+    apps.remove(at);
+    for profile in profiles(&mut doc)?.iter_mut() {
+        if let Some(order) = profile.get_mut("priority").and_then(Item::as_array_mut) {
+            order.retain(|v| v.as_str() != Some(id));
+        }
+    }
+    check(doc.to_string())
+}
+
+/// Keep `icon` with the app `id`, unless it already has one. Returns `None` when there is
+/// nothing to change.
+///
+/// # Errors
+/// As for [`set_profile_field`].
+pub fn set_app_icon(text: &str, id: &str, icon: &str) -> Result<Option<String>, EditError> {
+    let mut doc = parse(text)?;
+    let Some(app) = doc
+        .get_mut("apps")
+        .and_then(Item::as_array_of_tables_mut)
+        .and_then(|apps| {
+            apps.iter_mut()
+                .find(|a| a.get("id").and_then(Item::as_str) == Some(id))
+        })
+    else {
+        return Ok(None);
+    };
+    if app.get("icon").is_some() || icon.is_empty() {
+        return Ok(None);
+    }
+    app.insert("icon", value(icon));
+    check(doc.to_string()).map(Some)
+}
+
 /// The text if there is any.
 fn present(v: Option<&str>) -> Option<&str> {
     v.filter(|s| !s.is_empty())
@@ -462,7 +541,8 @@ pub fn delete_profile(text: &str, profile: &str) -> Result<String, EditError> {
                         .and_then(Item::as_str)
                         == Some(profile)
                 })
-                .filter_map(|k| k.get("label").and_then(Item::as_str).map(str::to_owned))
+                .filter_map(|k| k.get("label").and_then(Item::as_str))
+                .map(|name| format!("the hotkey \"{name}\" switches to it"))
                 .collect()
         })
         .unwrap_or_default();
@@ -871,5 +951,56 @@ mod tests {
             .unwrap_err(),
             EditError::NoMatch
         );
+    }
+
+    #[test]
+    fn removing_an_app_takes_it_out_of_every_priority_list_and_keeps_the_comments() {
+        let (with, id) = add_app(DEFAULT_TOML, "TeamSpeak", "chat", &binary("ts3client")).unwrap();
+        assert!(
+            Config::from_toml(&with)
+                .unwrap()
+                .profiles
+                .iter()
+                .all(|p| p.priority.contains(&id))
+        );
+        let out = delete_app(&with, &id).unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        assert!(c.apps.iter().all(|a| a.id != id));
+        assert!(c.profiles.iter().all(|p| !p.priority.contains(&id)));
+        assert!(out.contains("# "), "comments survive");
+        assert_eq!(delete_app(&out, &id).unwrap_err(), EditError::NoApp(id));
+    }
+
+    #[test]
+    fn an_app_the_microphone_or_a_hotkey_depends_on_is_not_removed() {
+        let err = delete_app(DEFAULT_TOML, "mumble").unwrap_err();
+        assert!(matches!(err, EditError::InUse(_)), "{err:?}");
+        // A game and a media app are free to go.
+        let (with, id) = add_app(DEFAULT_TOML, "Doom", "game", &binary("doom")).unwrap();
+        assert!(delete_app(&with, &id).is_ok());
+        assert!(delete_app(DEFAULT_TOML, "music").is_ok());
+    }
+
+    #[test]
+    fn an_icon_is_kept_once_and_never_overwritten() {
+        let (with, id) = add_app(DEFAULT_TOML, "Doom", "game", &binary("doom")).unwrap();
+        let out = set_app_icon(&with, &id, "steam_icon_1").unwrap().unwrap();
+        let icon = |t: &str| {
+            Config::from_toml(t)
+                .unwrap()
+                .apps
+                .into_iter()
+                .find(|a| a.id == id)
+                .unwrap()
+                .icon
+        };
+        assert_eq!(icon(&out).as_deref(), Some("steam_icon_1"));
+        assert_eq!(
+            set_app_icon(&out, &id, "other").unwrap(),
+            None,
+            "already has one"
+        );
+        assert_eq!(set_app_icon(&with, "nope", "x").unwrap(), None);
+        assert_eq!(set_app_icon(&with, &id, "").unwrap(), None);
     }
 }

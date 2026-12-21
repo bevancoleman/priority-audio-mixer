@@ -371,6 +371,7 @@ impl<G: Graph> Runtime<G> {
                 binary: props.binary.clone(),
                 name: props.name.clone(),
                 flatpak: props.flatpak.clone(),
+                role: props.role.clone(),
                 match_by: match_by.to_owned(),
                 icon: None,
                 streams: 0,

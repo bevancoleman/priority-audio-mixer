@@ -176,19 +176,31 @@ pub fn launcher_icon(app: &pam_config::AppConfig, launchers: &[Launcher]) -> Opt
 /// Environment variables Steam sets for a game, and Proton for a Windows one.
 const STEAM_VARIABLES: &[&str] = &["SteamAppId", "SteamGameId", "STEAM_COMPAT_APP_ID"];
 
-/// Look at a program that plays sound. `pid` is its process under `proc` (normally `/proc`),
-/// `binary` the program its stream names, and `flatpak` its Flatpak app id if it is sandboxed.
+/// What a program that plays sound has told us about itself.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Program<'a> {
+    /// Its process id, which is not a host process if it is sandboxed.
+    pub pid: Option<u32>,
+    /// The program its stream names.
+    pub binary: Option<&'a str>,
+    /// Its Flatpak app id, if it is sandboxed.
+    pub flatpak: Option<&'a str>,
+    /// What it says its sound is (`media.role`).
+    pub role: Option<&'a str>,
+}
+
+/// Look at a program that plays sound, with `proc` as the process folder (normally `/proc`).
 ///
 /// Anything the sources know is returned, such as a name and icon, even for a program that is
 /// not a game.
 #[must_use]
-pub fn detect(
-    proc: &Path,
-    pid: Option<u32>,
-    binary: Option<&str>,
-    flatpak: Option<&str>,
-    sources: &Sources,
-) -> Option<Detected> {
+pub fn detect(proc: &Path, program: &Program<'_>, sources: &Sources) -> Option<Detected> {
+    let Program {
+        pid,
+        binary,
+        flatpak,
+        role,
+    } = *program;
     let desktop = flatpak.and_then(|id| desktop_entry(&sources.desktop, id));
     let mut found = Detected {
         label: desktop.as_ref().and_then(|d| d.name.clone()),
@@ -210,6 +222,9 @@ pub fn detect(
     } else if desktop.as_ref().is_some_and(|d| d.game) {
         found.role = Some("game");
         found.reason = Some("a Flatpak app listed as a game".to_owned());
+    } else if role == Some("game") {
+        found.role = Some("game");
+        found.reason = Some("the program says its sound is a game".to_owned());
     } else if is_windows_program(binary) {
         found.role = Some("game");
         found.reason = Some("a Windows program running under Wine or Proton".to_owned());
@@ -329,7 +344,16 @@ mod tests {
             binary: Option<&str>,
             flatpak: Option<&str>,
         ) -> Option<Detected> {
-            detect(&self.proc, pid, binary, flatpak, &self.sources)
+            self.detect_as(Program {
+                pid,
+                binary,
+                flatpak,
+                role: None,
+            })
+        }
+
+        fn detect_as(&self, program: Program<'_>) -> Option<Detected> {
+            detect(&self.proc, &program, &self.sources)
         }
     }
 
@@ -377,6 +401,35 @@ mod tests {
             "no such process"
         );
         assert_eq!(r.detect(None, None, None), None);
+    }
+
+    #[test]
+    fn a_program_that_says_its_sound_is_a_game_is_suggested_below_better_evidence() {
+        let r = rig("role");
+        let said = |binary| Program {
+            binary,
+            role: Some("game"),
+            ..Program::default()
+        };
+        let found = r.detect_as(said(None)).unwrap();
+        assert_eq!(found.role, Some("game"));
+        assert!(found.reason.unwrap().contains("says"));
+        // Steam knows more: it names the game.
+        r.process(7, "SteamAppId=42");
+        let steam = Program {
+            pid: Some(7),
+            ..said(None)
+        };
+        assert_eq!(
+            r.detect_as(steam).unwrap().reason.as_deref(),
+            Some("launched by Steam")
+        );
+        // And a program that says it is music is not a game.
+        let music = Program {
+            role: Some("music"),
+            ..Program::default()
+        };
+        assert_eq!(r.detect_as(music), None);
     }
 
     #[test]

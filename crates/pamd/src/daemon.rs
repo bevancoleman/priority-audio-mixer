@@ -392,13 +392,33 @@ impl<G: Graph> Daemon<G> {
                 && !self.app_icons.contains_key(&app)
                 && let Some(icon) = crate::detect::detect(
                     proc,
-                    props.pid,
-                    props.binary.as_deref(),
-                    props.flatpak.as_deref(),
+                    &crate::detect::Program {
+                        pid: props.pid,
+                        binary: props.binary.as_deref(),
+                        flatpak: props.flatpak.as_deref(),
+                        role: props.role.as_deref(),
+                    },
                     &self.sources,
                 )
                 .and_then(|d| d.icon)
             {
+                // An app added before its icon was kept gets it saved now, once, so it still
+                // has it when closed and after a restart.
+                let unsaved = self
+                    .config
+                    .apps
+                    .iter()
+                    .any(|a| a.id == app && a.icon.is_none());
+                if unsaved {
+                    let saved = self.edit_config(now_ms, |text| {
+                        Ok(pam_config::edit::set_app_icon(text, &app, &icon)?
+                            .unwrap_or_else(|| text.to_owned()))
+                    });
+                    match saved {
+                        Ok(()) => tracing::info!("kept the icon `{icon}` with app `{app}`"),
+                        Err(e) => tracing::warn!("could not keep the icon for `{app}`: {e}"),
+                    }
+                }
                 self.app_icons.insert(app, icon);
             }
         }
@@ -411,9 +431,12 @@ impl<G: Graph> Daemon<G> {
                 let look = |pid| {
                     crate::detect::detect(
                         proc,
-                        pid,
-                        o.binary.as_deref(),
-                        o.flatpak.as_deref(),
+                        &crate::detect::Program {
+                            pid,
+                            binary: o.binary.as_deref(),
+                            flatpak: o.flatpak.as_deref(),
+                            role: o.role.as_deref(),
+                        },
                         &self.sources,
                     )
                 };
@@ -559,6 +582,16 @@ impl<G: Graph> Daemon<G> {
                     pam_config::edit::delete_profile(text, &profile)
                 });
                 log_profile_change("deleted", &profile, &result);
+                let _ = reply.send(result);
+            }
+            Request::RemoveApp(app, reply) => {
+                let result =
+                    self.edit_config(now_ms, |text| pam_config::edit::delete_app(text, &app));
+                match &result {
+                    Ok(()) => tracing::info!("app `{app}` removed"),
+                    Err(e) => tracing::warn!("app `{app}` not removed: {e}"),
+                }
+                self.app_icons.remove(&app);
                 let _ = reply.send(result);
             }
             Request::GetFindings(reply) => {
@@ -1031,6 +1064,25 @@ mod tests {
     }
 
     #[test]
+    fn an_app_removed_over_dbus_is_gone_from_the_file_and_at_once_but_not_while_in_use() {
+        let (mut d, file) = saved_rig("remove-app");
+        ask(&mut d, |r| Request::RemoveApp("music".into(), r)).unwrap();
+        let c = files::parse_config(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(c.apps.iter().all(|a| a.id != "music"));
+        assert!(
+            d.status(0).apps.iter().all(|a| a.id != "music"),
+            "live, without a restart"
+        );
+
+        // An app a hotkey talks to is not removable, and nothing is written for a refusal.
+        let before = std::fs::read(&file).unwrap();
+        let err = ask(&mut d, |r| Request::RemoveApp("mumble".into(), r)).unwrap_err();
+        assert!(err.contains("hotkey"), "{err}");
+        assert!(ask(&mut d, |r| Request::RemoveApp("nope".into(), r)).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
     fn an_app_added_over_dbus_is_saved_and_takes_over_its_streams_at_once() {
         let (mut d, file) = saved_rig("add-app");
         let id = ask(&mut d, |r| {
@@ -1124,6 +1176,74 @@ mod tests {
     }
 
     #[test]
+    fn a_steam_games_icon_is_kept_in_its_config_entry_so_it_survives_closing_the_game() {
+        let (mut d, file) = saved_rig("icon-kept");
+        let root = std::env::temp_dir().join(format!("pamd-daemon-icon-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let pid = 4_000_000_001_u32;
+        std::fs::create_dir_all(root.join("proc").join(pid.to_string())).unwrap();
+        std::fs::write(
+            root.join("proc").join(pid.to_string()).join("environ"),
+            "SteamAppId=1962700\0",
+        )
+        .unwrap();
+        let stream = StreamProps {
+            binary: Some("wine64-preloader".into()),
+            name: Some("Subnautica 2".into()),
+            pid: Some(pid),
+            ..StreamProps::default()
+        };
+        d.runtime()
+            .graph()
+            .add_stream(Direction::Playback, stream, 1.0, false);
+        d.step(50);
+
+        // Added by a client that never saw the game's icon (as an older version did).
+        ask(&mut d, |r| {
+            Request::AddApp(
+                "Subnautica 2".into(),
+                "game".into(),
+                String::new(),
+                "Subnautica 2".into(),
+                String::new(),
+                r,
+            )
+        })
+        .unwrap();
+        let text = || std::fs::read_to_string(&file).unwrap();
+        assert!(!text().contains("steam_icon"), "nothing knew it yet");
+
+        // The next look at its process finds the icon and keeps it, once.
+        d.step(100);
+        d.note_detections(&root.join("proc"), 100);
+        assert_eq!(
+            text().matches("steam_icon_1962700").count(),
+            1,
+            "{}",
+            text()
+        );
+        d.note_detections(&root.join("proc"), 200);
+        assert_eq!(
+            text().matches("steam_icon_1962700").count(),
+            1,
+            "not written again"
+        );
+        let c = files::parse_config(&text()).unwrap();
+        let app = c.apps.iter().find(|a| a.id == "subnautica-2").unwrap();
+        assert_eq!(app.icon.as_deref(), Some("steam_icon_1962700"));
+        assert_eq!(
+            d.status(300)
+                .apps
+                .iter()
+                .find(|a| a.id == "subnautica-2")
+                .unwrap()
+                .icon
+                .as_deref(),
+            Some("steam_icon_1962700")
+        );
+    }
+
+    #[test]
     fn an_app_with_no_stream_shows_as_running_when_its_program_is() {
         let (mut d, _) = saved_rig("running");
         let programs = ["mumble".to_owned()].into_iter().collect();
@@ -1208,7 +1328,7 @@ mod tests {
         assert!(
             ask(&mut d, |r| Request::DeleteProfile("casual".into(), r))
                 .unwrap_err()
-                .contains("hotkeys still switch"),
+                .contains("switches to it"),
         );
         assert_eq!(std::fs::read(&file).unwrap(), before);
     }
