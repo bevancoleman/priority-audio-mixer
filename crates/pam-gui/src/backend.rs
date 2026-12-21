@@ -17,6 +17,11 @@ pub mod qobject {
         // Counts every levels update. The JSON above does not change while a level holds steady,
         // and Qt only announces a change, so something that samples over time listens to this.
         #[qproperty(i32, levels_seq, cxx_name = "levelsSeq")]
+        // The microphone's own peak level in thousandths (0 to 1000), and whether the daemon is
+        // sending one. It is your voice, where `levelsJson` is what each chat plays to you.
+        // Whole numbers, because Qt compares the old and new value and floats cannot be.
+        #[qproperty(i32, mic_permille, cxx_name = "micPermille")]
+        #[qproperty(bool, mic_live, cxx_name = "micLive")]
         #[qproperty(QString, log_json, cxx_name = "logJson")]
         #[qproperty(QString, last_error, cxx_name = "lastError")]
         // Counts the times a second launch asked this window to show itself.
@@ -185,6 +190,8 @@ pub struct BackendRust {
     findings_json: QString,
     levels_json: QString,
     levels_seq: i32,
+    mic_permille: i32,
+    mic_live: bool,
     raise_seq: i32,
     log_json: QString,
     last_error: QString,

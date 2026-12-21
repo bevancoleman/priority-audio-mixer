@@ -258,6 +258,9 @@ async fn run<G: Graph>(
                     && let Some(peaks) = daemon.levels_to_send(ms)
                 {
                     publisher.levels(peaks).await;
+                    if let Some(peak) = daemon.mic_level_to_send(ms) {
+                        publisher.mic_level(peak).await;
+                    }
                 }
                 if ticks.is_multiple_of(2)
                     && let Some(lines) = daemon.log_to_send(ms)

@@ -452,6 +452,35 @@ Kirigami.ScrollablePage {
                 }
             }
 
+            // Your own voice. The bars on the chat cards are what each chat plays to you, which
+            // is other people, so this one says whose it is.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.largeSpacing
+                QQC2.Label {
+                    text: "Your voice"
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
+                    HoverHandler { id: ownHover }
+                    QQC2.ToolTip.visible: ownHover.hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    QQC2.ToolTip.text: "The level of your own microphone. The bars on the chats below are what they play to you, which is other people talking."
+                }
+                LevelBar {
+                    Layout.fillWidth: true
+                    value: page.backend.micLive ? page.backend.micPermille / 500 : 0
+                    mark: page.status ? page.status.detection.start * 2 : -1
+                    fill: page.backend.micLive && page.backend.micPermille / 1000 > (page.status ? page.status.detection.start : 1)
+                        ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.highlightColor
+                }
+                QQC2.Label {
+                    visible: !page.backend.micLive
+                    text: "no reading"
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
+                }
+            }
+
             // The keys that move the microphone. One lights up while it is held or switched on.
             Flow {
                 Layout.fillWidth: true

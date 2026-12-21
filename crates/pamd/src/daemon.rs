@@ -45,6 +45,8 @@ pub struct Daemon<G: Graph> {
     /// Whether the microphone level is being read, which it is only while `muted_long` is not
     /// empty.
     mic_watching: bool,
+    /// The microphone's peak at the last look, 0 to 1, while it is being read.
+    mic_level: f32,
     /// How long the user has been heard speaking while a chat's microphone was muted.
     heard_ms: u64,
     /// When the microphone level was last read.
@@ -113,6 +115,7 @@ impl<G: Graph> Daemon<G> {
             muted_since: std::collections::HashMap::new(),
             muted_long: Vec::new(),
             mic_watching: false,
+            mic_level: 0.0,
             heard_ms: 0,
             mic_polled_at: 0,
             muted_mics: Vec::new(),
@@ -330,6 +333,14 @@ impl<G: Graph> Daemon<G> {
         }
     }
 
+    /// The microphone level to send with the chat levels, if a client is watching and there is
+    /// a microphone to read.
+    #[must_use]
+    pub fn mic_level_to_send(&self, now_ms: u64) -> Option<f64> {
+        let watching = self.watch_until.is_some_and(|until| now_ms < until);
+        (watching && self.mic_watching).then(|| f64::from(self.mic_level))
+    }
+
     /// The chat levels to send now, if a client is watching them.
     pub fn levels_to_send(&mut self, now_ms: u64) -> Option<Vec<(String, f64)>> {
         match self.watch_until {
@@ -542,7 +553,11 @@ impl<G: Graph> Daemon<G> {
     /// then): if the user is speaking into it, nobody hears them and that is worth a warning.
     /// Silence while muted is just somebody who muted themselves.
     fn note_microphone_speech(&mut self, now_ms: u64) {
-        let want = !self.muted_long.is_empty();
+        // The microphone is read for the warning (a chat muted by something else) and for the
+        // meter on the Now page (only while a window is watching levels).
+        let warn = !self.muted_long.is_empty();
+        let show = self.watch_until.is_some_and(|until| now_ms < until);
+        let want = warn || show;
         if want != self.mic_watching {
             self.runtime.watch_microphone(want);
             self.mic_watching = want;
@@ -554,11 +569,13 @@ impl<G: Graph> Daemon<G> {
                 .saturating_sub(self.mic_polled_at)
                 .min(MIC_POLL_CAP_MS);
             self.mic_polled_at = now_ms;
-            if let Some(peak) = self.runtime.microphone_peak()
-                && peak > self.runtime.speech_start()
-            {
+            let peak = self.runtime.microphone_peak();
+            self.mic_level = peak.unwrap_or(0.0);
+            if warn && peak.is_some_and(|p| p > self.runtime.speech_start()) {
                 self.heard_ms += elapsed;
             }
+        } else {
+            self.mic_level = 0.0;
         }
         self.report_muted_microphones();
     }
@@ -2253,6 +2270,32 @@ mod tests {
             saved.apps.len(),
             config().apps.len(),
             "the rest is the built-in config"
+        );
+    }
+
+    #[test]
+    fn the_microphone_level_is_read_and_sent_only_while_a_client_is_watching() {
+        let mut d = Daemon::new(FakeGraph::new(), config(), None);
+        d.runtime().graph().behavior.mic_peak = 0.4;
+        d.step(100);
+        assert_eq!(d.mic_level_to_send(100), None, "nobody asked");
+        assert!(
+            !d.runtime().graph().watching_microphone,
+            "and the microphone is not opened for nothing"
+        );
+
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        d.request(Request::WatchLevels(true, tx), 1_000);
+        d.step(1_100);
+        d.step(1_200);
+        let level = d.mic_level_to_send(1_200).expect("watching");
+        assert!((level - 0.4).abs() < 1e-6, "{level}");
+
+        d.step(31_500);
+        assert_eq!(d.mic_level_to_send(31_500), None, "the lease ran out");
+        assert!(
+            !d.runtime().graph().watching_microphone,
+            "so the microphone is let go of"
         );
     }
 
