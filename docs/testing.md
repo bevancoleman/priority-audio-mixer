@@ -223,6 +223,10 @@ watch for the daemon's own mistakes, and the daemon already logs those.
 | T102 | Start a game inside gamescope (a Steam launch option of `gamescope -- %command%`, or `gamescope -- <program>`). | It says "Looks like a game: running inside gamescope", for the game and anything its launcher starts under gamescope. |
 | T103 | Run the live checks: `cargo test -p pamd -- --ignored live_ --test-threads=1`. | Three pass when GameMode and gamescope are installed (gamescope runs headless, no window); one that is not installed is skipped with a message. |
 | T104 | Run `cargo test -p pam-pulse --test live -- --ignored live_microphone`. | It opens your microphone for under a second, reads a level, shows that its own stream is not reported as an app's microphone, and closes it (`pactl list source-outputs` shows no `pam-mic-level` afterwards). |
+| T110 | Close the window with its close button (Settings → "Keep running in the tray" on, the default). | The window disappears but a tray icon stays; the process is still running. Left click on the icon shows the window again, and clicking it while open hides it. |
+| T111 | Right click the tray icon. | Menu: Show/Hide the window, Pause ducking (ticked while paused), one Profile entry per profile with the active one ticked, Quit. Pausing or switching a profile there is reflected in the window and `pamctl status`. **Quit** ends the window process; `pamd` keeps ducking. |
+| T112 | Turn **Keep running in the tray** off in Settings, then close the window. | The tray icon goes away and closing the window quits it. Turn it on again and the icon returns. |
+| T113 | Run it where there is no tray (a session with no status-notifier host). Close the window. | It quits rather than hiding where it cannot be reached. |
 | T34 | Type, then speak, adjusting `speech_start` and `speech_min_ms` with `pamctl set` until typing is ignored and your voice is not. | Each change takes effect on the next sound. Keep `pamctl levels` open in a second terminal and the markers move as you `set`. |
 
 Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`, `release_ms`,

@@ -200,7 +200,7 @@ The left column is what the user sees, the middle is the daemon, and the right c
 | Engine | Pure logic: ducking, talk target, hotkey stack, profile stack. Same inputs always give the same outputs. No I/O. | Plain Rust |
 | Hotkeys | Portal session, shortcut binding, Activated and Deactivated events. An evdev backend sits behind the same trait. | `ashpd`; `evdev` |
 | Setup check | Runs the validations in the Setup check section and emits findings. | Rust |
-| Tray and notifications | StatusNotifierItem tray icon and freedesktop notifications. | `ksni`; zbus |
+| Tray and notifications | Freedesktop notifications from the daemon. The tray icon lives in the **window process** (decided with the owner), as Qt's `SystemTrayIcon` (StatusNotifierItem on Plasma): left click shows or hides the window; the menu has Pause ducking, a profile list and Quit. Closing the window hides it to the tray by default; a Settings switch makes closing quit instead. With no tray available, closing always quits. | Qt Labs Platform; zbus |
 
 ### Process rules
 
