@@ -104,6 +104,7 @@ label = "Command and control"
 default_target = "discord"
 priority = ["mumble", "discord"]   # highest first; game and media always rank below chats
 duck_while_talking = true          # incoming lower-priority chats duck while you transmit
+leave_alone = []                   # apps this profile never turns down, e.g. ["game"]
 duck = { chat = 0.35, game = 0.30, media = 0.20 }   # starting values, tune in testing
 
 [[profiles]]
@@ -638,6 +639,7 @@ Bus name `io.github.bevancoleman.PriorityAudioMixer1` on the session bus. Object
 | `RemoveHotkey` | `s id` | none | Delete a hotkey |
 | `RebindHotkey` | `s id` | none | Open the portal’s chooser (not built: the window opens Plasma's shortcut settings instead) |
 | `SetProfile` | `s name` | none | Switch the active profile |
+| `LeaveAlone` | `s profile, s app, b leave` | none | Make a profile never turn an app down (and, for a chat, not mute its microphone when the talk target changes). Only the mute-all key still mutes a chat. Refused for an unknown app or profile |
 | `SetProfileField` | `s profile, s key, v value` | none | Change a duck depth, fade time or speech threshold (`speech_start`, `speech_keep`, `speech_min_ms`) |
 | `WatchLevels` | `b on` | none | Start or stop the `Levels` signal; the daemon only measures for the GUI while it is on |
 | `SetPaused` | `b paused` | none | Pause ducking and restore base volumes |

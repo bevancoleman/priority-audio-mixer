@@ -916,6 +916,21 @@ impl<G: Graph> Daemon<G> {
             Request::SetCues(key, value, reply) => {
                 let _ = reply.send(self.set_cues(&key, &value, now_ms));
             }
+            Request::LeaveAlone(profile, app, leave, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    pam_config::edit::set_leave_alone(text, &profile, &app, leave)
+                });
+                let what = if leave {
+                    "now leaves"
+                } else {
+                    "no longer leaves"
+                };
+                match &result {
+                    Ok(()) => tracing::info!("profile `{profile}` {what} `{app}` alone"),
+                    Err(e) => tracing::warn!("profile `{profile}` not changed for `{app}`: {e}"),
+                }
+                let _ = reply.send(result);
+            }
             Request::SetDefaultTarget(profile, chat, reply) => {
                 let result = self.edit_config(now_ms, |text| {
                     pam_config::edit::set_default_target(text, &profile, &chat)
@@ -947,6 +962,7 @@ impl<G: Graph> Daemon<G> {
             | Request::Ignore(..)
             | Request::SetCues(..)
             | Request::SetDefaultTarget(..)
+            | Request::LeaveAlone(..)
             | Request::AddApp(..)
             | Request::EditApp(..)
             | Request::RemoveApp(..)
@@ -1869,6 +1885,49 @@ mod tests {
         assert_eq!(s.priority, order, "the order the chats were moved to");
         assert_eq!(s.talk_target, "mumble");
         assert!((s.ducking.game - 0.25).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn leaving_an_app_alone_is_saved_for_that_profile_only_and_survives_a_restart() {
+        let (mut d, file) = saved_rig("leave-alone");
+        assert_eq!(d.status(0).leave_alone, Vec::<String>::new());
+        ask(&mut d, |r| {
+            Request::LeaveAlone("ops".into(), "music".into(), true, r)
+        })
+        .unwrap();
+        assert_eq!(d.status(0).leave_alone, ["music"]);
+        // A name that is not an app is refused and changes nothing.
+        assert!(
+            ask(&mut d, |r| Request::LeaveAlone(
+                "ops".into(),
+                "ghost".into(),
+                true,
+                r
+            ))
+            .is_err()
+        );
+        assert!(
+            ask(&mut d, |r| Request::LeaveAlone(
+                "nope".into(),
+                "music".into(),
+                true,
+                r
+            ))
+            .is_err()
+        );
+        drop(d);
+
+        let mut d = restarted(&file);
+        assert_eq!(d.status(0).leave_alone, ["music"], "kept");
+        // Another profile does not leave it alone.
+        assert!(ask(&mut d, |r| Request::SetProfile("casual".into(), r)));
+        assert_eq!(d.status(0).leave_alone, Vec::<String>::new());
+        assert!(ask(&mut d, |r| Request::SetProfile("ops".into(), r)));
+        ask(&mut d, |r| {
+            Request::LeaveAlone("ops".into(), "music".into(), false, r)
+        })
+        .unwrap();
+        assert_eq!(d.status(0).leave_alone, Vec::<String>::new());
     }
 
     #[test]

@@ -50,6 +50,7 @@ label = "Command and control"
 default_target = "discord"
 priority = ["mumble", "discord"]   # highest first; game and media always rank below chats
 duck_while_talking = true          # lower-priority chats duck while you transmit
+leave_alone = []                   # apps this profile never turns down, e.g. ["game"]
 duck = { chat = 0.35, game = 0.30, media = 0.20 }
 
 [[profiles]]
