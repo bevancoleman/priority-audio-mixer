@@ -285,6 +285,13 @@ pub fn detect(proc: &Path, program: &Program<'_>, sources: &Sources) -> Option<D
     } else if desktop.as_ref().is_some_and(|d| d.game) {
         found.role = Some("game");
         found.reason = Some("a Flatpak app listed as a game".to_owned());
+    } else if let Some(reason) = flatpak
+        .is_none()
+        .then(|| pid.and_then(|pid| game_runner(proc, pid)))
+        .flatten()
+    {
+        found.role = Some("game");
+        found.reason = Some(reason.to_owned());
     } else if role == Some("game") {
         found.role = Some("game");
         found.reason = Some("the program says its sound is a game".to_owned());
@@ -293,6 +300,60 @@ pub fn detect(proc: &Path, program: &Program<'_>, sources: &Sources) -> Option<D
         found.reason = Some("a Windows program running under Wine or Proton".to_owned());
     }
     (found != Detected::default()).then_some(found)
+}
+
+/// How many parents up to look for gamescope. A game is a child or grandchild of it, or one more
+/// wrapper away; this is far more than any real launcher chain.
+const ANCESTOR_LIMIT: usize = 32;
+
+/// Whether the program is run by a game tool, and which. Feral's `GameMode` (`gamemoderun`, or a
+/// game that links `libgamemode`) and Valve's gamescope are used for games and for nothing else.
+fn game_runner(proc: &Path, pid: u32) -> Option<&'static str> {
+    if uses_gamemode(proc, pid) {
+        Some("running under GameMode")
+    } else if under_gamescope(proc, pid) {
+        Some("running inside gamescope")
+    } else {
+        None
+    }
+}
+
+/// Whether `libgamemode` (or `libgamemodeauto`, which `gamemoderun` preloads) is loaded.
+fn uses_gamemode(proc: &Path, pid: u32) -> bool {
+    fs::read_to_string(proc.join(pid.to_string()).join("maps"))
+        .is_ok_and(|maps| maps.contains("libgamemode"))
+}
+
+/// A process's name and its parent, from `/proc/<pid>/stat`: `1234 (name with spaces) S 99 ...`.
+fn name_and_parent(proc: &Path, pid: u32) -> Option<(String, u32)> {
+    let text = fs::read_to_string(proc.join(pid.to_string()).join("stat")).ok()?;
+    let (open, close) = (text.find('(')?, text.rfind(')')?);
+    let name = text.get(open + 1..close)?.to_owned();
+    let parent = text
+        .get(close + 1..)?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()?;
+    Some((name, parent))
+}
+
+/// Whether gamescope is the program, or one of its ancestors.
+fn under_gamescope(proc: &Path, pid: u32) -> bool {
+    let mut at = pid;
+    for _ in 0..ANCESTOR_LIMIT {
+        let Some((name, parent)) = name_and_parent(proc, at) else {
+            return false;
+        };
+        if name.starts_with("gamescope") {
+            return true;
+        }
+        if parent <= 1 {
+            return false;
+        }
+        at = parent;
+    }
+    false
 }
 
 fn is_windows_program(binary: Option<&str>) -> bool {
@@ -394,6 +455,18 @@ mod tests {
     }
 
     impl Rig {
+        /// A process that has `maps` and is the child of `parent`, as `/proc` shows it.
+        fn child(&self, pid: u32, name: &str, parent: u32, maps: &str) {
+            let dir = self.proc.join(pid.to_string());
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("stat"),
+                format!("{pid} ({name}) S {parent} 1 1 0 -1 4194560\n"),
+            )
+            .unwrap();
+            fs::write(dir.join("maps"), maps).unwrap();
+        }
+
         fn process(&self, pid: u32, environ: &str) {
             let dir = self.proc.join(pid.to_string());
             fs::create_dir_all(&dir).unwrap();
@@ -418,6 +491,181 @@ mod tests {
         fn detect_as(&self, program: Program<'_>) -> Option<Detected> {
             detect(&self.proc, &program, &self.sources)
         }
+    }
+
+    #[test]
+    fn a_program_with_gamemode_loaded_is_a_game() {
+        let r = rig("gamemode");
+        r.child(
+            400,
+            "mygame",
+            1,
+            "7f00-7f01 r-xp 0 08:01 99 /usr/lib/libgamemodeauto.so.0\n",
+        );
+        let found = r.detect(Some(400), Some("mygame"), None).unwrap();
+        assert_eq!(found.role, Some("game"));
+        assert_eq!(found.reason.as_deref(), Some("running under GameMode"));
+    }
+
+    /// Run `command`, wait until its program `target` shows up as a child, look at it with the
+    /// real `/proc`, then stop everything started. `None` if the tool is not installed.
+    fn live(command: &[&str], target: &str) -> Result<Option<Detected>, String> {
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        let mut child = Command::new(command[0])
+            .args(&command[1..])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("{} is not installed: {e}", command[0]))?;
+        let proc = Path::new("/proc");
+        let find = || -> Option<u32> {
+            fs::read_dir(proc).ok()?.flatten().find_map(|e| {
+                let pid: u32 = e.file_name().to_str()?.parse().ok()?;
+                // The program's own command line, ending in this run's unique argument.
+                let cmdline = fs::read(e.path().join("cmdline")).ok()?;
+                let wanted = format!("{target}\0{}\0", command.last()?);
+                cmdline
+                    .windows(wanted.len())
+                    .any(|w| w == wanted.as_bytes())
+                    .then_some(pid)
+            })
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut pid = None;
+        while pid.is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+            pid = find();
+        }
+        // Give the preload a moment to be mapped.
+        std::thread::sleep(Duration::from_millis(300));
+        let found = pid.and_then(|pid| {
+            detect(
+                proc,
+                &Program {
+                    pid: Some(pid),
+                    binary: Some(target),
+                    flatpak: None,
+                    role: None,
+                },
+                &Sources::default(),
+            )
+        });
+        let _ = child.kill();
+        let _ = child.wait();
+        // gamescope leaves its reaper and the game running briefly; ask them to stop too.
+        let _ = Command::new("pkill")
+            .args([
+                "-f",
+                &format!("sleep {}", command.last().copied().unwrap_or_default()),
+            ])
+            .status();
+        assert!(pid.is_some(), "{target} never appeared");
+        Ok(found)
+    }
+
+    /// Needs `GameMode` installed. Run with `cargo test -p pamd -- --ignored live_`.
+    #[test]
+    #[ignore = "needs gamemoderun, which CI does not have"]
+    fn live_a_program_started_with_gamemoderun_is_recognised() {
+        let found = match live(&["gamemoderun", "sleep", "31"], "sleep") {
+            Ok(found) => found,
+            Err(why) => return eprintln!("skipped: {why}"),
+        };
+        let found = found.expect("detected");
+        assert_eq!(found.role, Some("game"));
+        assert_eq!(found.reason.as_deref(), Some("running under GameMode"));
+    }
+
+    /// Needs gamescope installed. It runs headless, so no window opens.
+    #[test]
+    #[ignore = "needs gamescope, which CI does not have"]
+    fn live_a_program_run_by_gamescope_is_recognised() {
+        let found = match live(
+            &[
+                "gamescope",
+                "--backend",
+                "headless",
+                "-W",
+                "320",
+                "-H",
+                "200",
+                "--",
+                "sleep",
+                "32",
+            ],
+            "sleep",
+        ) {
+            Ok(found) => found,
+            Err(why) => return eprintln!("skipped: {why}"),
+        };
+        let found = found.expect("detected");
+        assert_eq!(found.role, Some("game"));
+        assert_eq!(found.reason.as_deref(), Some("running inside gamescope"));
+    }
+
+    /// A plain program is not mistaken for a game by the same reading of the real `/proc`.
+    #[test]
+    #[ignore = "starts a real process"]
+    fn live_a_plain_program_is_not_a_game() {
+        let found = live(&["sleep", "33"], "sleep").expect("sleep exists");
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_program_that_only_looks_like_it_is_not() {
+        let r = rig("gamemode-lookalike");
+        r.child(
+            401,
+            "browser",
+            1,
+            "7f00-7f01 r-xp 0 08:01 99 /usr/lib/libc.so.6\n",
+        );
+        assert_eq!(r.detect(Some(401), Some("browser"), None), None);
+    }
+
+    #[test]
+    fn a_program_run_by_gamescope_is_a_game_however_far_down() {
+        let r = rig("gamescope");
+        r.child(500, "gamescope-wl", 1, "");
+        r.child(501, "steam-launch", 500, "");
+        r.child(502, "wine-preloader-x", 501, "");
+        r.child(503, "mygame", 502, "");
+        for pid in [500, 503] {
+            let found = r.detect(Some(pid), Some("mygame"), None).unwrap();
+            assert_eq!(found.role, Some("game"), "{pid}");
+            assert_eq!(found.reason.as_deref(), Some("running inside gamescope"));
+        }
+        // The same chain without gamescope at the top is nothing special.
+        r.child(600, "bash", 1, "");
+        r.child(601, "mygame", 600, "");
+        assert_eq!(r.detect(Some(601), Some("mygame"), None), None);
+    }
+
+    #[test]
+    fn a_parent_loop_or_a_missing_process_does_not_hang_the_search() {
+        let r = rig("gamescope-loop");
+        r.child(700, "a", 701, "");
+        r.child(701, "b", 700, "");
+        assert_eq!(r.detect(Some(700), Some("a"), None), None);
+        assert_eq!(r.detect(Some(9999), Some("a"), None), None);
+    }
+
+    #[test]
+    fn steam_is_still_preferred_and_a_sandbox_pid_is_not_trusted() {
+        let r = rig("gamemode-order");
+        r.process(800, "SteamGameId=553850");
+        r.child(800, "game", 1, "/usr/lib/libgamemode.so.0");
+        let found = r.detect(Some(800), Some("game"), None).unwrap();
+        assert_eq!(found.reason.as_deref(), Some("launched by Steam"));
+
+        r.child(801, "game", 1, "/usr/lib/libgamemode.so.0");
+        assert_eq!(
+            r.detect(Some(801), Some("game"), Some("org.example.App")),
+            None
+        );
     }
 
     #[test]
