@@ -308,6 +308,15 @@ impl<G: Graph> Runtime<G> {
     }
 
     /// Playing streams no app claims, grouped by program.
+    /// Every stream an app has right now, as `(app id, what it reported)`.
+    #[must_use]
+    pub fn app_streams(&self) -> Vec<(String, pam_engine::StreamProps)> {
+        self.streams
+            .iter()
+            .filter_map(|(id, m)| Some((m.app.clone(), self.known.get(id)?.props.clone())))
+            .collect()
+    }
+
     fn other_streams(&self) -> Vec<OtherStream> {
         /// What tells this program from every other one that plays sound, and the kind of rule
         /// that would pick it out. A binary that is only a runtime many programs share, like

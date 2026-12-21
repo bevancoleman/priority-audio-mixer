@@ -23,8 +23,8 @@ QtObject {
         return "playing"
     }
 
-    // The rows of the Now page, highest priority first: chats in the profile's order, then game
-    // and media in config order.
+    // The rows of the Now page, highest priority first: chats in the profile's order, then games, then media, each in
+    // config order.
     function orderedApps(status) {
         if (!status) return []
         const rank = id => {
@@ -32,8 +32,8 @@ QtObject {
             return i < 0 ? 1000 : i
         }
         const chats = status.apps.filter(a => a.role === "chat").sort((a, b) => rank(a.id) - rank(b.id))
-        const others = status.apps.filter(a => a.role !== "chat")
-        return chats.concat(others)
+        const ofRole = role => status.apps.filter(a => a.role === role)
+        return chats.concat(ofRole("game"), ofRole("media"))
     }
 
     // "Voice 1" for the highest-priority chat, and so on.
