@@ -35,7 +35,8 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   lockfile:
-    # release-please cannot update Cargo.lock for workspace crates, and CI uses --locked.
+    # release-please cannot update Cargo.lock for workspace crates, and CI uses --locked. The GUI
+    # is its own workspace with its own lock file, so it needs the same refresh.
     needs: release-please
     if: needs.release-please.outputs.prs_created == 'true'
     runs-on: ubuntu-latest
@@ -47,13 +48,14 @@ jobs:
           ref: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
       - run: rustup toolchain install stable --profile minimal --no-self-update
-      - name: Refresh workspace versions in Cargo.lock
+      - name: Refresh workspace versions in both Cargo.lock files
         run: |
           cargo update --workspace
-          if git diff --quiet Cargo.lock; then exit 0; fi
+          (cd crates/pam-gui && cargo update --workspace)
+          if git diff --quiet Cargo.lock crates/pam-gui/Cargo.lock; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: refresh Cargo.lock for release" Cargo.lock
+          git commit -m "chore: refresh Cargo.lock for release" Cargo.lock crates/pam-gui/Cargo.lock
           git push
 
   binaries:
