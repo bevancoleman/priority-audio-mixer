@@ -7,23 +7,62 @@ Kirigami.ScrollablePage {
     id: page
 
     required property var backend
-    property var status: null
-    property var findings: []
+    // What the daemon says, parsed once by the window.
+    readonly property var status: applicationWindow().status
+    readonly property var findings: applicationWindow().findings
+    // Peak level of each chat, 0 to 1, while this page asks the daemon for it.
+    readonly property var levels: applicationWindow().levels
 
     title: "Now"
 
+    readonly property real cardHeight: Kirigami.Units.gridUnit * 4
+    readonly property real cardSpacing: Kirigami.Units.smallSpacing * 2
+
     // The rows are keyed by app id and only rebuilt when the set or order changes, so a poll
-    // that changes a level just updates the existing rows instead of recreating them.
-    property var rowIds: []
+    // that changes a level just updates the existing cards instead of recreating them.
+    property var chatIds: []
+    property var otherIds: []
+    property bool dragging: false
     onStatusChanged: {
-        const ids = Format.orderedApps(status).map(a => a.id)
-        if (ids.join("|") !== rowIds.join("|")) rowIds = ids
+        const apps = Format.orderedApps(status)
+        const chats = apps.filter(a => a.role === "chat").map(a => a.id)
+        const others = apps.filter(a => a.role !== "chat").map(a => a.id)
+        if (chats.join("|") !== chatIds.join("|")) chatIds = chats
+        if (others.join("|") !== otherIds.join("|")) otherIds = others
+    }
+
+    function appById(id) {
+        return status ? status.apps.find(a => a.id === id) : undefined
+    }
+
+    function icon(app) {
+        return { chat: "audio-headset", game: "applications-games", media: "multimedia-player" }[app.role]
+            || "audio-card"
+    }
+
+    // Move a chat to a new place in the voice order.
+    function moveChat(id, to) {
+        const order = chatIds.slice()
+        const from = order.indexOf(id)
+        if (from < 0 || to < 0 || to >= order.length || to === from) return
+        order.splice(to, 0, order.splice(from, 1)[0])
+        backend.setPriority(status.profile, JSON.stringify(order))
     }
 
     // Only warnings and errors interrupt the page; the rest live on the setup page.
     readonly property var problems: findings
         .filter(f => f.severity === "warn" || f.severity === "error")
         .sort((a, b) => (b.severity === "error" ? 1 : 0) - (a.severity === "error" ? 1 : 0))
+
+    // The meters need the daemon's level signal, which it only sends to someone who asked.
+    Timer {
+        interval: 20000
+        repeat: true
+        running: page.backend.connected
+        triggeredOnStart: true
+        onTriggered: page.backend.watchLevels(true)
+    }
+    Component.onDestruction: backend.watchLevels(false)
 
     actions: [
         Kirigami.Action {
@@ -40,13 +79,46 @@ Kirigami.ScrollablePage {
             spacing: Kirigami.Units.largeSpacing
             QQC2.Label { text: "Profile" }
             QQC2.ComboBox {
-                id: profiles
                 model: page.status ? page.status.profiles : []
                 textRole: "label"
                 currentIndex: page.status ? page.status.profiles.findIndex(p => p.id === page.status.profile) : -1
                 onActivated: index => page.backend.setProfile(page.status.profiles[index].id)
             }
             Item { Layout.fillWidth: true }
+        }
+    }
+
+    // A thin bar for a level, with an optional mark (the speech threshold).
+    component LevelBar: Item {
+        id: bar
+        property real value: 0
+        property real mark: -1
+        property color fill: Kirigami.Theme.highlightColor
+        implicitHeight: Kirigami.Units.smallSpacing * 2
+        implicitWidth: Kirigami.Units.gridUnit * 8
+
+        Rectangle {
+            anchors.fill: parent
+            radius: height / 2
+            color: Kirigami.Theme.alternateBackgroundColor
+            border.width: 1
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.15)
+        }
+        Rectangle {
+            width: Math.max(0, Math.min(1, bar.value)) * parent.width
+            height: parent.height
+            radius: height / 2
+            color: bar.fill
+            Behavior on width { NumberAnimation { duration: 90 } }
+        }
+        Rectangle {
+            visible: bar.mark >= 0
+            x: Math.min(1, bar.mark) * parent.width - 1
+            y: -2
+            width: 2
+            height: parent.height + 4
+            color: Kirigami.Theme.textColor
+            opacity: 0.6
         }
     }
 
@@ -71,50 +143,251 @@ Kirigami.ScrollablePage {
             }
         }
 
-        Kirigami.Heading {
+        // Where the microphone goes. A voice chat card dropped here becomes the default.
+        Rectangle {
+            id: targetCard
             visible: page.status !== null
-            level: 3
-            text: {
-                if (!page.status) return ""
-                const target = page.status.apps.find(a => a.id === page.status.talk_target)
-                return "Your microphone is going to " + (target ? target.label : page.status.talk_target)
+            Layout.fillWidth: true
+            Layout.preferredHeight: Kirigami.Units.gridUnit * 3
+            radius: Kirigami.Units.cornerRadius
+            color: page.dragging ? Qt.alpha(Kirigami.Theme.highlightColor, 0.18) : Kirigami.Theme.backgroundColor
+            border.width: page.dragging ? 2 : 1
+            border.color: page.dragging ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.2)
+            Behavior on color { ColorAnimation { duration: 120 } }
+
+            readonly property var target: page.status ? page.appById(page.status.talk_target) : undefined
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.largeSpacing
+                Kirigami.Icon {
+                    source: "audio-input-microphone"
+                    implicitWidth: Kirigami.Units.iconSizes.medium
+                    implicitHeight: Kirigami.Units.iconSizes.medium
+                }
+                ColumnLayout {
+                    spacing: 0
+                    QQC2.Label {
+                        text: "Your microphone is going to"
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                    Kirigami.Heading {
+                        level: 3
+                        text: targetCard.target ? targetCard.target.label : (page.status ? page.status.talk_target : "")
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                QQC2.Label {
+                    visible: page.dragging
+                    text: "Drop here to talk to this by default"
+                    color: Kirigami.Theme.highlightColor
+                }
             }
         }
 
-        // Rows are sorted by priority, highest first.
-        Repeater {
-            model: page.rowIds
-            delegate: RowLayout {
-                id: row
-                required property string modelData
-                readonly property var app: page.status ? page.status.apps.find(a => a.id === modelData) : undefined
-                visible: app !== undefined
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.largeSpacing
-                opacity: (row.app ? row.app.streams : 1) === 0 ? 0.55 : 1
+        Kirigami.Heading {
+            visible: page.chatIds.length > 0
+            level: 4
+            text: "Voice chats, highest priority first"
+            color: Kirigami.Theme.disabledTextColor
+        }
 
-                QQC2.Label {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 5
-                    text: row.app ? Format.roleLabel(row.app, page.status) : ""
-                    color: Kirigami.Theme.disabledTextColor
-                }
-                QQC2.Label {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10
-                    text: row.app?.label ?? ""
-                    font.bold: row.app?.speaking ?? false
-                }
-                QQC2.ProgressBar {
+        // One card per voice chat. Drag a card up or down to change the order.
+        ColumnLayout {
+            id: chatColumn
+            spacing: page.cardSpacing
+            Layout.fillWidth: true
+
+            Repeater {
+                model: page.chatIds
+                delegate: Item {
+                    id: slot
+                    required property int index
+                    required property string modelData
+                    readonly property var app: page.appById(modelData)
                     Layout.fillWidth: true
-                    from: 0
-                    to: 1
-                    value: !row.app || row.app.streams === 0 ? 0 : row.app.gain
+                    Layout.preferredHeight: page.cardHeight
+                    visible: app !== undefined
+
+                    Rectangle {
+                        id: card
+                        width: slot.width
+                        height: slot.height
+                        radius: Kirigami.Units.cornerRadius
+                        color: Kirigami.Theme.backgroundColor
+                        border.width: handler.active ? 2 : 1
+                        border.color: handler.active ? Kirigami.Theme.highlightColor
+                            : slot.app && slot.app.speaking ? Kirigami.Theme.positiveTextColor
+                            : Qt.alpha(Kirigami.Theme.textColor, 0.2)
+                        opacity: slot.app && slot.app.streams === 0 ? 0.6 : 1
+                        z: handler.active ? 10 : 0
+                        scale: handler.active ? 1.02 : 1
+                        Behavior on x { enabled: !handler.active; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Behavior on y { enabled: !handler.active; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Behavior on scale { NumberAnimation { duration: 100 } }
+
+                        DragHandler {
+                            id: handler
+                            target: card
+                            cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                            onActiveChanged: {
+                                page.dragging = active
+                                if (active) return
+                                // Where did the card end up? On the microphone card, or at a
+                                // new place in the list.
+                                const centre = card.mapToItem(targetCard, card.width / 2, card.height / 2)
+                                const onTarget = centre.x >= 0 && centre.y >= 0
+                                    && centre.x <= targetCard.width && centre.y <= targetCard.height
+                                if (onTarget) {
+                                    page.backend.setDefaultTarget(page.status.profile, slot.modelData)
+                                } else {
+                                    const step = slot.height + page.cardSpacing
+                                    const to = Math.max(0, Math.min(page.chatIds.length - 1,
+                                                                    Math.round(slot.index + card.y / step)))
+                                    page.moveChat(slot.modelData, to)
+                                }
+                                card.x = 0
+                                card.y = 0
+                            }
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: Kirigami.Units.largeSpacing
+                            spacing: Kirigami.Units.largeSpacing
+
+                            Kirigami.Icon {
+                                source: "handle-sort"
+                                opacity: 0.5
+                                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                            }
+                            Kirigami.Icon {
+                                source: slot.app ? page.icon(slot.app) : ""
+                                implicitWidth: Kirigami.Units.iconSizes.large
+                                implicitHeight: Kirigami.Units.iconSizes.large
+                            }
+                            ColumnLayout {
+                                spacing: 0
+                                Layout.preferredWidth: Kirigami.Units.gridUnit * 9
+                                QQC2.Label {
+                                    text: slot.app ? slot.app.label : ""
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                                QQC2.Label {
+                                    text: slot.app ? "Voice " + (slot.index + 1) + "  ·  " + Format.stateText(slot.app, page.status.paused) : ""
+                                    color: slot.app && slot.app.speaking ? Kirigami.Theme.positiveTextColor
+                                         : slot.app && slot.app.gain < 0.995 && slot.app.streams > 0 ? Kirigami.Theme.neutralTextColor
+                                         : Kirigami.Theme.disabledTextColor
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: Kirigami.Units.smallSpacing
+                                QQC2.Label { text: "Voice"; font.pointSize: Kirigami.Theme.smallFont.pointSize; color: Kirigami.Theme.disabledTextColor }
+                                LevelBar {
+                                    Layout.fillWidth: true
+                                    value: (page.levels[slot.modelData] ?? 0) * 2
+                                    mark: page.status ? page.status.detection.start * 2 : -1
+                                    fill: slot.app && slot.app.speaking ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.highlightColor
+                                }
+                                QQC2.Label { text: "Volume"; font.pointSize: Kirigami.Theme.smallFont.pointSize; color: Kirigami.Theme.disabledTextColor }
+                                LevelBar {
+                                    Layout.fillWidth: true
+                                    value: slot.app && slot.app.streams > 0 ? slot.app.gain : 0
+                                    fill: slot.app && slot.app.gain < 0.995 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
+                                }
+                            }
+                            QQC2.ToolButton {
+                                icon.name: "overflow-menu"
+                                onClicked: menu.popup()
+                                QQC2.Menu {
+                                    id: menu
+                                    QQC2.MenuItem {
+                                        text: "Move up"
+                                        enabled: slot.index > 0
+                                        onTriggered: page.moveChat(slot.modelData, slot.index - 1)
+                                    }
+                                    QQC2.MenuItem {
+                                        text: "Move down"
+                                        enabled: slot.index < page.chatIds.length - 1
+                                        onTriggered: page.moveChat(slot.modelData, slot.index + 1)
+                                    }
+                                    QQC2.MenuItem {
+                                        text: "Talk to this by default"
+                                        onTriggered: page.backend.setDefaultTarget(page.status.profile, slot.modelData)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                QQC2.Label {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 8
-                    text: row.app ? Format.stateText(row.app, page.status.paused) : ""
-                    color: row.app?.speaking ? Kirigami.Theme.positiveTextColor
-                         : row.app && row.app.gain < 0.995 && row.app.streams > 0 ? Kirigami.Theme.neutralTextColor
-                         : Kirigami.Theme.textColor
+            }
+        }
+
+        Kirigami.Heading {
+            visible: page.otherIds.length > 0
+            level: 4
+            text: "Game and media"
+            color: Kirigami.Theme.disabledTextColor
+        }
+
+        ColumnLayout {
+            spacing: page.cardSpacing
+            Layout.fillWidth: true
+
+            Repeater {
+                model: page.otherIds
+                delegate: Rectangle {
+                    id: other
+                    required property string modelData
+                    readonly property var app: page.appById(modelData)
+                    visible: app !== undefined
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: page.cardHeight * 0.8
+                    radius: Kirigami.Units.cornerRadius
+                    color: Kirigami.Theme.backgroundColor
+                    border.width: 1
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
+                    opacity: app && app.streams === 0 ? 0.6 : 1
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: Kirigami.Units.largeSpacing
+                        spacing: Kirigami.Units.largeSpacing
+                        Kirigami.Icon {
+                            source: other.app ? page.icon(other.app) : ""
+                            implicitWidth: Kirigami.Units.iconSizes.large
+                            implicitHeight: Kirigami.Units.iconSizes.large
+                        }
+                        ColumnLayout {
+                            spacing: 0
+                            Layout.preferredWidth: Kirigami.Units.gridUnit * 9
+                            QQC2.Label {
+                                text: other.app ? other.app.label : ""
+                                font.bold: true
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                            QQC2.Label {
+                                text: other.app ? Format.roleName(other.app.role) + "  ·  " + Format.stateText(other.app, page.status.paused) : ""
+                                color: other.app && other.app.gain < 0.995 && other.app.streams > 0
+                                    ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                        }
+                        LevelBar {
+                            Layout.fillWidth: true
+                            value: other.app && other.app.streams > 0 ? other.app.gain : 0
+                            fill: other.app && other.app.gain < 0.995 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
+                        }
+                    }
                 }
             }
         }

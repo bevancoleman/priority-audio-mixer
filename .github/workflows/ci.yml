@@ -110,12 +110,19 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo build --locked
-      - name: Start the window with no daemon and with warnings fatal
+      - name: Test
+        working-directory: crates/pam-gui
+        run: cargo test --locked
+      - name: Open every page with no daemon and with warnings fatal
         working-directory: crates/pam-gui
         env:
           QT_QPA_PLATFORM: offscreen
           QT_FATAL_WARNINGS: "1"
-        run: timeout 60 dbus-run-session -- ./target/debug/pam-gui --quit-after-ms 2000
+        run: |
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/config"
+          for page in now log settings; do
+            timeout 60 dbus-run-session -- ./target/debug/pam-gui --page "$page" --quit-after-ms 2000
+          done
 
   ci-success:
     # The single required status check. Fails if any job failed or was cancelled.

@@ -3,6 +3,7 @@
 mod daemon;
 mod dbus;
 mod files;
+mod logbuf;
 mod system;
 mod watch;
 
@@ -44,13 +45,19 @@ const RELOAD_SETTLE: Duration = Duration::from_millis(300);
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
     // `RUST_LOG=debug pamd` for more detail. The default shows what the daemon decides.
-    tracing_subscriber::fmt()
-        .with_target(false)
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
+    // The same lines also go into a buffer that clients can read over D-Bus.
+    let log = logbuf::LogBuffer::default();
+    {
+        use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+        tracing_subscriber::registry()
+            .with(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+            )
+            .with(tracing_subscriber::fmt::layer().with_target(false))
+            .with(log.clone())
+            .init();
+    }
     let args = Args::parse();
 
     let config_path = args.config.or_else(files::default_config_path);
@@ -129,7 +136,8 @@ async fn main() -> std::process::ExitCode {
     run(
         Daemon::new(graph, config, state_path)
             .with_config_path(config_path.clone())
-            .with_registration(registration),
+            .with_registration(registration)
+            .with_log(log),
         Channels {
             hotkeys: rx,
             saved: reload_rx,
@@ -199,6 +207,11 @@ async fn run<G: Graph>(
                     && let Some(peaks) = daemon.levels_to_send(ms)
                 {
                     publisher.levels(peaks).await;
+                }
+                if ticks.is_multiple_of(2)
+                    && let Some(lines) = daemon.log_to_send(ms)
+                {
+                    publisher.log_lines(&lines).await;
                 }
             }
             Some(request) = ch.requests.recv() => {

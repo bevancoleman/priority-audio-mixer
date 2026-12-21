@@ -90,6 +90,15 @@ enum Command {
         #[arg(long, short)]
         yes: bool,
     },
+    /// Show the daemon's recent log: what it detected and decided. Times are UTC.
+    Log {
+        /// Show lines at least this serious: error, warn, info or debug.
+        #[arg(long, default_value = "info")]
+        level: String,
+        /// Keep running and print new lines as they come.
+        #[arg(long, short)]
+        follow: bool,
+    },
     /// Run the setup checks and say what is wrong. Exits 0 when all is well (or only notes),
     /// 1 for warnings and 2 for errors, so scripts can use it.
     Check,
@@ -162,6 +171,7 @@ async fn run(command: Command) -> Result<(), String> {
             println!("ducking resumed");
         }
         Command::Levels => return levels(&proxy).await,
+        Command::Log { level, follow } => return log(&proxy, &level, follow).await,
         Command::Tune { profile, yes } => return tune(&proxy, profile, yes).await,
         Command::Check => {
             proxy
@@ -306,6 +316,77 @@ async fn levels(proxy: &Proxy<'_>) -> Result<(), String> {
         }
     }
     watch(false).await
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct LogLine {
+    seq: u64,
+    time_ms: u64,
+    level: String,
+    text: String,
+}
+
+fn render_log_line(line: &LogLine) -> String {
+    let seconds = line.time_ms / 1000 % 86_400;
+    format!(
+        "{:02}:{:02}:{:02} {:<5} {}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60,
+        line.level,
+        line.text
+    )
+}
+
+async fn log(proxy: &Proxy<'_>, level: &str, follow: bool) -> Result<(), String> {
+    let mut signals = proxy.receive_signal("LogLines").await.map_err(explain)?;
+    if follow {
+        proxy
+            .call::<_, _, ()>("WatchLog", &(true,))
+            .await
+            .map_err(explain)?;
+    }
+    let text: String = proxy
+        .call("GetLog", &(0_u64, level))
+        .await
+        .map_err(explain)?;
+    let lines: Vec<LogLine> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let mut newest = 0;
+    for line in &lines {
+        println!("{}", render_log_line(line));
+        newest = line.seq;
+    }
+    if !follow {
+        return Ok(());
+    }
+    let limit = ["error", "warn", "info", "debug"]
+        .iter()
+        .position(|l| *l == level.to_lowercase())
+        .unwrap_or(2);
+    let mut renew = tokio::time::interval(std::time::Duration::from_secs(20));
+    loop {
+        tokio::select! {
+            _ = renew.tick() => {
+                proxy.call::<_, _, ()>("WatchLog", &(true,)).await.map_err(explain)?;
+            }
+            Some(message) = signals.next() => {
+                let Ok((text,)) = message.body().deserialize::<(String,)>() else { continue };
+                let Ok(lines) = serde_json::from_str::<Vec<LogLine>>(&text) else { continue };
+                let seen = newest;
+                for line in lines.iter().filter(|l| l.seq > seen) {
+                    newest = line.seq;
+                    let rank = ["ERROR", "WARN", "INFO", "DEBUG"]
+                        .iter()
+                        .position(|l| *l == line.level)
+                        .unwrap_or(4);
+                    if rank <= limit {
+                        println!("{}", render_log_line(line));
+                    }
+                }
+            }
+            _ = tokio::signal::ctrl_c() => return Ok(()),
+        }
+    }
 }
 
 /// Seconds of each recording.
@@ -759,6 +840,21 @@ mod tests {
         assert!(lines[0].starts_with("* ops"), "{text}");
         assert!(lines[1].starts_with("  casual"), "{text}");
         assert!(lines[0].contains("mumble > discord"), "{text}");
+    }
+
+    #[test]
+    fn a_log_line_shows_the_time_the_level_and_the_sentence() {
+        let line = LogLine {
+            seq: 1,
+            // 2026-12-20 22:09:19 UTC
+            time_ms: 1_797_804_559_262,
+            level: "INFO".into(),
+            text: "`mumble` started speaking (level 0.214)".into(),
+        };
+        assert_eq!(
+            render_log_line(&line),
+            "22:09:19 INFO  `mumble` started speaking (level 0.214)"
+        );
     }
 
     #[test]

@@ -14,6 +14,7 @@ pub mod qobject {
         #[qproperty(QString, status_json, cxx_name = "statusJson")]
         #[qproperty(QString, findings_json, cxx_name = "findingsJson")]
         #[qproperty(QString, levels_json, cxx_name = "levelsJson")]
+        #[qproperty(QString, log_json, cxx_name = "logJson")]
         #[qproperty(QString, last_error, cxx_name = "lastError")]
         #[qproperty(bool, connected)]
         type Backend = super::BackendRust;
@@ -33,6 +34,25 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setField"]
         fn set_field(self: &Backend, profile: &QString, key: &QString, value: &QString);
+
+        /// Put a profile's chats in this order. `order_json` is a JSON array of chat ids.
+        #[qinvokable]
+        #[cxx_name = "setPriority"]
+        fn set_priority(self: &Backend, profile: &QString, order_json: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "setDefaultTarget"]
+        fn set_default_target(self: &Backend, profile: &QString, chat: &QString);
+
+        /// Show or stop showing the daemon's log in `logJson`.
+        #[qinvokable]
+        #[cxx_name = "watchLog"]
+        fn watch_log(self: &Backend, on: bool);
+
+        /// Write `text` to the file at `path`. Returns whether it worked.
+        #[qinvokable]
+        #[cxx_name = "saveFile"]
+        fn save_file(self: &Backend, path: &QString, text: &QString) -> bool;
 
         #[qinvokable]
         #[cxx_name = "runChecks"]
@@ -59,6 +79,7 @@ pub struct BackendRust {
     status_json: QString,
     findings_json: QString,
     levels_json: QString,
+    log_json: QString,
     last_error: QString,
     connected: bool,
     commands: Option<UnboundedSender<Command>>,
@@ -95,6 +116,28 @@ impl qobject::Backend {
             key.to_string(),
             value.to_string(),
         ));
+    }
+
+    pub fn set_priority(&self, profile: &QString, order_json: &QString) {
+        let order: Vec<String> = serde_json::from_str(&order_json.to_string()).unwrap_or_default();
+        self.rust()
+            .send(Command::SetPriority(profile.to_string(), order));
+    }
+
+    pub fn set_default_target(&self, profile: &QString, chat: &QString) {
+        self.rust().send(Command::SetDefaultTarget(
+            profile.to_string(),
+            chat.to_string(),
+        ));
+    }
+
+    pub fn watch_log(&self, on: bool) {
+        self.rust().send(Command::WatchLog(on));
+    }
+
+    #[allow(clippy::unused_self)] // an invokable has to belong to the object
+    pub fn save_file(&self, path: &QString, text: &QString) -> bool {
+        std::fs::write(path.to_string(), text.to_string()).is_ok()
     }
 
     pub fn run_checks(&self) {

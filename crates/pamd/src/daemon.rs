@@ -28,6 +28,10 @@ pub struct Daemon<G: Graph> {
     config_path: Option<PathBuf>,
     /// A client asked for levels until this time (milliseconds on the daemon's clock).
     watch_until: Option<u64>,
+    /// The same for the log, and the newest line already sent.
+    log_watch_until: Option<u64>,
+    log_sent: u64,
+    log: crate::logbuf::LogBuffer,
     registration: Registration,
     press_seen: HashSet<String>,
     release_seen: HashSet<String>,
@@ -59,6 +63,9 @@ impl<G: Graph> Daemon<G> {
             state_path,
             config_path: None,
             watch_until: None,
+            log_watch_until: None,
+            log_sent: 0,
+            log: crate::logbuf::LogBuffer::default(),
             registration: Registration::default(),
             press_seen: HashSet::new(),
             release_seen: HashSet::new(),
@@ -196,6 +203,29 @@ impl<G: Graph> Daemon<G> {
         format!("{:?}", pam_checks::worst(&self.findings)).to_lowercase()
     }
 
+    /// Serve the log from this buffer.
+    #[must_use]
+    pub fn with_log(mut self, log: crate::logbuf::LogBuffer) -> Self {
+        self.log = log;
+        self
+    }
+
+    /// New log lines to send now, if a client is watching the log.
+    pub fn log_to_send(&mut self, now_ms: u64) -> Option<Vec<crate::logbuf::LogLine>> {
+        match self.log_watch_until {
+            Some(until) if now_ms < until => {
+                let lines = self.log.since(self.log_sent, "debug");
+                self.log_sent = self.log.last_seq();
+                (!lines.is_empty()).then_some(lines)
+            }
+            Some(_) => {
+                self.log_watch_until = None;
+                None
+            }
+            None => None,
+        }
+    }
+
     /// The chat levels to send now, if a client is watching them.
     pub fn levels_to_send(&mut self, now_ms: u64) -> Option<Vec<(String, f64)>> {
         match self.watch_until {
@@ -294,6 +324,7 @@ impl<G: Graph> Daemon<G> {
     }
 
     /// Answer a client's call.
+    #[allow(clippy::too_many_lines)] // one arm per request: a dispatcher, not logic
     pub fn request(&mut self, request: Request, now_ms: u64) {
         match request {
             Request::GetState(reply) => {
@@ -327,6 +358,20 @@ impl<G: Graph> Daemon<G> {
                     Ok(()) => tracing::info!("{profile}.{key} = {value}"),
                     Err(e) => tracing::warn!("setting {profile}.{key} refused: {e}"),
                 }
+                let _ = reply.send(result);
+            }
+            Request::SetPriority(profile, order, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    pam_config::edit::set_priority(text, &profile, &order)
+                });
+                log_profile_change("reordered", &profile, &result);
+                let _ = reply.send(result);
+            }
+            Request::SetDefaultTarget(profile, chat, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    pam_config::edit::set_default_target(text, &profile, &chat)
+                });
+                log_profile_change("retargeted", &profile, &result);
                 let _ = reply.send(result);
             }
             Request::AddProfile(name, reply) => {
@@ -377,6 +422,22 @@ impl<G: Graph> Daemon<G> {
             }
             Request::RunChecks(reply) => {
                 // The loop publishes whatever changed right after this request.
+                let _ = reply.send(());
+            }
+            Request::GetLog(after, level, reply) => {
+                let lines = self.log.since(after, &level);
+                let _ = reply.send(serde_json::to_string(&lines).unwrap_or_default());
+            }
+            Request::WatchLog(on, reply) => {
+                if on {
+                    if self.log_watch_until.is_none() {
+                        // Start from now: a client reads what came before with `GetLog`.
+                        self.log_sent = self.log.last_seq();
+                    }
+                    self.log_watch_until = Some(now_ms + WATCH_LEASE_MS);
+                } else {
+                    self.log_watch_until = None;
+                }
                 let _ = reply.send(());
             }
             Request::WatchLevels(on, reply) => {
@@ -726,6 +787,43 @@ mod tests {
     }
 
     #[test]
+    fn log_lines_are_served_on_request_and_pushed_only_while_watched() {
+        let log = crate::logbuf::LogBuffer::default();
+        let (d, _) = saved_rig("log");
+        let mut d = d.with_log(log.clone());
+        log.push(1, "INFO", "before".into());
+        assert!(d.log_to_send(0).is_none(), "nobody asked");
+
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        d.request(Request::GetLog(0, "info".into(), tx), 0);
+        let backlog: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(backlog[0]["text"], "before");
+
+        let watch = |d: &mut Daemon<FakeGraph>, on, now| {
+            let (tx, mut rx) = tokio::sync::oneshot::channel();
+            d.request(Request::WatchLog(on, tx), now);
+            rx.try_recv().unwrap();
+        };
+        watch(&mut d, true, 1_000);
+        assert!(
+            d.log_to_send(1_050).is_none(),
+            "the backlog is not sent again"
+        );
+        log.push(2, "WARN", "after".into());
+        let sent = d.log_to_send(1_100).expect("a new line");
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].text, "after");
+        assert!(d.log_to_send(1_150).is_none(), "each line is sent once");
+
+        log.push(3, "INFO", "late".into());
+        assert!(d.log_to_send(31_001).is_none(), "the lease ran out");
+        watch(&mut d, true, 40_000);
+        watch(&mut d, false, 40_100);
+        log.push(4, "INFO", "unseen".into());
+        assert!(d.log_to_send(40_200).is_none(), "stopped on request");
+    }
+
+    #[test]
     fn a_refused_setting_leaves_the_file_exactly_as_it_was() {
         let (mut d, file) = saved_rig("refused");
         let before = std::fs::read(&file).unwrap();
@@ -781,6 +879,46 @@ mod tests {
         let c = saved(&file);
         assert_eq!(c.active_profile, "ops");
         assert_eq!(c.profiles.len(), 3);
+    }
+
+    #[test]
+    fn reordering_chats_and_the_default_target_are_saved_and_live() {
+        let (mut d, file) = saved_rig("reorder");
+        let order = vec!["discord".to_owned(), "mumble".to_owned()];
+        ask(&mut d, |r| {
+            Request::SetPriority("ops".into(), order.clone(), r)
+        })
+        .unwrap();
+        ask(&mut d, |r| {
+            Request::SetDefaultTarget("ops".into(), "mumble".into(), r)
+        })
+        .unwrap();
+        let c = files::parse_config(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(c.profiles[0].priority, order);
+        assert_eq!(c.profiles[0].default_target, "mumble");
+        assert_eq!(
+            d.config.profiles[0].priority, order,
+            "the running daemon follows"
+        );
+
+        let before = std::fs::read(&file).unwrap();
+        assert!(
+            ask(&mut d, |r| Request::SetPriority(
+                "ops".into(),
+                vec!["mumble".into()],
+                r
+            ))
+            .is_err()
+        );
+        assert!(
+            ask(&mut d, |r| Request::SetDefaultTarget(
+                "ops".into(),
+                "spotify".into(),
+                r
+            ))
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), before);
     }
 
     #[test]
