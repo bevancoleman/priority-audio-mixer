@@ -232,6 +232,7 @@ watch for the daemon's own mistakes, and the daemon already logs those.
 | T111 | Right click the tray icon. | Menu: Show/Hide the window, Pause ducking (ticked while paused), one Profile entry per profile with the active one ticked, Quit. Pausing or switching a profile there is reflected in the window and `pamctl status`. **Quit** ends the window process; `pamd` keeps ducking. |
 | T112 | Turn **Keep running in the tray** off in Settings, then close the window. | The tray icon goes away and closing the window quits it. Turn it on again and the icon returns. |
 | T113 | Run it where there is no tray (a session with no status-notifier host). Close the window. | It quits rather than hiding where it cannot be reached. |
+| T116 | With the window open (or hidden in the tray), start the app again from the application menu or with `pam-gui`. | No second window appears: the first one is shown and brought to the front, and the second process exits at once. After you quit the window, starting it again opens a window as normal. (Launches with options, such as `--page`, are not held to one window.) |
 | T34 | Type, then speak, adjusting `speech_start` and `speech_min_ms` with `pamctl set` until typing is ignored and your voice is not. | Each change takes effect on the next sound. Keep `pamctl levels` open in a second terminal and the markers move as you `set`. |
 
 Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`, `release_ms`,

@@ -110,6 +110,15 @@ Kirigami.ApplicationWindow {
         onObjectRemoved: (index, object) => trayMenu.removeItem(object)
     }
 
+    // A second launch asks this window to show itself instead of opening another.
+    Connections {
+        target: backend
+        function onRaiseSeqChanged() {
+            console.info("shown by another launch")
+            root.showWindow()
+        }
+    }
+
     // Closing hides the window into the tray, unless that is turned off or there is no tray.
     onClosing: close => {
         if (prefs.closeToTray && root.trayUsable && !root.quitting) {
