@@ -722,6 +722,9 @@ fn render_apps(s: &Status) -> String {
                 (None, None) => String::new(),
             };
             let _ = writeln!(out, "  {:<24} {} stream(s)   {how}", o.label, o.streams);
+            if let (Some(role), Some(reason)) = (&o.suggested_role, &o.reason) {
+                let _ = writeln!(out, "      looks like a {role} ({reason})");
+            }
         }
     }
     out
@@ -796,6 +799,9 @@ mod tests {
             name: None,
             icon: None,
             streams: 2,
+            pids: vec![],
+            suggested_role: Some("game".into()),
+            reason: Some("Steam game".into()),
         });
         let text = render_apps(&s);
         let line = |id: &str| text.lines().find(|l| l.starts_with(id)).unwrap().to_owned();
@@ -805,6 +811,7 @@ mod tests {
             text.contains("2 stream(s)   --binary StarCitizen.exe"),
             "{text}"
         );
+        assert!(text.contains("looks like a game (Steam game)"), "{text}");
         assert!(
             !render_apps(&status()).contains("add-app"),
             "nothing unclaimed, nothing said"
