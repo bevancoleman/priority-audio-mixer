@@ -249,6 +249,26 @@ The wireframes are text so an agent can read them exactly. They show layout and 
 5. **Problems come to the user.** Findings from the setup check appear as `InlineMessage` banners on the page they belong to, plus a badge on the tray icon.
 6. **Daemon is the source of truth.** The GUI never edits the config file. It sends D-Bus calls and redraws from signals, so two GUI windows and the file watcher always agree.
 
+### Requirements from testing the first window
+
+1. **More visual, with drag and drop.** Rows become cards with the app icon, a live level meter that moves with the sound, and the ducked amount drawn as a bar that visibly shrinks. Priority is set by dragging: drag a chat card up or down to reorder voice priority; drag a stray app from "Other apps" onto a role (Voice, Game, Media) to assign it; drag a card to the Talk target to make it the default. Every drop applies live and offers Undo, like all other changes. Keyboard users get the same moves from a context menu (Move up, Move down, Make this a game).
+2. **Apps that are set up but not shown.** An "All set-up apps" view lists every app in the config, including ones that are not running and ones that are not in the active profile, with where each is used (which profiles, which role, which priority) and a way to edit or remove it. Dimmed cards on the Now page are only the ones in the active profile.
+3. **Profiles can be added, cloned, renamed and deleted** from the window and `pamctl`. The daemon owns this (D-Bus `CreateProfile`, `CloneProfile`, `RenameProfile`, `DeleteProfile`, edited with `toml_edit` so comments survive). It refuses to delete the last profile, and deleting the active one switches to another first. A clone copies priority, ducking and detection settings, and hotkeys that are specific to the profile.
+4. **Detecting games** (see "Finding games" below).
+5. **Real icons.** Cards show the app's own icon instead of a generic one: the icon named in the app's desktop entry or the stream's `application.icon_name`, and for a Steam game its library icon from Steam's local cache (`appcache/librarycache`). The daemon resolves the name and the GUI loads it from the icon theme or the file, falling back to the role icon, so a missing icon is never an error.
+
+### Finding games
+
+A game does not announce itself to PipeWire, so detection uses several signals, strongest first, and the first that fires gives the stream the `game` role:
+
+1. **Steam**: the stream's process (or an ancestor) has `SteamAppId` or `STEAM_COMPAT_APP_ID` in its environment. Covers Helldivers 2 and any other Steam title, including under Proton, and gives the game's real name from Steam's app manifest.
+2. **GameMode**: the process has registered with `gamemoded` (D-Bus `com.feralinteractive.GameMode`), which Lutris, Heroic, Steam launch options and many launchers do.
+3. **Wine or Proton**: the stream's binary is `wine*-preloader` or ends in `.exe`. This catches Star Citizen from Lutris or the RSI launcher even when Steam is not involved.
+4. **Gamescope**, or a desktop file with `Categories=Game`.
+5. **Named rules** for the rest (Minecraft runs as `java`, so it needs a rule on the stream name or the window class, and a launcher such as Prism sets its own).
+
+Detection only suggests: a found game appears as a "New game found: Star Citizen. Treat as Game?" card, so a launcher or a browser is never ducked by mistake. What each of these games really reports is checked with the M0.7 spike before the rules are written.
+
 ### Window structure
 
 A Kirigami `ApplicationWindow` with a `GlobalDrawer` holding five pages: Now, Apps, Hotkeys, Profiles, Setup check. A header action opens Settings (start at login, notifications, fade times). On a narrow window the drawer collapses to a hamburger menu.
