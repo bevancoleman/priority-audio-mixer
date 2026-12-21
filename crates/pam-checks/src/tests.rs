@@ -35,6 +35,7 @@ fn healthy() -> Inputs {
         default_microphone: Some(true),
         other_tools: vec![],
         muted_microphones: vec![],
+        unreachable_microphone: None,
     }
 }
 

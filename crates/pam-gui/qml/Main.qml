@@ -84,7 +84,7 @@ Kirigami.ApplicationWindow {
             }
             Platform.MenuSeparator {}
             Platform.MenuItem {
-                text: "Pause ducking"
+                text: "Pause the mixer"
                 checkable: true
                 checked: root.status ? root.status.paused : false
                 enabled: backend.connected
@@ -98,7 +98,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // One entry per profile, after "Pause ducking" and before the last separator.
+    // One entry per profile, after "Pause the mixer" and before the last separator.
     Instantiator {
         model: root.status && root.status.profiles ? root.status.profiles : []
         delegate: Platform.MenuItem {

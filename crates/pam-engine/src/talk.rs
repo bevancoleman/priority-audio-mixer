@@ -163,12 +163,12 @@ impl HotkeyStack {
 
 /// Whether the capture streams of `chat` should be muted (rules 1 and 5).
 ///
-/// Everything but the target is muted, but only when the target is really there to take over:
-/// if the target has no capture stream, muting the others would leave the user with no
-/// microphone at all.
+/// Everything but the target is muted, whether or not the target is there. If the target has no
+/// capture stream (Discord open but not in a voice channel, say) nobody hears the user, which
+/// is better than a different chat quietly taking the microphone.
 #[must_use]
-pub fn capture_muted(chat: &str, target: &str, target_running: bool, mute_all: bool) -> bool {
-    mute_all || (target_running && chat != target)
+pub fn capture_muted(chat: &str, target: &str, mute_all: bool) -> bool {
+    mute_all || chat != target
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -425,12 +425,12 @@ mod tests {
     #[test]
     fn capture_mute_rules() {
         // Rule 1: the others are muted, the target is not.
-        assert!(capture_muted("discord", "mumble", true, false));
-        assert!(!capture_muted("mumble", "mumble", true, false));
-        // D2: target not running, nobody is muted.
-        assert!(!capture_muted("discord", "mumble", false, false));
+        assert!(capture_muted("discord", "mumble", false));
+        assert!(!capture_muted("mumble", "mumble", false));
+        // D2: the target is not there, the others are still muted. Nobody hears the user.
+        // (Whether the target is there makes no difference to the rule.)
         // Mute-all wins over everything.
-        assert!(capture_muted("mumble", "mumble", true, true));
+        assert!(capture_muted("mumble", "mumble", true));
     }
 
     const S: StreamId = StreamId(7);

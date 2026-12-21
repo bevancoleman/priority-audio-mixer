@@ -131,7 +131,7 @@ Kirigami.ScrollablePage {
 
     actions: [
         Kirigami.Action {
-            text: page.status && page.status.paused ? "Resume ducking" : "Pause ducking"
+            text: page.status && page.status.paused ? "Resume the mixer" : "Pause the mixer"
             icon.name: page.status && page.status.paused ? "media-playback-start" : "media-playback-pause"
             enabled: page.status !== null
             onTriggered: page.backend.setPaused(!page.status.paused)
@@ -369,6 +369,22 @@ Kirigami.ScrollablePage {
         // More space between sections than inside one, so a heading reads as belonging to the
         // cards under it.
         spacing: Kirigami.Units.largeSpacing * 2
+
+        // Off means off: nothing is ducked and no microphone is switched. It is also saved, so
+        // it is easy to forget, which is why this is hard to miss.
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.status !== null && page.status.paused
+            type: Kirigami.MessageType.Warning
+            text: "Priority Audio Mixer is paused. Nothing is being ducked and no microphone is being switched, so every chat can hear you. It stays paused until you resume it, even after a restart."
+            actions: [
+                Kirigami.Action {
+                    text: "Resume"
+                    icon.name: "media-playback-start"
+                    onTriggered: page.backend.setPaused(false)
+                }
+            ]
+        }
 
         Kirigami.InlineMessage {
             id: daemonDown

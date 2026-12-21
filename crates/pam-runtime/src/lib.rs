@@ -176,7 +176,7 @@ impl<G: Graph> Runtime<G> {
             gave_up: HashSet::new(),
             warned_ambiguous: HashSet::new(),
             ambiguous: HashMap::new(),
-            paused: false,
+            paused: config.paused,
             speaking: HashSet::new(),
             last_target: String::new(),
             known: HashMap::new(),
@@ -280,9 +280,13 @@ impl<G: Graph> Runtime<G> {
         self.tracker.base(id)
     }
 
-    /// Ducking on or off (E7). Off lets everything fade back to base and ignores triggers.
-    pub const fn set_paused(&mut self, paused: bool) {
-        self.paused = paused;
+    /// The mixer on or off (E7). Off lets everything fade back to base, ignores triggers and
+    /// gives every microphone back, so the app does nothing at all.
+    pub fn set_paused(&mut self, paused: bool) {
+        if self.paused != paused {
+            self.paused = paused;
+            self.apply_mutes();
+        }
     }
 
     /// Whether ducking is paused.
@@ -630,6 +634,10 @@ impl<G: Graph> Runtime<G> {
         }
         // An edit to `active_profile` is a request to switch. Otherwise the profile in use stays,
         // unless the edit removed it.
+        // Likewise an edit to `paused` is a request, and otherwise the state in use stays.
+        if config.paused != self.config.paused {
+            self.paused = config.paused;
+        }
         let switched = config.active_profile != self.config.active_profile;
         if switched || !config.profiles.iter().any(|p| p.id == self.base_profile) {
             self.base_profile.clone_from(&config.active_profile);
@@ -728,14 +736,12 @@ impl<G: Graph> Runtime<G> {
     #[must_use]
     pub fn chats_muted_by_others(&self) -> Vec<String> {
         let target = self.stack.target(&self.profile.default_target).to_owned();
-        let running = self.is_running(&target);
         let mute_all = self.stack.mute_all();
         let mut chats: Vec<String> = self
             .captures
             .iter()
             .filter(|(id, m)| {
-                self.mutes.muted_by_others(**id)
-                    && !self.mic_should_mute(&m.app, &target, running, mute_all)
+                self.mutes.muted_by_others(**id) && !self.mic_should_mute(&m.app, &target, mute_all)
             })
             .map(|(_, m)| m.app.clone())
             .collect();
@@ -809,12 +815,28 @@ impl<G: Graph> Runtime<G> {
     /// Whether `chat`'s capture streams should be muted now: the talk-target rule, except that a
     /// chat the profile leaves alone is not muted just because it is not the target. The "mute
     /// all" key still mutes it, since that is a privacy action.
-    fn mic_should_mute(&self, chat: &str, target: &str, running: bool, mute_all: bool) -> bool {
+    fn mic_should_mute(&self, chat: &str, target: &str, mute_all: bool) -> bool {
+        if self.paused {
+            return false;
+        }
         if mute_all {
             return true;
         }
-        !self.profile.leave_alone.iter().any(|a| a == chat)
-            && capture_muted(chat, target, running, false)
+        !self.profile.leave_alone.iter().any(|a| a == chat) && capture_muted(chat, target, false)
+    }
+
+    /// The talk target, when it is not there to take the microphone (no capture stream, so not
+    /// in a voice channel) and that leaves chats muted with nobody to hear you. `None` while all
+    /// is as it should be, paused, or when the mute-all key is the reason.
+    #[must_use]
+    pub fn missing_target(&self) -> Option<&str> {
+        let target = self.stack.target(&self.profile.default_target);
+        let muted_for_it = self
+            .captures
+            .values()
+            .any(|m| self.mic_should_mute(&m.app, target, false));
+        (!self.paused && !self.stack.mute_all() && !self.is_running(target) && muted_for_it)
+            .then_some(target)
     }
 
     /// Mute and unmute capture streams to match the talk target (rules 1, 4, 5).
@@ -824,17 +846,11 @@ impl<G: Graph> Runtime<G> {
             tracing::info!("talk target is now `{target}`");
             self.last_target.clone_from(&target);
         }
-        let running = self.is_running(&target);
         let mute_all = self.stack.mute_all();
         let mut ids: Vec<(StreamId, bool)> = self
             .captures
             .iter()
-            .map(|(id, m)| {
-                (
-                    *id,
-                    self.mic_should_mute(&m.app, &target, running, mute_all),
-                )
-            })
+            .map(|(id, m)| (*id, self.mic_should_mute(&m.app, &target, mute_all)))
             .collect();
         ids.sort_by_key(|(id, _)| *id);
         for (id, mute) in ids {

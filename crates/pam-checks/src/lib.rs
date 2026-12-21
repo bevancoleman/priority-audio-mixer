@@ -190,6 +190,9 @@ pub struct Inputs {
     /// Chats that should hear the microphone, whose stream someone else has kept muted for a
     /// while, while the user was heard speaking (S15).
     pub muted_microphones: Vec<MutedMicrophone>,
+    /// The chat the microphone is meant to go to when it is not in a voice channel, once the
+    /// user has been heard speaking with nobody to hear them (S16).
+    pub unreachable_microphone: Option<MutedMicrophone>,
 }
 
 const EVDEV_STEPS: &str = "Add yourself to the `input` group with `sudo usermod -aG input $USER`, then log out and back in.";
@@ -209,6 +212,7 @@ pub fn evaluate(inputs: &Inputs) -> Vec<Finding> {
     s13_microphone(inputs, &mut out);
     s14_other_tools(inputs, &mut out);
     s15_muted_microphones(inputs, &mut out);
+    s16_unreachable_microphone(inputs, &mut out);
     out
 }
 
@@ -497,6 +501,23 @@ fn s15_muted_microphones(i: &Inputs, out: &mut Vec<Finding>) {
                 ),
             )
             .fix(Fix::Unmute(chat.id.clone()))
+            .about(&chat.id),
+        );
+    }
+}
+
+fn s16_unreachable_microphone(i: &Inputs, out: &mut Vec<Finding>) {
+    if let Some(chat) = &i.unreachable_microphone {
+        out.push(
+            Finding::new(
+                "S16",
+                Severity::Warn,
+                "Nobody can hear you",
+                format!(
+                    "Your microphone is going to {}, which is not in a voice channel, so every chat's microphone is muted. Join its channel, or drag another chat onto the microphone card.",
+                    chat.label
+                ),
+            )
             .about(&chat.id),
         );
     }

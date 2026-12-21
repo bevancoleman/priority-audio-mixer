@@ -304,6 +304,9 @@ pub struct Config {
     pub version: u32,
     /// Id of the active profile.
     pub active_profile: String,
+    /// The mixer is switched off: no ducking, no microphone switching. Kept across restarts.
+    #[serde(default)]
+    pub paused: bool,
     /// Apps.
     #[serde(default)]
     pub apps: Vec<AppConfig>,
