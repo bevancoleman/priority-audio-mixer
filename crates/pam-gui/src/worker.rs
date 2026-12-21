@@ -1,7 +1,11 @@
 //! The thread that talks to the daemon. It polls the status, listens for levels, runs the
 //! commands QML sends, and reconnects when the daemon goes away and comes back.
 
-use std::{collections::BTreeMap, pin::Pin, time::Duration};
+use std::{
+    collections::BTreeMap,
+    pin::Pin,
+    time::{Duration, Instant},
+};
 
 use cxx_qt_lib::QString;
 use futures_util::StreamExt;
@@ -100,6 +104,43 @@ async fn run(ui: Ui, mut commands: UnboundedReceiver<Command>) {
 }
 
 /// One connection to the daemon, until it fails.
+/// The daemon stops sending the microphone level when there is no microphone to read, so a
+/// level that has gone quiet means "no reading", not "silence".
+fn forget_stale_mic(ui: &Ui, mic_at: &mut Option<Instant>) {
+    if mic_at.is_some_and(|t| t.elapsed() > Duration::from_secs(1)) {
+        *mic_at = None;
+        show(ui, |mut b| b.as_mut().set_mic_live(false));
+    }
+}
+
+/// Hand the chats' levels to the window.
+fn show_levels(ui: &Ui, message: &zbus::Message) {
+    if let Ok((peaks,)) = message.body().deserialize::<(Vec<(String, f64)>,)>() {
+        let map: BTreeMap<String, f64> = peaks.into_iter().collect();
+        let text = serde_json::to_string(&map).unwrap_or_default();
+        show(ui, move |mut b| {
+            b.as_mut().set_levels_json(QString::from(&text));
+            let next = b.levels_seq().wrapping_add(1);
+            b.as_mut().set_levels_seq(next);
+        });
+    }
+}
+
+/// Hand the microphone's level to the window. False if the message could not be read.
+fn show_mic_level(ui: &Ui, message: &zbus::Message) -> bool {
+    let Ok((peak,)) = message.body().deserialize::<(f64,)>() else {
+        return false;
+    };
+    // Thousandths, clamped, so the cast cannot overflow or go negative.
+    #[allow(clippy::cast_possible_truncation)]
+    let permille = (peak.clamp(0.0, 1.0) * 1000.0).round() as i32;
+    show(ui, move |mut b| {
+        b.as_mut().set_mic_permille(permille);
+        b.as_mut().set_mic_live(true);
+    });
+    true
+}
+
 async fn session(ui: &Ui, commands: &mut UnboundedReceiver<Command>) -> Result<(), String> {
     let conn = Connection::session()
         .await
@@ -111,6 +152,13 @@ async fn session(ui: &Ui, commands: &mut UnboundedReceiver<Command>) -> Result<(
         .receive_signal("Levels")
         .await
         .map_err(|e| e.to_string())?;
+    let mut mic_levels = proxy
+        .receive_signal("MicLevel")
+        .await
+        .map_err(|e| e.to_string())?;
+    // When the microphone level last arrived. The daemon stops sending it when there is no
+    // microphone, so a quiet signal means "no reading", not "silence".
+    let mut mic_at: Option<Instant> = None;
     let mut log_lines = proxy
         .receive_signal("LogLines")
         .await
@@ -131,18 +179,14 @@ async fn session(ui: &Ui, commands: &mut UnboundedReceiver<Command>) -> Result<(
                 });
             }
             _ = findings.tick() => {
+                forget_stale_mic(ui, &mut mic_at);
                 let text: String = proxy.call("GetFindings", &()).await.map_err(|e| daemon_gone(&e))?;
                 show(ui, move |b| b.set_findings_json(QString::from(&text)));
             }
-            Some(message) = levels.next() => {
-                if let Ok((peaks,)) = message.body().deserialize::<(Vec<(String, f64)>,)>() {
-                    let map: BTreeMap<String, f64> = peaks.into_iter().collect();
-                    let text = serde_json::to_string(&map).unwrap_or_default();
-                    show(ui, move |mut b| {
-                        b.as_mut().set_levels_json(QString::from(&text));
-                        let next = b.levels_seq().wrapping_add(1);
-                        b.as_mut().set_levels_seq(next);
-                    });
+            Some(message) = levels.next() => show_levels(ui, &message),
+            Some(message) = mic_levels.next() => {
+                if show_mic_level(ui, &message) {
+                    mic_at = Some(Instant::now());
                 }
             }
             Some(message) = log_lines.next() => {

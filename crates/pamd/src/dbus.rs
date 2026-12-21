@@ -153,6 +153,13 @@ impl Publisher {
         }
     }
 
+    /// Send the `MicLevel` signal.
+    pub async fn mic_level(&self, peak: f64) {
+        if let Some(iface) = &self.iface {
+            let _ = Control::mic_level(iface.signal_emitter(), peak).await;
+        }
+    }
+
     /// Send the `Levels` signal.
     pub async fn levels(&self, peaks: Vec<(String, f64)>) {
         if let Some(iface) = &self.iface {
@@ -421,6 +428,11 @@ impl Control {
     /// The peak level of each chat, as the speech detector sees it (0 to 1).
     #[zbus(signal)]
     async fn levels(emitter: &SignalEmitter<'_>, peaks: Vec<(String, f64)>) -> zbus::Result<()>;
+
+    /// The peak level of the microphone (0 to 1), sent with `Levels` while someone is watching.
+    /// It is your own voice, where `Levels` is what the chats play to you.
+    #[zbus(signal)]
+    async fn mic_level(emitter: &SignalEmitter<'_>, peak: f64) -> zbus::Result<()>;
 
     /// Pause ducking (and put volumes back) or resume it.
     async fn set_paused(&self, paused: bool) -> fdo::Result<()> {
