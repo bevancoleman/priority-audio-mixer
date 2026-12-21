@@ -2,6 +2,7 @@
 
 mod daemon;
 mod dbus;
+mod detect;
 mod files;
 mod logbuf;
 mod system;

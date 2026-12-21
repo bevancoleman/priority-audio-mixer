@@ -43,6 +43,15 @@ pub struct OtherStream {
     pub icon: Option<String>,
     /// How many of its streams are playing.
     pub streams: usize,
+    /// Process ids of the streams, for the daemon to look at.
+    #[serde(default)]
+    pub pids: Vec<u32>,
+    /// A role the daemon thinks it should have (`game`), and why, in words.
+    #[serde(default)]
+    pub suggested_role: Option<String>,
+    /// Why that role is suggested, for example "Steam game".
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 /// A profile a client can switch to.

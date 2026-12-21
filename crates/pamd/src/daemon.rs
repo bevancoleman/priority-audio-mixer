@@ -33,6 +33,9 @@ pub struct Daemon<G: Graph> {
     /// Apps whose program is running, found by looking at the process list now and then.
     running_apps: HashSet<String>,
     running_scan_at: Option<u64>,
+    /// What the daemon makes of each unclaimed program, by the key `Status` gives it.
+    detections: std::collections::HashMap<String, crate::detect::Detected>,
+    steam_dirs: Vec<PathBuf>,
     log_sent: u64,
     log: crate::logbuf::LogBuffer,
     registration: Registration,
@@ -72,6 +75,8 @@ impl<G: Graph> Daemon<G> {
             log_watch_until: None,
             running_apps: HashSet::new(),
             running_scan_at: None,
+            detections: std::collections::HashMap::new(),
+            steam_dirs: crate::detect::steam_dirs(),
             log_sent: 0,
             log: crate::logbuf::LogBuffer::default(),
             registration: Registration::default(),
@@ -297,6 +302,7 @@ impl<G: Graph> Daemon<G> {
         {
             self.running_scan_at = Some(now_ms);
             self.note_running_programs(&system::running_programs());
+            self.note_detections(Path::new("/proc"), now_ms);
         }
         for finding in self.runtime.tick(now_ms) {
             log_finding(&finding);
@@ -341,7 +347,36 @@ impl<G: Graph> Daemon<G> {
         for app in &mut status.apps {
             app.running |= self.running_apps.contains(&app.id);
         }
+        for other in &mut status.others {
+            if let Some(found) = self.detections.get(&other.key) {
+                other.suggested_role = Some(found.role.to_owned());
+                other.reason = Some(found.reason.clone());
+                if let Some(label) = &found.label {
+                    other.label.clone_from(label);
+                }
+            }
+        }
         status
+    }
+
+    /// Decide which of the unclaimed programs look like games, by looking at their processes
+    /// under `proc`.
+    fn note_detections(&mut self, proc: &Path, now_ms: u64) {
+        self.detections = self
+            .runtime
+            .status(now_ms)
+            .others
+            .iter()
+            .filter_map(|o| {
+                let found = o.pids.iter().find_map(|pid| {
+                    crate::detect::detect(proc, Some(*pid), o.binary.as_deref(), &self.steam_dirs)
+                });
+                let found = found.or_else(|| {
+                    crate::detect::detect(proc, None, o.binary.as_deref(), &self.steam_dirs)
+                })?;
+                Some((o.key.clone(), found))
+            })
+            .collect();
     }
 
     /// Remember which apps have a program running, from the process names in `programs`.
@@ -960,6 +995,60 @@ mod tests {
             .is_err()
         );
         assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn a_steam_game_among_the_unclaimed_programs_is_suggested_with_its_name() {
+        let (mut d, _) = saved_rig("detect");
+        let root = std::env::temp_dir().join(format!("pamd-daemon-detect-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let pid = 4_000_000_000_u32;
+        std::fs::create_dir_all(root.join("proc").join(pid.to_string())).unwrap();
+        std::fs::write(
+            root.join("proc").join(pid.to_string()).join("environ"),
+            "SteamAppId=553850\0HOME=/x",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("steamapps")).unwrap();
+        std::fs::write(
+            root.join("steamapps/appmanifest_553850.acf"),
+            "\"AppState\"\n{\n\t\"name\"\t\t\"HELLDIVERS 2\"\n}\n",
+        )
+        .unwrap();
+        d.steam_dirs = vec![root.join("steamapps")];
+        d.runtime().graph().add_stream(
+            Direction::Playback,
+            StreamProps {
+                binary: Some("helldivers2".into()),
+                name: Some("helldivers2".into()),
+                pid: Some(pid),
+                ..StreamProps::default()
+            },
+            1.0,
+            false,
+        );
+        d.runtime().graph().add_stream(
+            Direction::Playback,
+            StreamProps {
+                binary: Some("firefox".into()),
+                ..StreamProps::default()
+            },
+            1.0,
+            false,
+        );
+        d.step(50);
+        d.note_detections(&root.join("proc"), 50);
+
+        let others = d.status(50).others;
+        let game = others.iter().find(|o| o.key == "helldivers2").unwrap();
+        assert_eq!(game.suggested_role.as_deref(), Some("game"));
+        assert_eq!(game.reason.as_deref(), Some("Steam game"));
+        assert_eq!(game.label, "HELLDIVERS 2", "named from Steam's manifest");
+        let browser = others.iter().find(|o| o.key == "firefox").unwrap();
+        assert_eq!(
+            browser.suggested_role, None,
+            "nothing says a browser is a game"
+        );
     }
 
     #[test]

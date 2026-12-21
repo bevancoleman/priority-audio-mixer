@@ -585,11 +585,20 @@ Kirigami.ScrollablePage {
                                     Layout.fillWidth: true
                                 }
                                 QQC2.Label {
-                                    text: stray.modelData.streams + (stray.modelData.streams === 1 ? " stream" : " streams") + " playing, not managed"
+                                    text: stray.modelData.suggested_role
+                                        ? "Looks like a " + stray.modelData.suggested_role + ": " + stray.modelData.reason
+                                        : stray.modelData.streams + (stray.modelData.streams === 1 ? " stream" : " streams") + " playing, not managed"
                                     color: Kirigami.Theme.disabledTextColor
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
+                            }
+                            QQC2.Button {
+                                visible: !!stray.modelData.suggested_role
+                                text: "Add as game"
+                                highlighted: true
+                                icon.name: "applications-games"
+                                onClicked: stray.claim(stray.modelData.suggested_role)
                             }
                             QQC2.ToolButton {
                                 text: "Add as…"

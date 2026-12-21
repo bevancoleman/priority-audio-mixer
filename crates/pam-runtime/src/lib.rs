@@ -330,8 +330,14 @@ impl<G: Graph> Runtime<G> {
                     name: props.name.clone(),
                     icon: None,
                     streams: 0,
+                    pids: Vec::new(),
+                    suggested_role: None,
+                    reason: None,
                 });
             group.streams += 1;
+            if let Some(pid) = props.pid.filter(|p| !group.pids.contains(p)) {
+                group.pids.push(pid);
+            }
             group.icon = group.icon.take().or_else(|| props.icon.clone());
         }
         groups.into_values().collect()
