@@ -171,6 +171,11 @@ pub struct ProfileConfig {
     pub duck_while_talking: bool,
     /// Duck levels.
     pub duck: DuckConfig,
+    /// Apps this profile never turns down or mutes when the talk target changes, for example a
+    /// game you want at full volume in a casual profile. Only the "mute all" hotkey still
+    /// mutes a chat.
+    #[serde(default)]
+    pub leave_alone: Vec<String>,
     /// Fade-down time.
     #[serde(default = "default_attack_ms")]
     pub attack_ms: u32,
@@ -204,6 +209,7 @@ impl ProfileConfig {
                 game: self.duck.game,
                 media: self.duck.media,
             },
+            leave_alone: self.leave_alone.clone(),
         }
     }
 }

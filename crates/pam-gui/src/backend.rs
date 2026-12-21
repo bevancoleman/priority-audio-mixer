@@ -81,6 +81,11 @@ pub mod qobject {
         #[cxx_name = "setCues"]
         fn set_cues(self: &Backend, key: &QString, value: &QString);
 
+        /// Have a profile leave an app alone (never turn it down), or stop.
+        #[qinvokable]
+        #[cxx_name = "leaveAlone"]
+        fn leave_alone(self: &Backend, profile: &QString, app: &QString, leave: bool);
+
         #[qinvokable]
         #[cxx_name = "setDefaultTarget"]
         fn set_default_target(self: &Backend, profile: &QString, chat: &QString);
@@ -269,6 +274,14 @@ impl qobject::Backend {
     pub fn set_cues(&self, key: &QString, value: &QString) {
         self.rust()
             .send(Command::SetCues(key.to_string(), value.to_string()));
+    }
+
+    pub fn leave_alone(&self, profile: &QString, app: &QString, leave: bool) {
+        self.rust().send(Command::LeaveAlone(
+            profile.to_string(),
+            app.to_string(),
+            leave,
+        ));
     }
 
     pub fn set_default_target(&self, profile: &QString, chat: &QString) {

@@ -95,7 +95,11 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
-        let config = Config::from_toml(CONFIG).unwrap();
+        Self::with_config(CONFIG)
+    }
+
+    fn with_config(text: &str) -> Self {
+        let config = Config::from_toml(text).unwrap();
         assert_eq!(config.validate(), vec![]);
         Self {
             rt: Runtime::new(FakeGraph::new(), &config),
@@ -560,6 +564,76 @@ fn e4_a_mute_the_user_set_is_not_undone() {
     r.rt.hotkey_released("talk-mumble");
     r.run(100);
     assert!(r.muted(discord));
+}
+
+/// `CONFIG` with the `ops` profile leaving `app` alone.
+fn leaving_alone(app: &str) -> Rig {
+    let text = pam_config::edit::set_leave_alone(CONFIG, "ops", app, true).unwrap();
+    Rig::with_config(&text)
+}
+
+#[test]
+fn an_app_the_profile_leaves_alone_is_not_ducked_but_the_others_still_are() {
+    let mut r = leaving_alone("game");
+    let [discord, mumble, game, music] = [
+        r.play("discord", 1.0),
+        r.play("mumble", 1.0),
+        r.play("mygame", 1.0),
+        r.play("spotify", 1.0),
+    ];
+    r.run(100);
+    r.rt.graph().level(mumble, 0.5);
+    r.run(600);
+    assert!(near(r.volume(game), 1.0), "left alone");
+    assert!(near(r.volume(discord), 0.35));
+    assert!(near(r.volume(music), 0.20));
+    assert_eq!(
+        r.rt.status(r.now).leave_alone,
+        ["game"],
+        "the status says so"
+    );
+}
+
+#[test]
+fn a_chat_left_alone_keeps_its_volume_and_microphone_but_still_ducks_the_others() {
+    let mut r = leaving_alone("mumble");
+    let [discord, mumble, game, _] = [
+        r.play("discord", 1.0),
+        r.play("mumble", 1.0),
+        r.play("mygame", 1.0),
+        r.play("spotify", 1.0),
+    ];
+    let (mic_d, mic_m) = (r.mic("discord"), r.mic("mumble"));
+    r.run(100);
+    // Discord is the target, so Mumble's microphone would normally be muted. It is not.
+    assert!(!r.muted(mic_d));
+    assert!(!r.muted(mic_m), "left alone");
+    // It still counts as the speaker that ducks the rest.
+    r.rt.graph().level(mumble, 0.5);
+    r.run(600);
+    assert!(near(r.volume(mumble), 1.0));
+    assert!(near(r.volume(discord), 0.35));
+    assert!(near(r.volume(game), 0.30));
+}
+
+#[test]
+fn mute_all_still_mutes_a_chat_that_is_left_alone() {
+    let text = pam_config::edit::set_leave_alone(CONFIG, "ops", "mumble", true).unwrap();
+    let text = format!(
+        "{text}\n[[hotkeys]]\nid = \"mute-all\"\nlabel = \"Mute all\"\nmode = \"hold\"\ntrigger = \"F1\"\naction = {{ kind = \"mute-all\" }}\n"
+    );
+    let mut r = Rig::with_config(&text);
+    let _ = r.play("discord", 1.0);
+    let _ = r.play("mumble", 1.0);
+    let (mic_d, mic_m) = (r.mic("discord"), r.mic("mumble"));
+    r.run(100);
+    r.press("mute-all");
+    r.run(100);
+    assert!(r.muted(mic_d));
+    assert!(r.muted(mic_m), "privacy wins over leaving it alone");
+    r.rt.hotkey_released("mute-all");
+    r.run(100);
+    assert!(!r.muted(mic_m));
 }
 
 #[test]

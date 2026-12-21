@@ -197,6 +197,9 @@ pub struct Status {
     pub profiles: Vec<ProfileInfo>,
     /// Chat ids, highest priority first, in the profile in effect.
     pub priority: Vec<String>,
+    /// Apps the profile in effect never turns down.
+    #[serde(default)]
+    pub leave_alone: Vec<String>,
     /// The speech detector's settings in the profile in effect.
     pub detection: Detection,
     /// How far, and how fast, other sound is lowered while a chat speaks.

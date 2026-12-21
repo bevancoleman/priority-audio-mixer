@@ -27,6 +27,8 @@ pub enum Command {
     WatchLevels(bool),
     SetPriority(String, Vec<String>),
     SetDefaultTarget(String, String),
+    /// A profile leaves an app alone, or stops: profile, app, whether to leave it alone.
+    LeaveAlone(String, String, bool),
     /// The beep's setting (`enabled` or `volume`) and the new value.
     SetCues(String, String),
     /// Change a hotkey: its id and its fields as JSON.
@@ -199,6 +201,8 @@ fn publish_log(ui: &Ui, log: &[serde_json::Value]) {
 
 /// Run one command. A refusal from the daemon (a bad value, say) is returned as text to show;
 /// a lost daemon is noticed by the next poll.
+// One arm per thing the window can ask for: a flat table, clearer whole than split up.
+#[allow(clippy::too_many_lines)]
 async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
     match command {
         Command::SetProfile(name) => proxy.call("SetProfile", &(name.as_str(),)).await,
@@ -232,6 +236,11 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
         Command::RemoveHotkey(id) => proxy.call("RemoveHotkey", &(id.as_str(),)).await,
         Command::SetCues(key, value) => {
             proxy.call("SetCues", &(key.as_str(), value.as_str())).await
+        }
+        Command::LeaveAlone(profile, app, leave) => {
+            proxy
+                .call("LeaveAlone", &(profile.as_str(), app.as_str(), leave))
+                .await
         }
         Command::SetDefaultTarget(profile, chat) => {
             proxy

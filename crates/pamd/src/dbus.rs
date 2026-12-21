@@ -51,6 +51,8 @@ pub enum Request {
     SetCues(String, String, oneshot::Sender<Result<(), String>>),
     /// Set the chat a profile talks to by default: profile, chat id.
     SetDefaultTarget(String, String, oneshot::Sender<Result<(), String>>),
+    /// Have a profile leave an app alone, or stop: profile, app id, whether to leave it alone.
+    LeaveAlone(String, String, bool, oneshot::Sender<Result<(), String>>),
     /// Add an app: label, role (`chat`, `game` or `media`), program binary, stream name and
     /// Flatpak app id (each may be empty). Replies with its id.
     AddApp(
@@ -325,6 +327,13 @@ impl Control {
     /// Change a setting of the beep that says where the microphone went: `enabled` or `volume`.
     async fn set_cues(&self, key: String, value: String) -> fdo::Result<()> {
         self.ask(|r| Request::SetCues(key, value, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Have a profile leave an app alone (never turn it down), or stop doing so.
+    async fn leave_alone(&self, profile: String, app: String, leave: bool) -> fdo::Result<()> {
+        self.ask(|r| Request::LeaveAlone(profile, app, leave, r))
             .await?
             .map_err(fdo::Error::InvalidArgs)
     }

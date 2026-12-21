@@ -73,6 +73,18 @@ struct EditAppArgs {
     name: Option<String>,
 }
 
+#[derive(Debug, clap::Args)]
+struct LeaveAloneArgs {
+    /// The app's id, as `pamctl apps` shows it.
+    app: String,
+    /// The profile (the one in use if you leave this out).
+    #[arg(long)]
+    profile: Option<String>,
+    /// Stop leaving it alone.
+    #[arg(long)]
+    off: bool,
+}
+
 /// What a hotkey is and does. On `edit`, anything left out stays as it is.
 #[derive(Debug, clap::Args)]
 struct HotkeyFields {
@@ -184,6 +196,9 @@ enum Command {
     /// switch profile).
     #[command(subcommand)]
     Hotkey(HotkeyCommand),
+    /// Have a profile leave an app alone: never turn it down, and (for a chat) not mute its
+    /// microphone when the talk target changes. Only the "mute all" key still mutes it.
+    LeaveAlone(LeaveAloneArgs),
     /// Unmute a chat's microphone, whoever muted it (for the "muted by something else" warning).
     Unmute {
         /// The chat's id, as `pamctl apps` shows it.
@@ -285,6 +300,7 @@ async fn run(command: Command) -> Result<(), String> {
         } => return add_app(&proxy, &label, &role, [binary, name, flatpak]).await,
         Command::EditApp(args) => return edit_app(&proxy, args).await,
         Command::Hotkey(command) => return hotkey(&proxy, command).await,
+        Command::LeaveAlone(args) => return leave_alone(&proxy, args).await,
         Command::Unmute { chat } => return unmute(&proxy, &chat).await,
         Command::RemoveApp { app } => return remove_app(&proxy, &app).await,
         Command::Log { level, follow } => return log(&proxy, &level, follow).await,
@@ -451,6 +467,29 @@ fn render_hotkeys(s: &Status) -> String {
         );
     }
     out
+}
+
+async fn leave_alone(proxy: &Proxy<'_>, args: LeaveAloneArgs) -> Result<(), String> {
+    let LeaveAloneArgs { app, profile, off } = args;
+    let leave = !off;
+    let app = app.as_str();
+    let profile = if let Some(p) = profile {
+        p
+    } else {
+        let text: String = proxy.call("GetState", &()).await.map_err(explain)?;
+        parse(&text)?.profile
+    };
+    proxy
+        .call::<_, _, ()>("LeaveAlone", &(profile.as_str(), app, leave))
+        .await
+        .map_err(explain)?;
+    let verb = if leave {
+        "now leaves"
+    } else {
+        "no longer leaves"
+    };
+    println!("profile `{profile}` {verb} `{app}` alone");
+    Ok(())
 }
 
 async fn remove_app(proxy: &Proxy<'_>, app: &str) -> Result<(), String> {
@@ -979,9 +1018,14 @@ fn render_apps(s: &Status) -> String {
             "streaming audio".to_owned()
         };
         let role = format!("{:?}", a.role).to_lowercase();
+        let note = if s.leave_alone.contains(&a.id) {
+            " (left alone)"
+        } else {
+            ""
+        };
         let _ = writeln!(
             out,
-            "{:<width$}  {role:<6}  {:<7}  {state}",
+            "{:<width$}  {role:<6}  {:<7}  {state}{note}",
             a.id, a.streams
         );
     }
@@ -1028,6 +1072,7 @@ mod tests {
             ducking: pam_runtime::Ducking::default(),
             cues: pam_runtime::Cues::default(),
             ignored: Vec::new(),
+            leave_alone: Vec::new(),
             hotkeys: Vec::new(),
             version: Status::VERSION,
             profile: "ops".into(),

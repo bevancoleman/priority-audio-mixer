@@ -52,6 +52,8 @@ pub struct Profile {
     pub priority: Vec<String>,
     /// Duck levels per role.
     pub duck: DuckLevels,
+    /// Apps this profile never turns down, whoever is speaking.
+    pub leave_alone: Vec<String>,
 }
 
 impl Profile {
@@ -77,7 +79,8 @@ impl Profile {
 /// A source is ducked when any active trigger ranks strictly above it, to the duck level of
 /// the source's own role. A trigger is never ducked by one that ranks below it. Game and media
 /// are never triggers, so ids in `triggers` that are not chats are ignored. Ducking never
-/// mutes, so the result is always above zero when the levels are.
+/// mutes, so the result is always above zero when the levels are. An app the profile leaves
+/// alone is never ducked, though a chat left alone still counts as a trigger while it speaks.
 #[must_use]
 pub fn target_gain<S: BuildHasher>(
     source: &App,
@@ -85,6 +88,9 @@ pub fn target_gain<S: BuildHasher>(
     profile: &Profile,
     triggers: &HashSet<String, S>,
 ) -> f32 {
+    if profile.leave_alone.contains(&source.id) {
+        return 1.0;
+    }
     let source_key = profile.rank_key(source);
     let outranked = apps
         .iter()
@@ -116,6 +122,7 @@ mod tests {
                 game: 0.30,
                 media: 0.20,
             },
+            leave_alone: Vec::new(),
         };
         (apps, profile)
     }

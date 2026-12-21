@@ -43,6 +43,14 @@ pub enum ValidationError {
         /// The offending entry.
         entry: String,
     },
+    /// A profile's `leave_alone` list names an app that does not exist.
+    #[error("profile `{profile}`: leave_alone entry `{entry}` is not an app")]
+    LeaveAloneUnknown {
+        /// Profile id.
+        profile: String,
+        /// The offending entry.
+        entry: String,
+    },
     /// A chat appears twice in a priority list. Equal ranks are not supported.
     #[error("profile `{profile}`: `{entry}` appears more than once in the priority list")]
     PriorityDuplicate {
@@ -179,8 +187,9 @@ impl Config {
         for app in &self.apps {
             validate_matches(app, &mut errs);
         }
+        let all_apps: Vec<&str> = self.apps.iter().map(|a| a.id.as_str()).collect();
         for profile in &self.profiles {
-            validate_profile(profile, &chats, &mut errs);
+            validate_profile(profile, &chats, &all_apps, &mut errs);
         }
         self.validate_hotkeys(&chats, &mut errs);
         if !(self.cues.volume > 0.0 && self.cues.volume <= 1.0) {
@@ -237,8 +246,21 @@ fn validate_matches(app: &AppConfig, errs: &mut Vec<ValidationError>) {
     }
 }
 
-fn validate_profile(p: &ProfileConfig, chats: &[&str], errs: &mut Vec<ValidationError>) {
+fn validate_profile(
+    p: &ProfileConfig,
+    chats: &[&str],
+    apps: &[&str],
+    errs: &mut Vec<ValidationError>,
+) {
     let profile = &p.id;
+    for entry in &p.leave_alone {
+        if !apps.contains(&entry.as_str()) {
+            errs.push(ValidationError::LeaveAloneUnknown {
+                profile: profile.clone(),
+                entry: entry.clone(),
+            });
+        }
+    }
     if !chats.contains(&p.default_target.as_str()) {
         errs.push(ValidationError::BadDefaultTarget {
             profile: profile.clone(),
@@ -431,6 +453,18 @@ action = { kind = "profile", profile = "casual" }
         let mut c = example();
         edit(&mut c);
         c.validate()
+    }
+
+    #[test]
+    fn leave_alone_must_name_real_apps() {
+        let errs = with(|c| c.profiles[0].leave_alone = vec!["discord".into(), "ghost".into()]);
+        assert_eq!(
+            errs,
+            vec![ValidationError::LeaveAloneUnknown {
+                profile: "ops".into(),
+                entry: "ghost".into()
+            }]
+        );
     }
 
     #[test]

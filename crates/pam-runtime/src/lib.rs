@@ -466,6 +466,7 @@ impl<G: Graph> Runtime<G> {
                 })
                 .collect(),
             priority: self.profile.priority.clone(),
+            leave_alone: self.profile.leave_alone.clone(),
             hotkeys: self
                 .config
                 .hotkeys
@@ -734,7 +735,7 @@ impl<G: Graph> Runtime<G> {
             .iter()
             .filter(|(id, m)| {
                 self.mutes.muted_by_others(**id)
-                    && !capture_muted(&m.app, &target, running, mute_all)
+                    && !self.mic_should_mute(&m.app, &target, running, mute_all)
             })
             .map(|(_, m)| m.app.clone())
             .collect();
@@ -805,6 +806,17 @@ impl<G: Graph> Runtime<G> {
         }
     }
 
+    /// Whether `chat`'s capture streams should be muted now: the talk-target rule, except that a
+    /// chat the profile leaves alone is not muted just because it is not the target. The "mute
+    /// all" key still mutes it, since that is a privacy action.
+    fn mic_should_mute(&self, chat: &str, target: &str, running: bool, mute_all: bool) -> bool {
+        if mute_all {
+            return true;
+        }
+        !self.profile.leave_alone.iter().any(|a| a == chat)
+            && capture_muted(chat, target, running, false)
+    }
+
     /// Mute and unmute capture streams to match the talk target (rules 1, 4, 5).
     fn apply_mutes(&mut self) {
         let target = self.stack.target(&self.profile.default_target).to_owned();
@@ -817,7 +829,12 @@ impl<G: Graph> Runtime<G> {
         let mut ids: Vec<(StreamId, bool)> = self
             .captures
             .iter()
-            .map(|(id, m)| (*id, capture_muted(&m.app, &target, running, mute_all)))
+            .map(|(id, m)| {
+                (
+                    *id,
+                    self.mic_should_mute(&m.app, &target, running, mute_all),
+                )
+            })
             .collect();
         ids.sort_by_key(|(id, _)| *id);
         for (id, mute) in ids {

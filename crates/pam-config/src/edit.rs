@@ -374,6 +374,40 @@ pub fn set_priority(text: &str, profile: &str, order: &[String]) -> Result<Strin
     check(doc.to_string())
 }
 
+/// Have `profile` leave `app` alone (never turn it down), or stop doing so.
+///
+/// # Errors
+/// [`EditError::NoProfile`], or [`EditError::Invalid`] if `app` is not an app.
+pub fn set_leave_alone(
+    text: &str,
+    profile: &str,
+    app: &str,
+    leave: bool,
+) -> Result<String, EditError> {
+    let mut doc = parse(text)?;
+    let table = profile_table(&mut doc, profile)?;
+    let mut list: Vec<String> = table
+        .get("leave_alone")
+        .and_then(Item::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    list.retain(|a| a != app);
+    if leave {
+        list.push(app.to_owned());
+    }
+    let array: toml_edit::Array = list.iter().map(String::as_str).collect();
+    if table.contains_key("leave_alone") {
+        replace_value(table, "leave_alone", value(array));
+    } else if !list.is_empty() {
+        table.insert("leave_alone", value(array));
+    }
+    check(doc.to_string())
+}
+
 /// Make `chat` the default talk target of `profile`.
 ///
 /// # Errors
@@ -521,8 +555,10 @@ pub fn delete_app(text: &str, id: &str) -> Result<String, EditError> {
     }
     apps.remove(at);
     for profile in profiles(&mut doc)?.iter_mut() {
-        if let Some(order) = profile.get_mut("priority").and_then(Item::as_array_mut) {
-            order.retain(|v| v.as_str() != Some(id));
+        for list in ["priority", "leave_alone"] {
+            if let Some(order) = profile.get_mut(list).and_then(Item::as_array_mut) {
+                order.retain(|v| v.as_str() != Some(id));
+            }
         }
     }
     check(doc.to_string())
@@ -905,6 +941,45 @@ mod tests {
             target: "discord",
             rpc: false,
         }
+    }
+
+    #[test]
+    fn leaving_an_app_alone_is_saved_per_profile_and_undone_cleanly() {
+        let on = set_leave_alone(DEFAULT_TOML, "casual", "music", true).unwrap();
+        let c = Config::from_toml(&on).unwrap();
+        assert_eq!(profile(&c, "casual").leave_alone, ["music"]);
+        assert_eq!(profile(&c, "ops").leave_alone, Vec::<String>::new());
+        for line in DEFAULT_TOML.lines().filter(|l| l.contains('#')) {
+            assert!(on.contains(line.trim()), "comment lost: {line}");
+        }
+        // Twice is the same as once, and off puts it back as it was.
+        let twice = set_leave_alone(&on, "casual", "music", true).unwrap();
+        assert_eq!(twice, on);
+        let off = set_leave_alone(&on, "casual", "music", false).unwrap();
+        let c = Config::from_toml(&off).unwrap();
+        assert_eq!(profile(&c, "casual").leave_alone, Vec::<String>::new());
+    }
+
+    #[test]
+    fn leaving_alone_an_app_that_is_not_there_or_in_a_profile_that_is_not_there_is_refused() {
+        assert!(matches!(
+            set_leave_alone(DEFAULT_TOML, "casual", "nope", true),
+            Err(EditError::Invalid(_))
+        ));
+        assert!(matches!(
+            set_leave_alone(DEFAULT_TOML, "nope", "music", true),
+            Err(EditError::NoProfile(_))
+        ));
+    }
+
+    #[test]
+    fn removing_an_app_takes_it_out_of_every_leave_alone_list() {
+        let on = set_leave_alone(DEFAULT_TOML, "casual", "music", true).unwrap();
+        let on = set_leave_alone(&on, "ops", "music", true).unwrap();
+        let gone = delete_app(&on, "music").unwrap();
+        let c = Config::from_toml(&gone).unwrap();
+        assert!(c.profiles.iter().all(|p| p.leave_alone.is_empty()));
+        assert_eq!(c.validate(), vec![]);
     }
 
     #[test]

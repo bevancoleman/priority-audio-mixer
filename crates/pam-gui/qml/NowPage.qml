@@ -85,6 +85,26 @@ Kirigami.ScrollablePage {
         }
     }
 
+    // `--selftest-alone` makes the call the menu item makes, then reports what the window sees.
+    Timer {
+        running: Qt.application.arguments.indexOf("--selftest-alone") >= 0
+        interval: 1500
+        onTriggered: {
+            page.backend.leaveAlone(page.status.profile, "music", true)
+            reportAlone.start()
+        }
+    }
+    Timer {
+        id: reportAlone
+        interval: 1000
+        onTriggered: console.log("alone: " + JSON.stringify(page.status.leave_alone) + " music=" + page.isAlone("music"))
+    }
+
+    // Whether the profile in effect leaves this app alone (never turns it down).
+    function isAlone(id) {
+        return !!status && (status.leave_alone || []).indexOf(id) >= 0
+    }
+
     // Move a chat to a new place in the voice order.
     function moveChat(id, to) {
         const order = chatIds.slice()
@@ -609,7 +629,7 @@ Kirigami.ScrollablePage {
                                     Item { Layout.fillWidth: true }
                                 }
                                 QQC2.Label {
-                                    text: slot.app ? "Voice " + (slot.index + 1) + "  ·  " + Format.stateText(slot.app, page.status.paused) + (card.hasMic ? "  ·  microphone" : "") : ""
+                                    text: slot.app ? "Voice " + (slot.index + 1) + "  ·  " + Format.stateText(slot.app, page.status.paused) + (card.hasMic ? "  ·  microphone" : "") + (page.isAlone(slot.modelData) ? "  ·  left alone" : "") : ""
                                     color: slot.app && slot.app.speaking ? Kirigami.Theme.positiveTextColor
                                          : slot.app && slot.app.gain < 0.995 && slot.app.streams > 0 ? Kirigami.Theme.neutralTextColor
                                          : Qt.alpha(Kirigami.Theme.textColor, 0.7)
@@ -663,6 +683,12 @@ Kirigami.ScrollablePage {
                                     QQC2.MenuItem {
                                         text: "Talk to this by default"
                                         onTriggered: page.backend.setDefaultTarget(page.status.profile, slot.modelData)
+                                    }
+                                    QQC2.MenuItem {
+                                        text: "Leave alone in this profile"
+                                        checkable: true
+                                        checked: page.isAlone(slot.modelData)
+                                        onTriggered: page.backend.leaveAlone(page.status.profile, slot.modelData, checked)
                                     }
                                     QQC2.MenuSeparator { }
                                     QQC2.MenuItem {
@@ -755,7 +781,7 @@ Kirigami.ScrollablePage {
                                 Layout.fillWidth: true
                             }
                             QQC2.Label {
-                                text: other.app ? Format.roleName(other.app.role) + "  ·  " + Format.stateText(other.app, page.status.paused) : ""
+                                text: other.app ? Format.roleName(other.app.role) + "  ·  " + Format.stateText(other.app, page.status.paused) + (page.isAlone(other.modelData) ? "  ·  left alone" : "") : ""
                                 color: other.app && other.app.gain < 0.995 && other.app.streams > 0
                                     ? Kirigami.Theme.neutralTextColor : Qt.alpha(Kirigami.Theme.textColor, 0.7)
                                 elide: Text.ElideRight
@@ -773,6 +799,12 @@ Kirigami.ScrollablePage {
                             onClicked: otherMenu.popup()
                             QQC2.Menu {
                                 id: otherMenu
+                                QQC2.MenuItem {
+                                    text: "Leave alone in this profile"
+                                    checkable: true
+                                    checked: page.isAlone(other.modelData)
+                                    onTriggered: page.backend.leaveAlone(page.status.profile, other.modelData, checked)
+                                }
                                 QQC2.MenuItem {
                                     text: "Edit…"
                                     onTriggered: page.askEditApp(other.modelData)
@@ -831,7 +863,7 @@ Kirigami.ScrollablePage {
                                         implicitHeight: Kirigami.Units.iconSizes.smallMedium
                                     }
                                     QQC2.Label {
-                                        text: small.app ? small.app.label : ""
+                                        text: small.app ? small.app.label + (page.isAlone(small.modelData) ? "  ·  alone" : "") : ""
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
@@ -851,6 +883,12 @@ Kirigami.ScrollablePage {
                                         onClicked: smallMenu.popup()
                                         QQC2.Menu {
                                             id: smallMenu
+                                            QQC2.MenuItem {
+                                                text: "Leave alone in this profile"
+                                                checkable: true
+                                                checked: page.isAlone(small.modelData)
+                                                onTriggered: page.backend.leaveAlone(page.status.profile, small.modelData, checked)
+                                            }
                                             QQC2.MenuItem {
                                                 text: "Edit…"
                                                 onTriggered: page.askEditApp(small.modelData)
