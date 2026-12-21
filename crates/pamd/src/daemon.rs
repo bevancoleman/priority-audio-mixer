@@ -684,7 +684,7 @@ impl<G: Graph> Daemon<G> {
     }
 
     #[cfg(test)]
-    pub fn runtime(&mut self) -> &mut Runtime<G> {
+    pub const fn runtime(&mut self) -> &mut Runtime<G> {
         &mut self.runtime
     }
 

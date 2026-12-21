@@ -448,7 +448,7 @@ mod tests {
     }
 
     #[test]
-    fn steam_itself_and_look_alikes_are_not_games() {
+    fn steam_itself_and_lookalikes_are_not_games() {
         let r = rig("notgames");
         // `0` is what Steam gives programs that are not games, and a value must be a number.
         r.process(300, "SteamAppId=0");

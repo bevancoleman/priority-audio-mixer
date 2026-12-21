@@ -342,9 +342,7 @@ impl<G: Graph> Runtime<G> {
         let mut groups: std::collections::BTreeMap<String, OtherStream> =
             std::collections::BTreeMap::new();
         for info in self.known.values() {
-            if info.direction != pam_engine::Direction::Playback
-                || self.streams.contains_key(&info.id)
-            {
+            if info.direction != Direction::Playback || self.streams.contains_key(&info.id) {
                 continue;
             }
             let props = &info.props;

@@ -18,6 +18,18 @@ cargo test --workspace --locked
 cargo deny check        # cargo install cargo-deny
 ```
 
+CI also runs these, and they are quick to run yourself:
+
+```sh
+typos                                   # spelling; cargo install typos-cli
+cargo machete --with-metadata crates    # unused dependencies; cargo install cargo-machete
+shellcheck scripts/*.sh
+actionlint                              # the workflows
+npx jscpd@5.4.4 crates scripts --config .jscpd.json   # copy-and-paste detection
+```
+
+The window has its own workspace and checks, in `crates/pam-gui` (`cargo clippy --locked --all-targets` and `cargo test --locked`), and `qmllint` on its QML (see the `gui` job in `.github/workflows/ci.yml` for the exact options). Clippy runs with `all` and `pedantic` plus a short list of extra lints, set in `[workspace.lints]` in the root `Cargo.toml` and repeated in `crates/pam-gui/Cargo.toml`; keep the two lists the same. The duplication and coverage jobs only report for now.
+
 ## Dependencies
 
 Declare versions once in `[workspace.dependencies]` in the root `Cargo.toml`. Dependabot opens update pull requests weekly. Patch and minor updates auto-merge when CI passes. Majors, `cxx-qt*` and `pipewire*` need review.

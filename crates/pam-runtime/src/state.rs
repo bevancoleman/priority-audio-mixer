@@ -59,7 +59,7 @@ impl State {
 
     /// Whether there is nothing to recover.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.lowered.is_empty() && self.muted_apps.is_empty()
     }
 
