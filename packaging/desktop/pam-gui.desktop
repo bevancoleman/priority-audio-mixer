@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Priority Audio Mixer
+GenericName=Audio ducking
+Comment=Lower games and music automatically while a voice chat is speaking
+Exec=pam-gui
+Icon=priority-audio-mixer
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;Qt;KDE;
+Keywords=audio;ducking;discord;mumble;voice;volume;pipewire;
+StartupNotify=false

@@ -19,6 +19,8 @@ pub struct Behavior {
     pub lag: u8,
     /// The server is away. Every call fails with [`GraphError::Disconnected`].
     pub disconnected: bool,
+    /// What [`Graph::has_microphone`] says.
+    pub microphone: Option<bool>,
 }
 
 /// One write the engine made, in order.
@@ -181,6 +183,10 @@ impl Graph for FakeGraph {
 
     fn connected(&self) -> bool {
         !self.behavior.disconnected
+    }
+
+    fn has_microphone(&mut self) -> Option<bool> {
+        self.behavior.microphone
     }
 
     fn poll_events(&mut self) -> Vec<GraphEvent> {

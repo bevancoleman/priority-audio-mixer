@@ -44,6 +44,8 @@ pub struct Daemon<G: Graph> {
     muted_mics: Vec<String>,
     /// The setup checks should run now: something time-based changed what they would find.
     checks_due: bool,
+    /// Whether there is a microphone at all, as of the last look.
+    microphone: Option<bool>,
     /// Where the microphone was meant to go at the last look, to notice when that changes.
     last_target: Option<String>,
     /// The cue to play: the chat's place in the priority list.
@@ -96,6 +98,7 @@ impl<G: Graph> Daemon<G> {
             muted_since: std::collections::HashMap::new(),
             muted_mics: Vec::new(),
             checks_due: false,
+            microphone: None,
             last_target: None,
             cue_due: None,
             log_sent: 0,
@@ -201,7 +204,7 @@ impl<G: Graph> Daemon<G> {
             apps,
             mumble,
             config_error: self.config_error.clone(),
-            default_microphone: None,
+            default_microphone: self.microphone,
             other_tools: system::other_tools(programs),
             muted_microphones: self
                 .muted_mics
@@ -336,6 +339,15 @@ impl<G: Graph> Daemon<G> {
             self.note_running_programs(&system::running_programs());
             self.note_detections(Path::new("/proc"), now_ms);
             self.note_muted_microphones(now_ms);
+            let microphone = self.runtime.has_microphone();
+            if microphone != self.microphone {
+                match microphone {
+                    Some(true) => tracing::info!("a microphone is available"),
+                    Some(false) => tracing::warn!("there is no microphone to record from"),
+                    None => {}
+                }
+                self.microphone = microphone;
+            }
         }
         self.note_target();
         for finding in self.runtime.tick(now_ms) {
@@ -1582,6 +1594,24 @@ mod tests {
                 .streams,
             0,
             "running, with nothing playing"
+        );
+    }
+
+    #[test]
+    fn no_microphone_at_all_is_reported_as_s13() {
+        let mut d = Daemon::new(FakeGraph::new(), config(), None);
+        d.runtime().graph().behavior.microphone = Some(false);
+        d.step(5_000);
+        let findings = pam_checks::evaluate(&d.inputs(&HashSet::new(), 0));
+        assert!(findings.iter().any(|f| f.id == "S13"), "{findings:?}");
+
+        d.runtime().graph().behavior.microphone = Some(true);
+        d.step(10_000);
+        let findings = pam_checks::evaluate(&d.inputs(&HashSet::new(), 0));
+        assert!(
+            !findings
+                .iter()
+                .any(|f| f.id == "S13" && f.severity != pam_checks::Severity::Ok)
         );
     }
 

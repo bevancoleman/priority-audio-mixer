@@ -84,6 +84,12 @@ pub trait Graph {
     /// Whether the audio server is reachable right now.
     fn connected(&self) -> bool;
 
+    /// Whether there is a microphone to record from (a source that is not a sink's monitor), or
+    /// `None` if that could not be told.
+    fn has_microphone(&mut self) -> Option<bool> {
+        None
+    }
+
     /// Take every event since the last call, oldest first.
     fn poll_events(&mut self) -> Vec<GraphEvent>;
 }

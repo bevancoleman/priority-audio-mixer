@@ -385,6 +385,34 @@ impl Connection {
         }
     }
 
+    /// Whether any source is not a sink's monitor, which is to say a microphone. `None` if the
+    /// server does not answer in time.
+    fn has_microphone(&mut self) -> Option<bool> {
+        let found = Arc::new(Mutex::new((false, false)));
+        let sink = Arc::clone(&found);
+        self.mainloop.lock();
+        let _op = self
+            .context
+            .introspect()
+            .get_source_info_list(move |r| match r {
+                ListResult::Item(info) => {
+                    if info.monitor_of_sink.is_none() {
+                        sink.lock().unwrap_or_else(PoisonError::into_inner).0 = true;
+                    }
+                }
+                ListResult::End | ListResult::Error => {
+                    sink.lock().unwrap_or_else(PoisonError::into_inner).1 = true;
+                }
+            });
+        self.mainloop.unlock();
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while !found.lock().unwrap_or_else(PoisonError::into_inner).1 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let (any, done) = *found.lock().unwrap_or_else(PoisonError::into_inner);
+        done.then_some(any)
+    }
+
     fn close(mut self) {
         self.flush();
         self.mainloop.lock();
@@ -530,6 +558,10 @@ impl Graph for PulseGraph {
 
     fn connected(&self) -> bool {
         self.conn.is_some()
+    }
+
+    fn has_microphone(&mut self) -> Option<bool> {
+        self.conn.as_mut()?.has_microphone()
     }
 
     fn poll_events(&mut self) -> Vec<GraphEvent> {

@@ -291,6 +291,11 @@ impl<G: Graph> Runtime<G> {
         self.paused
     }
 
+    /// Whether there is a microphone to record from, or `None` if that could not be told.
+    pub fn has_microphone(&mut self) -> Option<bool> {
+        self.graph.has_microphone()
+    }
+
     /// Whether the audio server is reachable.
     #[must_use]
     pub fn connected(&self) -> bool {

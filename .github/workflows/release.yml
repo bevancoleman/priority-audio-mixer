@@ -105,7 +105,7 @@ jobs:
     env:
       TAG: ${{ needs.release-please.outputs.tag_name }}
     steps:
-      - run: pacman -Syu --noconfirm git cargo libpulse pacman-contrib github-cli
+      - run: pacman -Syu --noconfirm git cargo clang qt6-base qt6-declarative qt6-svg kirigami qqc2-desktop-style libpulse pacman-contrib github-cli
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
