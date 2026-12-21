@@ -290,20 +290,27 @@ Run the daemon with `RUST_LOG=debug`, reproduce it, and paste the lines around i
 
 ## QML unit tests
 
-`crates/pam-gui/tests/qml/run.sh` runs Qt's `qmltestrunner` offscreen over `tst_*.qml`. It is fast
-(a third of a second) and needs neither a build of the app nor a daemon. CI runs it in the `gui`
-job.
+`crates/pam-gui/tests/qml/run.sh` runs Qt's `qmltestrunner` offscreen over `tst_*.qml`. It takes
+about a second and needs neither a build of the app nor a daemon. CI runs it in the `gui` job.
 
 - `tst_format.qml` tests `Format.qml`, the wording and ordering functions every page uses.
-- `tst_nowpage.qml` opens the real `NowPage.qml` inside a stand-in window, with
+- One `tst_<page>.qml` for each page (Now, Hotkeys, Ducking, Speech detection, Log, Settings,
+  Setup). Each opens the real page inside `PageHost.qml`, a stand-in window, with
   `MockBackend.qml` where the Rust `Backend` would be. The mock has the same properties and
-  methods, and records each call, so a test can click a button and check what the page asked the
-  daemon to do.
-- Warnings are fatal, so a binding error in a page fails the run.
+  methods and records every call, so a test can click a button and check what the page asked the
+  daemon to do. The window also records notifications, and counts requests to show the setup or
+  quit.
+- `fixtures.js` builds the daemon's status; `tree.js` finds text and buttons on screen;
+  `PageTestCase.qml` is the shared `open(status, backendProps)`.
+- Warnings are fatal, so a binding error or a missing property in a page fails the run. When the
+  daemon's reply gains a field a page reads (as `tight` did for the tuning result), add it to the
+  fixture.
 
-To test another page: add a `tst_<page>.qml` like `tst_nowpage.qml`, give the mock any property or
-method the page uses that it lacks, and give the host window the `status`, `findings` and `levels`
-the page reads from `applicationWindow()`. `run.sh` already lists every `*Page.qml` for you.
+To test another page: add a `tst_<page>.qml` that is a `PageTestCase` with `pageFile` set, and give
+the mock any property or method the page uses that it lacks.
+
+Some page logic is tested by calling its functions (`page.save()`, `page.saveLevels()`) rather than
+by clicking through a dialog, because a dialog's fields are not reachable from outside it.
 
 What this cannot see: the Rust side of the `Backend` (the worker and its D-Bus calls), and how a
 page looks. Appium with AT-SPI (KDE's tool) would drive the real app, and needs `Accessible.name`
