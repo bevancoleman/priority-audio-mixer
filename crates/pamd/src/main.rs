@@ -204,6 +204,16 @@ struct Channels {
     requests: tokio::sync::mpsc::UnboundedReceiver<dbus::Request>,
 }
 
+/// Play the beep that names a new microphone target, and the buzz that says nobody hears you.
+fn play_cues<G: Graph>(daemon: &mut Daemon<G>) {
+    if let Some((rank, volume)) = daemon.take_cue() {
+        cue::play(rank, volume);
+    }
+    if let Some(volume) = daemon.take_warning() {
+        cue::warn(volume);
+    }
+}
+
 async fn run<G: Graph>(
     mut daemon: Daemon<G>,
     mut ch: Channels,
@@ -244,9 +254,7 @@ async fn run<G: Graph>(
             _ = ticker.tick() => {
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                 daemon.step(ms);
-                if let Some((rank, volume)) = daemon.take_cue() {
-                    cue::play(rank, volume);
-                }
+                play_cues(&mut daemon);
                 // Every second tick: 10 a second is smooth enough for a meter.
                 ticks += 1;
                 // The checks also run on their own every 30 seconds (600 ticks), so a problem

@@ -437,6 +437,23 @@ pub fn set_active_profile(text: &str, profile: &str) -> Result<String, EditError
     })
 }
 
+/// Switch the mixer off or on in `text`. Saved, so it is still off after a restart.
+///
+/// # Errors
+/// As for [`set_profile_field`].
+pub fn set_paused(text: &str, paused: bool) -> Result<String, EditError> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| EditError::NotToml(e.to_string()))?;
+    if paused {
+        doc["paused"] = value(true);
+    } else {
+        // Off is the default, so the file does not carry it.
+        doc.remove("paused");
+    }
+    check(doc.to_string())
+}
+
 fn parse(text: &str) -> Result<DocumentMut, EditError> {
     text.parse()
         .map_err(|e: toml_edit::TomlError| EditError::NotToml(e.to_string()))
@@ -1200,6 +1217,18 @@ mod tests {
             set("ops", "speech_start", "nan"),
             EditError::BadValue { .. }
         ));
+    }
+
+    #[test]
+    fn paused_is_saved_and_cleared_again() {
+        let on = set_paused(DEFAULT_TOML, true).unwrap();
+        assert!(Config::from_toml(&on).unwrap().paused);
+        let off = set_paused(&on, false).unwrap();
+        assert!(!Config::from_toml(&off).unwrap().paused);
+        assert!(
+            !off.contains("paused"),
+            "off is the default, so it is not written"
+        );
     }
 
     #[test]

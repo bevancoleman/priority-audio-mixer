@@ -435,13 +435,17 @@ fn d1_talking_ducks_lower_ranked_output_when_the_profile_says_so() {
 }
 
 #[test]
-fn d2_target_not_running_mutes_nobody_and_the_notice_is_rate_limited() {
+fn d2_target_not_running_still_mutes_the_others_and_the_notice_is_rate_limited() {
     let (mut r, _) = quartet();
     let discord = r.mic("discord");
     r.run(100);
     r.press("talk-mumble");
     let findings = r.run(100);
-    assert!(!r.muted(discord));
+    assert!(
+        r.muted(discord),
+        "nobody hears the user, rather than another chat"
+    );
+    assert_eq!(r.rt.missing_target(), Some("mumble"));
     assert_eq!(
         findings,
         vec![Finding::TargetNotRunning {
@@ -534,9 +538,10 @@ fn d9_target_stream_vanishes_during_hold_and_returns() {
     r.rt.graph().remove_stream(mumble);
     r.run(100);
     assert!(
-        !r.muted(discord),
-        "no target stream: never leave the user with no mic"
+        r.muted(discord),
+        "no target stream: nobody hears the user, rather than another chat"
     );
+    assert_eq!(r.rt.missing_target(), Some("mumble"));
     let again = r.mic("mumble");
     r.run(100);
     assert!(r.muted(discord) && !r.muted(again), "hold state was kept");
@@ -647,12 +652,59 @@ fn the_microphone_is_heard_by_the_chats_with_an_open_stream_not_just_the_target(
     assert_eq!(hearing(&r), ["mumble"]);
     r.rt.hotkey_released("talk-mumble");
     r.run(100);
-    // Discord quits: nobody is muted any more, so Mumble hears you although Discord is the target.
+    // Discord quits: it is still the target, and it is not there to take the microphone, so
+    // Mumble stays muted and nobody hears you.
     r.rt.graph().remove_stream(discord);
     r.run(100);
     assert_eq!(r.rt.status(r.now).talk_target, "discord");
-    assert_eq!(hearing(&r), ["mumble"]);
-    let _ = mumble;
+    assert_eq!(hearing(&r), Vec::<String>::new());
+    assert_eq!(r.rt.missing_target(), Some("discord"));
+    assert!(r.muted(mumble));
+}
+
+#[test]
+fn pausing_gives_every_microphone_back_and_resuming_takes_them_again() {
+    let (mut r, discord, mumble) = with_mics();
+    assert!(!r.muted(discord) && r.muted(mumble));
+    r.rt.set_paused(true);
+    r.run(100);
+    assert!(
+        !r.muted(discord) && !r.muted(mumble),
+        "the app does nothing while paused"
+    );
+    assert_eq!(r.rt.missing_target(), None);
+    // Keys do not switch anything while paused either.
+    r.press("talk-mumble");
+    r.run(100);
+    assert!(!r.muted(discord) && !r.muted(mumble));
+    r.rt.hotkey_released("talk-mumble");
+    r.rt.set_paused(false);
+    r.run(100);
+    assert!(
+        !r.muted(discord) && r.muted(mumble),
+        "back to the talk target"
+    );
+}
+
+#[test]
+fn a_config_that_says_paused_starts_paused_and_an_edit_switches_it() {
+    let mut paused = Config::from_toml(CONFIG).unwrap();
+    paused.paused = true;
+    let mut r = Rig::with_config(CONFIG);
+    let (discord, mumble) = (r.mic("discord"), r.mic("mumble"));
+    r.run(100);
+    assert!(r.muted(mumble), "running");
+    r.rt.set_config(&paused, r.now);
+    r.run(100);
+    assert!(r.rt.is_paused());
+    assert!(!r.muted(discord) && !r.muted(mumble));
+    let mut started =
+        Rig::with_config(&CONFIG.replacen("active_profile", "paused = true\nactive_profile", 1));
+    assert!(
+        started.rt.is_paused(),
+        "a saved pause is still there after a restart"
+    );
+    started.run(100);
 }
 
 #[test]

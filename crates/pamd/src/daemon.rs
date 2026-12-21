@@ -45,6 +45,14 @@ pub struct Daemon<G: Graph> {
     /// Whether the microphone level is being read, which it is only while `muted_long` is not
     /// empty.
     mic_watching: bool,
+    /// How long the user has been heard speaking while the talk target is missing.
+    unheard_ms: u64,
+    /// When the warning tone last played, while the target stays missing.
+    last_warning_ms: Option<u64>,
+    /// The warning tone is wanted now, at this volume.
+    warning_due: Option<f32>,
+    /// The missing target, once the user has been heard speaking into nothing (S16).
+    unreachable: Option<String>,
     /// The microphone's peak at the last look, 0 to 1, while it is being read.
     mic_level: f32,
     /// How long the user has been heard speaking while a chat's microphone was muted.
@@ -87,6 +95,8 @@ const RUNNING_SCAN_MS: u64 = 2_000;
 const MIC_SPEECH_MS: u64 = 600;
 /// One reading stands for at most this long, so a stalled daemon does not count a gap as speech.
 const MIC_POLL_CAP_MS: u64 = 250;
+/// While the user keeps talking with nobody to hear them, the warning tone repeats this often.
+const UNHEARD_REPEAT_MS: u64 = 15_000;
 const MUTED_MIC_GRACE_MS: u64 = 6_000;
 
 impl<G: Graph> Daemon<G> {
@@ -115,6 +125,10 @@ impl<G: Graph> Daemon<G> {
             muted_since: std::collections::HashMap::new(),
             muted_long: Vec::new(),
             mic_watching: false,
+            unheard_ms: 0,
+            last_warning_ms: None,
+            warning_due: None,
+            unreachable: None,
             mic_level: 0.0,
             heard_ms: 0,
             mic_polled_at: 0,
@@ -257,6 +271,13 @@ impl<G: Graph> Daemon<G> {
             config_error: self.config_error.clone(),
             default_microphone: self.microphone,
             other_tools: system::other_tools(programs),
+            unreachable_microphone: self.unreachable.as_ref().and_then(|id| {
+                let app = self.config.apps.iter().find(|a| &a.id == id)?;
+                Some(pam_checks::MutedMicrophone {
+                    id: app.id.clone(),
+                    label: app.label.clone(),
+                })
+            }),
             muted_microphones: self
                 .muted_mics
                 .iter()
@@ -555,9 +576,11 @@ impl<G: Graph> Daemon<G> {
     fn note_microphone_speech(&mut self, now_ms: u64) {
         // The microphone is read for the warning (a chat muted by something else) and for the
         // meter on the Now page (only while a window is watching levels).
-        let warn = !self.muted_long.is_empty();
+        let muted = !self.muted_long.is_empty();
+        // Nobody to take the microphone: the target is not in a voice channel.
+        let missing = self.runtime.missing_target().map(str::to_owned);
         let show = self.watch_until.is_some_and(|until| now_ms < until);
-        let want = warn || show;
+        let want = muted || missing.is_some() || show;
         if want != self.mic_watching {
             self.runtime.watch_microphone(want);
             self.mic_watching = want;
@@ -571,13 +594,50 @@ impl<G: Graph> Daemon<G> {
             self.mic_polled_at = now_ms;
             let peak = self.runtime.microphone_peak();
             self.mic_level = peak.unwrap_or(0.0);
-            if warn && peak.is_some_and(|p| p > self.runtime.speech_start()) {
+            let speaking = peak.is_some_and(|p| p > self.runtime.speech_start());
+            if muted && speaking {
                 self.heard_ms += elapsed;
+            }
+            if missing.is_some() && speaking {
+                self.unheard_ms += elapsed;
+                self.warn_if_unheard(now_ms);
             }
         } else {
             self.mic_level = 0.0;
         }
+        if missing.is_none() {
+            self.unheard_ms = 0;
+            self.last_warning_ms = None;
+        }
+        self.report_unreachable_microphone(missing);
         self.report_muted_microphones();
+    }
+
+    /// The user has been speaking for a moment with nobody to hear them: ask for the warning
+    /// tone, and again every so often while they keep going.
+    fn warn_if_unheard(&mut self, now_ms: u64) {
+        let due = self
+            .last_warning_ms
+            .is_none_or(|t| now_ms.saturating_sub(t) >= UNHEARD_REPEAT_MS);
+        if self.unheard_ms >= MIC_SPEECH_MS && due {
+            self.last_warning_ms = Some(now_ms);
+            self.warning_due = self.config.cues.enabled.then_some(self.config.cues.volume);
+        }
+    }
+
+    /// The warning tone to play now (its volume), if the user is talking and nobody hears them.
+    pub const fn take_warning(&mut self) -> Option<f32> {
+        self.warning_due.take()
+    }
+
+    /// Settle whether the missing target is reported (S16), and ask for the checks to run when
+    /// that changes.
+    fn report_unreachable_microphone(&mut self, missing: Option<String>) {
+        let reported = missing.filter(|_| self.unheard_ms >= MIC_SPEECH_MS);
+        if reported != self.unreachable {
+            self.unreachable = reported;
+            self.checks_due = true;
+        }
     }
 
     /// Settle which chats are reported, and ask for the checks to run when that changes.
@@ -1042,9 +1102,16 @@ impl<G: Graph> Daemon<G> {
             }
             Request::SetPaused(paused, reply) => {
                 if self.runtime.is_paused() != paused {
-                    tracing::info!("ducking {}", if paused { "paused" } else { "resumed" });
+                    tracing::info!("the mixer is {}", if paused { "paused" } else { "resumed" });
                 }
-                self.runtime.set_paused(paused);
+                // Saved, so it is the same after a restart. Without a config location it only
+                // lasts until then.
+                let saved =
+                    self.edit_config(now_ms, |text| pam_config::edit::set_paused(text, paused));
+                if let Err(e) = saved {
+                    tracing::warn!("pause changed but not saved: {e}");
+                    self.runtime.set_paused(paused);
+                }
                 let _ = reply.send(());
             }
         }
@@ -1277,6 +1344,101 @@ mod tests {
         d.hotkey(&KeyEvent::Pressed("talk-mumble".into()), 100);
         d.step(150);
         assert_eq!(d.take_cue(), None);
+    }
+
+    #[test]
+    fn speaking_with_nobody_to_hear_you_plays_the_warning_tone_and_reports_it() {
+        let mut graph = FakeGraph::new();
+        // Only Mumble has a microphone stream. Discord, the target, is not in a voice channel.
+        let mumble = graph.add_stream(Direction::Capture, props("mumble"), 1.0, false);
+        let mut d = Daemon::new(graph, config(), None);
+        d.step(50);
+        assert!(d.runtime().graph().stream(mumble).unwrap().muted);
+        assert_eq!(d.take_warning(), None);
+        let found = |d: &Daemon<FakeGraph>| {
+            pam_checks::evaluate(&d.inputs(&HashSet::new(), 0))
+                .into_iter()
+                .any(|f| f.id == "S16")
+        };
+
+        // Silence: somebody who is not talking. Nothing to say.
+        d.runtime().graph().behavior.mic_peak = 0.0;
+        for t in (100..3_000).step_by(100) {
+            d.step(t);
+        }
+        assert_eq!(d.take_warning(), None);
+        assert!(!found(&d));
+
+        // Talking: a cough is not enough, a sentence is.
+        d.runtime().graph().behavior.mic_peak = 0.4;
+        for t in (3_000..3_400).step_by(100) {
+            d.step(t);
+        }
+        assert_eq!(d.take_warning(), None, "under a moment of speech");
+        for t in (3_400..4_000).step_by(100) {
+            d.step(t);
+        }
+        assert_eq!(d.take_warning(), Some(0.3), "the tone");
+        assert!(found(&d), "and the finding");
+        assert!(d.take_checks_due());
+
+        // Still talking: not again straight away, but again after a while.
+        for t in (4_000..16_000).step_by(100) {
+            d.step(t);
+        }
+        assert_eq!(d.take_warning(), None);
+        for t in (16_000..19_500).step_by(100) {
+            d.step(t);
+        }
+        assert_eq!(d.take_warning(), Some(0.3), "a reminder");
+
+        // Discord joins a voice channel: it takes the microphone and the warning clears.
+        d.runtime()
+            .graph()
+            .add_stream(Direction::Capture, props("discord"), 1.0, false);
+        d.step(19_700);
+        d.step(19_800);
+        assert!(!found(&d));
+        assert_eq!(d.take_warning(), None);
+    }
+
+    #[test]
+    fn no_tone_while_paused_or_with_the_cues_turned_off() {
+        let build = |cues: bool, paused: bool| {
+            let mut graph = FakeGraph::new();
+            graph.add_stream(Direction::Capture, props("mumble"), 1.0, false);
+            let mut cfg = config();
+            cfg.cues.enabled = cues;
+            cfg.paused = paused;
+            let mut d = Daemon::new(graph, cfg, None);
+            d.runtime().graph().behavior.mic_peak = 0.4;
+            for t in (50..3_000).step_by(100) {
+                d.step(t);
+            }
+            d
+        };
+        assert_eq!(build(true, false).take_warning(), Some(0.3), "control");
+        assert_eq!(build(false, false).take_warning(), None, "cues off");
+        let mut paused = build(true, true);
+        assert_eq!(paused.take_warning(), None, "paused: the app does nothing");
+        assert!(!paused.runtime().graph().watching_microphone);
+    }
+
+    #[test]
+    fn pausing_is_saved_and_is_still_there_after_a_restart() {
+        let (mut d, file) = saved_rig("paused");
+        assert!(!d.status(0).paused);
+        ask(&mut d, |r| Request::SetPaused(true, r));
+        assert!(d.status(0).paused);
+        drop(d);
+
+        let d = restarted(&file);
+        assert!(d.status(0).paused, "paused again after a restart");
+        let mut d = d;
+        ask(&mut d, |r| Request::SetPaused(false, r));
+        assert!(!d.status(0).paused);
+        drop(d);
+        assert!(!restarted(&file).status(0).paused);
     }
 
     #[test]

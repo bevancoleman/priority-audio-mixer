@@ -165,7 +165,7 @@ The daemon continuously computes a target gain and a mute state for every stream
 2. **Hold.** Pressing a `talk-to` hotkey pushes it on the hotkey stack. The target becomes its chat: the chat’s capture streams are unmuted, the others are muted, and if `rpc = true` the app runs `mumble rpc starttalking`. Releasing pops the stack and runs `stoptalking`. The target is then the new stack top, or the default.
 3. **Toggle.** Pressing a `toggle` hotkey that is inactive pushes it. Pressing it again removes it from the stack, wherever it sits.
 4. **Mute applies to late streams.** A capture stream that appears while a chat should be muted is muted within the same graph event, before it can carry audio.
-5. **Target not running.** If the target chat has no matching streams, the hotkey changes nothing audible and the other chats are not muted. A rate-limited notification says the chat is not running.
+5. **Target not running.** If the target chat has no matching streams (not running, or running but not in a voice channel), the other chats are **still muted**: nobody hears the user, rather than a different chat quietly taking the microphone. A rate-limited notification says the chat is not running, and if the user is then heard speaking, a low falling buzz ("bluut, buuur") plays and finding S16 is raised. A chat the profile leaves alone is never muted by this.
 6. **Read-back.** After every mute, unmute or volume change the daemon reads the value back from PipeWire. A mismatch is retried once, then reported as a finding in the setup check.
 7. **Fail-safe.** On daemon start and on clean exit, every chat’s capture mute is recomputed from the default target, never from stale state. A crash cannot leave the default chat muted.
 8. **Latency.** A key event should reach a mute change with no audible delay. Measure it in the first spike and record the figure.
@@ -495,7 +495,7 @@ Tray menu
   Profile      > Ops / Casual
   Talk to      > Discord / Mumble
   ------------
-  Pause ducking (restore volumes)
+  Pause the mixer (restore volumes and microphones)
   Open window
   Setup check (1 warning)
   Quit (stop daemon)
@@ -506,7 +506,7 @@ Notifications (rate limited: same text at most once per 60 s)
   "Audio service restarted. Volumes were restored."
 ```
 
-Behavior: left click on the tray icon opens or focuses the window. The tray dot reflects the worst current finding. Pause ducking restores every base volume at once and stops the engine until toggled again.
+Behavior: left click on the tray icon opens or focuses the window. The tray dot reflects the worst current finding. Pause the mixer restores every base volume and every microphone at once and stops the engine (no ducking, no microphone switching, no warnings) until toggled again. It is saved in the config (`paused = true`), so it is still paused after a restart, and the Now page shows a banner while it is.
 
 ## Use cases and lifecycle scenarios
 
@@ -564,7 +564,7 @@ General rules that apply to every row:
 | # | Scenario | Expected behavior | Acceptance check |
 | --- | --- | --- | --- |
 | D1 | Hold F9 (Mumble) when Mumble is running | Mumble transmits (rpc starttalking). Discord’s capture stream is muted. Release stops talking and unmutes Discord. The chat that is talking also ducks lower-priority chat output if the profile says so. | Press then release. Calls are `starttalking` then `stoptalking`. Discord’s mute is 1 then 0. |
-| D2 | Hold F9 when Mumble is not running | No mute of Discord. Notification (rate limited). The default target stays active. | Discord remains unmuted and talking works. |
+| D2 | Hold F9 when Mumble is not running | Discord is muted anyway, so nobody hears you. Notification (rate limited). If you speak, the warning tone plays (repeating every 15 s while you keep going) and S16 appears. | Nobody is broadcast to by accident; the warning says why. |
 | D3 | Hold F10 (shout) with `rpc=false` | The daemon does not call rpc. Mumble handles the key itself. The daemon mutes Discord and ducks as for F9. | No rpc call. Discord muted while held. |
 | D4 | F9 and F10 held together | A stack counts held hotkeys. Discord is muted until both are released. | Press F9, press F10, release F9. Discord still muted. Release F10. Unmuted. |
 | D5 | Key release is lost (portal delivers press only) | A watchdog releases a held hotkey after the maximum hold time (default 120 s), and the Hotkeys page shows “release not detected” in the test. The setup check flags the backend as unsuitable for hold mode. | Withhold the release event. State clears at the timeout. |
@@ -614,6 +614,7 @@ The daemon runs these checks at start, every 30 s in the background, after any g
 | S12 | Config is valid (ranges, duplicate keys, exactly one default chat, unique ranks, unknown app ids in hotkeys) | error, old config kept | Open the page with the error |
 | S13 | Default microphone exists | warn | Open system sound settings |
 | S14 | Another ducking tool is running (for example PipeDuck, EasyEffects sidechain) | info | Explain the clash |
+| S16 | The talk target has no microphone stream (not in a voice channel), so every chat is muted, and the user has been heard speaking (about 0.6 s above the speech start level). The microphone is listened to only while that is the case, and a low falling warning tone plays at the same time (cues must be on) | warn | None. Join the channel or drag another chat onto the microphone card |
 | S15 | A chat that should hear the microphone has had its microphone stream muted by something other than this app for more than 6 s, and the user has been heard speaking (about 0.6 s above the speech start level) since. The microphone is listened to only while such a mute lasts, so the desktop's microphone indicator shows only then | warn | Unmute it |
 
 **Manual checks.** Some things cannot be read from outside the apps. The page lists them as checkboxes the user ticks, stored in config: Mumble has push-to-talk enabled with the same key, Discord’s input mode is Voice Activity so the muted stream cannot be confused with its own Push to Talk, and the game’s own voice chat (if any) is disabled.
@@ -642,7 +643,7 @@ Bus name `io.github.bevancoleman.PriorityAudioMixer1` on the session bus. Object
 | `LeaveAlone` | `s profile, s app, b leave` | none | Make a profile never turn an app down (and, for a chat, not mute its microphone when the talk target changes). Only the mute-all key still mutes a chat. Refused for an unknown app or profile |
 | `SetProfileField` | `s profile, s key, v value` | none | Change a duck depth, fade time or speech threshold (`speech_start`, `speech_keep`, `speech_min_ms`) |
 | `WatchLevels` | `b on` | none | Start or stop the `Levels` signal; the daemon only measures for the GUI while it is on |
-| `SetPaused` | `b paused` | none | Pause ducking and restore base volumes |
+| `SetPaused` | `b paused` | none | Pause the mixer (no ducking, no microphone switching) and save it, or resume |
 | `TestApp` | `s id` | `b started` | Run the app Test |
 | `TestHotkey` | `s id` | none | Start the press and release test, reports via `HotkeyTestResult` |
 | `RunChecks` | none | none | Run the setup check now |

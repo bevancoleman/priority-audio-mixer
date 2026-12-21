@@ -150,6 +150,11 @@ QtObject {
             return app ? app.label : id
         }
         const hearing = status.hearing || []
+        // Paused, nothing is switched: every chat with an open microphone hears you.
+        if (status.paused) {
+            return hearing.length === 0 ? "Nobody has an open microphone"
+                : hearing.map(name).join(" and ") + " (the mixer is paused)"
+        }
         const target = status.apps.find(a => a.id === status.talk_target)
         const missing = hearing.indexOf(status.talk_target) < 0 && target
             ? " (" + target.label + this.micWhy(target) + ")"
