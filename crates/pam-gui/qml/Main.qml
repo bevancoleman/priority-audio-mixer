@@ -11,8 +11,15 @@ Kirigami.ApplicationWindow {
     title: "Priority Audio Mixer"
     minimumWidth: Kirigami.Units.gridUnit * 28
     minimumHeight: Kirigami.Units.gridUnit * 20
-    width: Kirigami.Units.gridUnit * 46
-    height: Kirigami.Units.gridUnit * 32
+    // `--size 828x1100` opens at that size, which is how a picture can show a whole long page.
+    readonly property var wantedSize: {
+        const args = Qt.application.arguments
+        const i = args.indexOf("--size")
+        const m = i >= 0 && i + 1 < args.length ? /^(\d+)x(\d+)$/.exec(args[i + 1]) : null
+        return m ? [parseInt(m[1]), parseInt(m[2])] : null
+    }
+    width: wantedSize ? wantedSize[0] : Kirigami.Units.gridUnit * 46
+    height: wantedSize ? wantedSize[1] : Kirigami.Units.gridUnit * 32
     visible: true
 
     Backend {
