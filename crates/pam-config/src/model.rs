@@ -74,6 +74,52 @@ pub struct AppConfig {
     pub icon: Option<String>,
 }
 
+impl AppConfig {
+    /// How the app is recognised, when that is one plain program name, as `add_app` and the edit
+    /// dialog write it: `("flatpak" | "binary" | "name", the name)`. `None` for anything the
+    /// window cannot show as one field (several entries, `media`, or a pattern with real regex in
+    /// it), which is then left alone when the app is edited.
+    #[must_use]
+    pub fn simple_rule(&self) -> Option<(&'static str, String)> {
+        let [entry] = self.matches.as_slice() else {
+            return None;
+        };
+        if entry.media.is_some() {
+            return None;
+        }
+        let kinds = [
+            ("flatpak", &entry.flatpak),
+            ("binary", &entry.binary),
+            ("name", &entry.name),
+        ];
+        let mut set = kinds.iter().filter(|(_, v)| v.is_some());
+        let (kind, Some(pattern)) = set.next().copied()? else {
+            return None;
+        };
+        if set.next().is_some() {
+            return None;
+        }
+        Some((kind, literal(pattern)?))
+    }
+}
+
+/// The text a pattern like `^my\.app$` matches and nothing else, or `None` if it is more than that.
+fn literal(pattern: &str) -> Option<String> {
+    let inner = pattern.strip_prefix('^')?.strip_suffix('$')?;
+    let mut out = String::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => out.push(chars.next()?),
+            '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '^' | '$' => {
+                return None;
+            }
+            c => out.push(c),
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// Duck levels, fractions of the base volume.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

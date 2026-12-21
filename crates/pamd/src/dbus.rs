@@ -48,6 +48,18 @@ pub enum Request {
         String,
         oneshot::Sender<Result<String, String>>,
     ),
+    /// Change an app: id, then label, role, program binary, stream name and Flatpak app id. An
+    /// empty label or role stays as it is, and so does the way it is recognised when all three of
+    /// binary, name and Flatpak id are empty.
+    EditApp(
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        oneshot::Sender<Result<(), String>>,
+    ),
     /// Pause or resume ducking.
     SetPaused(bool, oneshot::Sender<()>),
     /// The findings of the setup checks, as JSON.
@@ -278,6 +290,24 @@ impl Control {
         flatpak: String,
     ) -> fdo::Result<String> {
         self.ask(|r| Request::AddApp(label, role, binary, name, flatpak, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Change an app. An empty `label` or `role` leaves it as it is. To recognise it another way,
+    /// give a Flatpak app id, a program `binary` or a stream `name` (the first one given wins);
+    /// with all three empty the way it is recognised stays. Moving a chat to another role is
+    /// refused while a profile sends the microphone to it by default or a hotkey talks to it.
+    async fn edit_app(
+        &self,
+        app: String,
+        label: String,
+        role: String,
+        binary: String,
+        name: String,
+        flatpak: String,
+    ) -> fdo::Result<()> {
+        self.ask(|r| Request::EditApp(app, label, role, binary, name, flatpak, r))
             .await?
             .map_err(fdo::Error::InvalidArgs)
     }

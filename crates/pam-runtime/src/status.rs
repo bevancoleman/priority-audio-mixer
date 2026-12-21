@@ -25,6 +25,14 @@ pub struct AppStatus {
     /// reports `streams > 0` here and the daemon adds the programs it finds running.
     #[serde(default)]
     pub running: bool,
+    /// What the app is recognised by (`flatpak`, `binary` or `name`) when that is one plain
+    /// program name, and the name. Both are empty for a rule the window cannot show as one field,
+    /// such as several entries, which an edit then leaves alone.
+    #[serde(default)]
+    pub match_by: String,
+    /// See `match_by`.
+    #[serde(default)]
+    pub match_value: String,
 }
 
 /// Audio streams that no app in the config claims, grouped by program. The GUI offers them to

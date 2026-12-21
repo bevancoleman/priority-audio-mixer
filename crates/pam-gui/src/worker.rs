@@ -37,6 +37,9 @@ pub enum Command {
     RenameProfile(String, String),
     DeleteProfile(String),
     RemoveApp(String),
+    /// App id, then label, role, binary, stream name and Flatpak id. An empty label or role stays
+    /// as it is, and so does how the app is recognised when the last three are all empty.
+    EditApp(String, String, String, String, String, String),
 }
 
 /// How many log lines the window keeps, like the daemon.
@@ -227,6 +230,21 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
         }
         Command::DeleteProfile(profile) => proxy.call("DeleteProfile", &(profile.as_str(),)).await,
         Command::RemoveApp(app) => proxy.call("RemoveApp", &(app.as_str(),)).await,
+        Command::EditApp(app, label, role, binary, name, flatpak) => {
+            proxy
+                .call(
+                    "EditApp",
+                    &(
+                        app.as_str(),
+                        label.as_str(),
+                        role.as_str(),
+                        binary.as_str(),
+                        name.as_str(),
+                        flatpak.as_str(),
+                    ),
+                )
+                .await
+        }
         Command::AddApp(label, role, binary, name, flatpak) => {
             proxy
                 .call(

@@ -275,15 +275,11 @@ fn free_app_id(doc: &DocumentMut, label: &str) -> String {
     id
 }
 
-/// Remove the app `id`. A chat also leaves every profile's priority list.
-///
-/// # Errors
-/// [`EditError::NoApp`] if there is no such app, [`EditError::InUse`] if a profile sends the
-/// microphone to it by default or a hotkey talks to it, or as for [`set_profile_field`].
-pub fn delete_app(text: &str, id: &str) -> Result<String, EditError> {
-    let mut doc = parse(text)?;
+/// What still depends on the chat `id`: profiles that send the microphone to it by default and
+/// hotkeys that talk to it, each as a phrase.
+fn who_uses(doc: &mut DocumentMut, id: &str) -> Result<Vec<String>, EditError> {
     let mut users: Vec<String> = Vec::new();
-    for profile in profiles(&mut doc)?.iter() {
+    for profile in profiles(doc)?.iter() {
         if profile.get("default_target").and_then(Item::as_str) == Some(id) {
             let name = profile
                 .get("label")
@@ -307,6 +303,17 @@ pub fn delete_app(text: &str, id: &str) -> Result<String, EditError> {
             }
         }
     }
+    Ok(users)
+}
+
+/// Remove the app `id`. A chat also leaves every profile's priority list.
+///
+/// # Errors
+/// [`EditError::NoApp`] if there is no such app, [`EditError::InUse`] if a profile sends the
+/// microphone to it by default or a hotkey talks to it, or as for [`set_profile_field`].
+pub fn delete_app(text: &str, id: &str) -> Result<String, EditError> {
+    let mut doc = parse(text)?;
+    let users = who_uses(&mut doc, id)?;
     let apps = doc
         .get_mut("apps")
         .and_then(Item::as_array_of_tables_mut)
@@ -424,6 +431,101 @@ pub fn add_app(
         }
     }
     Ok((check(doc.to_string())?, id))
+}
+
+/// What to change about an existing app. A field left `None` stays as it is.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AppChange<'a> {
+    /// A new display name.
+    pub label: Option<&'a str>,
+    /// A new role: `chat`, `game` or `media`.
+    pub role: Option<&'a str>,
+    /// Recognise the app this way instead, replacing every match rule it has. At least one of
+    /// the three must be non-empty. The icon is not touched.
+    pub by: Option<Recognise<'a>>,
+}
+
+/// Change the app `id`: rename it, move it to another role, or recognise it differently. Making
+/// it a chat gives it the last place in every profile's priority list; making a chat into
+/// something else takes it out of them, unless a profile or hotkey still talks to it.
+///
+/// # Errors
+/// [`EditError::NoApp`], [`EditError::NoName`], [`EditError::BadRole`], [`EditError::NoMatch`],
+/// [`EditError::InUse`], or as for [`set_profile_field`].
+pub fn edit_app(text: &str, id: &str, change: &AppChange<'_>) -> Result<String, EditError> {
+    let label = change.label.map(blank_label).transpose()?;
+    if let Some(role) = change.role
+        && !["chat", "game", "media"].contains(&role)
+    {
+        return Err(EditError::BadRole(role.to_owned()));
+    }
+    let rule = change
+        .by
+        .as_ref()
+        .map(|by| {
+            if let Some(f) = present(by.flatpak) {
+                Ok(("flatpak", f))
+            } else if let Some(b) = present(by.binary) {
+                Ok(("binary", b))
+            } else if let Some(n) = present(by.name) {
+                Ok(("name", n))
+            } else {
+                Err(EditError::NoMatch)
+            }
+        })
+        .transpose()?;
+    let mut doc = parse(text)?;
+    let old_role = doc
+        .get("apps")
+        .and_then(Item::as_array_of_tables)
+        .and_then(|apps| {
+            apps.iter()
+                .find(|a| a.get("id").and_then(Item::as_str) == Some(id))
+        })
+        .ok_or_else(|| EditError::NoApp(id.to_owned()))?
+        .get("role")
+        .and_then(Item::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let new_role = change.role.unwrap_or(&old_role).to_owned();
+    if old_role == "chat" && new_role != "chat" {
+        let users = who_uses(&mut doc, id)?;
+        if !users.is_empty() {
+            return Err(EditError::InUse(users.join("; ")));
+        }
+    }
+    let app = doc
+        .get_mut("apps")
+        .and_then(Item::as_array_of_tables_mut)
+        .and_then(|apps| {
+            apps.iter_mut()
+                .find(|a| a.get("id").and_then(Item::as_str) == Some(id))
+        })
+        .ok_or_else(|| EditError::NoApp(id.to_owned()))?;
+    if let Some(label) = label {
+        replace_value(app, "label", value(label));
+    }
+    if new_role != old_role {
+        replace_value(app, "role", value(new_role.as_str()));
+    }
+    if let Some((kind, wanted)) = rule {
+        let mut entry = toml_edit::InlineTable::new();
+        entry.insert(kind, format!("^{}$", regex::escape(wanted)).into());
+        let mut entries = toml_edit::Array::new();
+        entries.push(entry);
+        replace_value(app, "match", value(entries));
+    }
+    if new_role != old_role {
+        for profile in profiles(&mut doc)?.iter_mut() {
+            if let Some(order) = profile.get_mut("priority").and_then(Item::as_array_mut) {
+                order.retain(|v| v.as_str() != Some(id));
+                if new_role == "chat" {
+                    order.push(id);
+                }
+            }
+        }
+    }
+    check(doc.to_string())
 }
 
 fn blank_label(label: &str) -> Result<&str, EditError> {
@@ -1002,5 +1104,140 @@ mod tests {
         );
         assert_eq!(set_app_icon(&with, "nope", "x").unwrap(), None);
         assert_eq!(set_app_icon(&with, &id, "").unwrap(), None);
+    }
+
+    fn app(text: &str, id: &str) -> crate::AppConfig {
+        Config::from_toml(text)
+            .unwrap()
+            .apps
+            .into_iter()
+            .find(|a| a.id == id)
+            .unwrap()
+    }
+
+    #[test]
+    fn an_app_can_be_renamed_without_touching_the_rest() {
+        let (with, id) = add_app(DEFAULT_TOML, "Doom", "game", &binary("doom")).unwrap();
+        let change = AppChange {
+            label: Some("  Doom Eternal "),
+            ..AppChange::default()
+        };
+        let out = edit_app(&with, &id, &change).unwrap();
+        let a = app(&out, &id);
+        assert_eq!(a.label, "Doom Eternal");
+        assert_eq!(a.id, id, "the id never changes");
+        assert_eq!(a.simple_rule(), Some(("binary", "doom".to_owned())));
+        assert!(out.contains("# "), "comments survive");
+        let blank = AppChange {
+            label: Some("  "),
+            ..AppChange::default()
+        };
+        assert_eq!(edit_app(&with, &id, &blank).unwrap_err(), EditError::NoName);
+    }
+
+    #[test]
+    fn an_app_can_be_recognised_a_different_way_and_keeps_its_icon() {
+        let (with, id) = add_app(DEFAULT_TOML, "Doom", "game", &binary("doom")).unwrap();
+        let with = set_app_icon(&with, &id, "steam_icon_1").unwrap().unwrap();
+        let change = AppChange {
+            by: Some(Recognise {
+                flatpak: Some("org.doom.Doom"),
+                ..Recognise::default()
+            }),
+            ..AppChange::default()
+        };
+        let a = app(&edit_app(&with, &id, &change).unwrap(), &id);
+        assert_eq!(
+            a.simple_rule(),
+            Some(("flatpak", "org.doom.Doom".to_owned()))
+        );
+        assert_eq!(a.matches.len(), 1, "the old rule is replaced, not added to");
+        assert_eq!(a.icon.as_deref(), Some("steam_icon_1"));
+        let nothing = AppChange {
+            by: Some(Recognise::default()),
+            ..AppChange::default()
+        };
+        assert_eq!(
+            edit_app(&with, &id, &nothing).unwrap_err(),
+            EditError::NoMatch
+        );
+    }
+
+    #[test]
+    fn a_rule_reads_back_as_the_name_it_was_written_from() {
+        for wanted in [
+            "doom",
+            "com.mojang.Minecraft",
+            "wine64-preloader",
+            "Star Citizen (1+1)",
+        ] {
+            let (t, id) = add_app(DEFAULT_TOML, "X", "game", &binary(wanted)).unwrap();
+            assert_eq!(
+                app(&t, &id).simple_rule(),
+                Some(("binary", wanted.to_owned()))
+            );
+        }
+        // What the window cannot show as one field is None, and so is left alone.
+        // Mumble ships with two rules (by name and by binary), which is not one field.
+        let mut mumble = app(DEFAULT_TOML, "mumble");
+        assert_eq!(mumble.matches.len(), 2);
+        assert_eq!(mumble.simple_rule(), None);
+        mumble.matches.truncate(1);
+        assert_eq!(mumble.simple_rule(), Some(("name", "mumble".to_owned())));
+    }
+
+    #[test]
+    fn moving_an_app_to_chat_adds_it_to_every_priority_list_and_back_removes_it() {
+        let (with, id) = add_app(DEFAULT_TOML, "Doom", "game", &binary("doom")).unwrap();
+        let to_chat = AppChange {
+            role: Some("chat"),
+            ..AppChange::default()
+        };
+        let chat = edit_app(&with, &id, &to_chat).unwrap();
+        let c = Config::from_toml(&chat).unwrap();
+        assert_eq!(app(&chat, &id).role, crate::Role::Chat);
+        assert!(c.profiles.iter().all(|p| p.priority.last() == Some(&id)));
+        let to_game = AppChange {
+            role: Some("game"),
+            ..AppChange::default()
+        };
+        let back = edit_app(&chat, &id, &to_game).unwrap();
+        let c = Config::from_toml(&back).unwrap();
+        assert!(c.profiles.iter().all(|p| !p.priority.contains(&id)));
+        // Saying the role it already has changes nothing.
+        assert_eq!(edit_app(&back, &id, &to_game).unwrap(), back);
+        let bad = AppChange {
+            role: Some("gme"),
+            ..AppChange::default()
+        };
+        assert!(matches!(
+            edit_app(&back, &id, &bad).unwrap_err(),
+            EditError::BadRole(_)
+        ));
+    }
+
+    #[test]
+    fn a_chat_the_microphone_or_a_hotkey_uses_cannot_stop_being_a_chat() {
+        let to_game = AppChange {
+            role: Some("game"),
+            ..AppChange::default()
+        };
+        let err = edit_app(DEFAULT_TOML, "mumble", &to_game).unwrap_err();
+        assert!(matches!(err, EditError::InUse(_)), "{err:?}");
+        // But renaming it is fine, and so is moving a game and media app around.
+        let rename = AppChange {
+            label: Some("Murmur"),
+            ..AppChange::default()
+        };
+        assert!(edit_app(DEFAULT_TOML, "mumble", &rename).is_ok());
+        let to_media = AppChange {
+            role: Some("media"),
+            ..AppChange::default()
+        };
+        assert!(edit_app(DEFAULT_TOML, "music", &to_media).is_ok());
+        assert_eq!(
+            edit_app(DEFAULT_TOML, "nope", &to_media).unwrap_err(),
+            EditError::NoApp("nope".into())
+        );
     }
 }
