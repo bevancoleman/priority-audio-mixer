@@ -28,7 +28,7 @@ actionlint                              # the workflows
 npx jscpd@5.4.4 crates scripts --config .jscpd.json   # copy-and-paste detection
 ```
 
-The window has its own workspace and checks, in `crates/pam-gui` (`cargo clippy --locked --all-targets` and `cargo test --locked`), and `qmllint` on its QML (see the `gui` job in `.github/workflows/ci.yml` for the exact options). Clippy runs with `all` and `pedantic` plus a short list of extra lints, set in `[workspace.lints]` in the root `Cargo.toml` and repeated in `crates/pam-gui/Cargo.toml`; keep the two lists the same. The duplication and coverage jobs only report for now.
+The window has its own workspace and checks, in `crates/pam-gui` (`cargo clippy --locked --all-targets` and `cargo test --locked`), and `qmllint` on its QML (see the `gui` job in `.github/workflows/ci.yml` for the exact options). Clippy runs with `all` and `pedantic` plus a short list of extra lints, set in `[workspace.lints]` in the root `Cargo.toml` and repeated in `crates/pam-gui/Cargo.toml`; keep the two lists the same. Duplication fails the build above 1% (it is at 0.18%, all in tests); coverage only reports, in the job summary.
 
 ## Dependencies
 

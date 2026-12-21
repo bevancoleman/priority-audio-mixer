@@ -3,7 +3,7 @@
   "formatsExts": { "javascript": ["qml"] },
   "minLines": 8,
   "minTokens": 70,
-  "threshold": 5,
+  "threshold": 1,
   "ignore": ["**/target/**", "**/Cargo.lock"],
   "reporters": ["console"],
   "gitignore": true
