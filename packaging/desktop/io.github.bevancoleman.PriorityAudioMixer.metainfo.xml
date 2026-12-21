@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.bevancoleman.PriorityAudioMixer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Priority Audio Mixer</name>
+  <summary>Lower games and music automatically while a voice chat is speaking</summary>
+  <description>
+    <p>
+      Priority Audio Mixer ducks the sound of your games and media while someone in a voice chat is
+      speaking, and sends your microphone to the chat you choose. It works with Discord and Mumble
+      on PipeWire, with global talk keys that work under Wayland.
+    </p>
+    <ul>
+      <li>Rank your voice chats: a higher one lowers the others while it is speaking.</li>
+      <li>Hold a key to talk to a chat, with a short beep to say which one has you.</li>
+      <li>Set how far games, media and other chats are lowered, and how fast.</li>
+      <li>Tune the speech detection on a live level chart.</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">pam-gui.desktop</launchable>
+  <url type="homepage">https://github.com/bevancoleman/priority-audio-mixer</url>
+  <url type="bugtracker">https://github.com/bevancoleman/priority-audio-mixer/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
+  <provides>
+    <binary>pam-gui</binary>
+    <binary>pamd</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

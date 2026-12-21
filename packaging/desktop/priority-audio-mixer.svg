@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Priority Audio Mixer</title>
+  <rect width="128" height="128" rx="26" fill="#232629"/>
+  <!-- Three levels, the first at full height and the others ducked beneath it. -->
+  <rect x="22" y="24" width="24" height="80" rx="8" fill="#3daee9"/>
+  <rect x="52" y="58" width="24" height="46" rx="8" fill="#1d99f3" opacity="0.75"/>
+  <rect x="82" y="76" width="24" height="28" rx="8" fill="#1d99f3" opacity="0.5"/>
+</svg>

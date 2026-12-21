@@ -155,8 +155,8 @@ A profile switched with `pamctl` is saved to the config, so it is still the prof
 | T47 | Run EasyEffects, then `pamctl check`. | `info S14 EasyEffects is also running`. |
 
 `busctl --user get-property io.github.bevancoleman.PriorityAudioMixer1 /io/github/bevancoleman/PriorityAudioMixer1 io.github.bevancoleman.PriorityAudioMixer1.Control WorstSeverity`
-gives `ok`, `info`, `warn` or `error`. Not built yet: S10 (read-back), S11 (stuck state) and S13
-(default microphone).
+gives `ok`, `info`, `warn` or `error`. Not built yet: S10 (read-back) and S11 (stuck state). Both
+watch for the daemon's own mistakes, and the daemon already logs those.
 
 ### Tuning without editing the file
 
@@ -216,6 +216,9 @@ gives `ok`, `info`, `warn` or `error`. Not built yet: S10 (read-back), S11 (stuc
 | T95 | Stop the daemon (`systemctl --user stop pamd`, or close the terminal running it) and look at the Now page. Press **Start it**. | A warning says the daemon is not running, with a **Start it** button. After pressing it the warning goes away within a couple of seconds and the cards fill in. With no `pamd` installed anywhere, the warning says it could not start it and why. |
 | T96 | Play a sound from a program you do not want listed (for example `spd-say hello` for text-to-speech). On the Now page, press the eye icon (**Ignore**) on its card under "Other apps playing sound". | The card disappears and stays gone, also after restarting the daemon. The program's key is in `ignored = [...]` at the top of the config file. |
 | T97 | Open **Settings**, find **Ignored programs**, and press **List again** beside it. | It is listed under "Other apps playing sound" again the next time it plays. With nothing ignored the page says so. |
+| T98 | Play a Steam game installed on a drive other than your home drive (for example under `/mnt/games/SteamLibrary`). Look at its card under "Other apps playing sound". | It is named after the game (from that library's `appmanifest`), not shown as a bare program name, and suggested as a game. |
+| T99 | Check `pamctl check` with a microphone plugged in. Then unplug or disable every microphone (USB mic, webcam mic, and so on) and wait 10 seconds. | Nothing about a microphone while one exists. With none, `S13` warns that there is no microphone and the log says "there is no microphone to record from". Plugging one back in clears it and the log says "a microphone is available". |
+| T100 | Build the Arch packages (`makepkg -si` in a copy of `packaging/arch`, or install the two `.pkg.tar.zst` files from a release). | Two packages: `priority-audio-mixer` (daemon, `pamctl`, the systemd unit) and `priority-audio-mixer-gui` (the window). After installing the second, **Priority Audio Mixer** appears in the application menu with its icon, and the window's task-bar entry shows that icon. |
 | T34 | Type, then speak, adjusting `speech_start` and `speech_min_ms` with `pamctl set` until typing is ignored and your voice is not. | Each change takes effect on the next sound. Keep `pamctl levels` open in a second terminal and the markers move as you `set`. |
 
 Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`, `release_ms`,

@@ -40,12 +40,13 @@ impl Sources {
             return Self::default();
         };
         let existing = |paths: &[PathBuf]| paths.iter().filter(|p| p.is_dir()).cloned().collect();
+        let steam: Vec<PathBuf> = existing(&[
+            home.join(".local/share/Steam/steamapps"),
+            home.join(".steam/steam/steamapps"),
+            home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps"),
+        ]);
         Self {
-            steam: existing(&[
-                home.join(".local/share/Steam/steamapps"),
-                home.join(".steam/steam/steamapps"),
-                home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps"),
-            ]),
+            steam: with_libraries(&steam),
             desktop: existing(&[
                 PathBuf::from("/var/lib/flatpak/exports/share/applications"),
                 home.join(".local/share/flatpak/exports/share/applications"),
@@ -59,6 +60,39 @@ impl Sources {
             ])),
         }
     }
+}
+
+/// The library folders Steam's `libraryfolders.vdf` lists, each as its `steamapps` folder. Games
+/// installed on another drive are there, and only there.
+fn library_folders(text: &str) -> Vec<PathBuf> {
+    text.lines()
+        .filter_map(|line| {
+            // `"path"		"/mnt/games/SteamLibrary"`
+            let mut quoted = line.split('"').skip(1).step_by(2);
+            (quoted.next()? == "path")
+                .then(|| quoted.next().map(|p| PathBuf::from(p).join("steamapps")))
+                .flatten()
+        })
+        .collect()
+}
+
+/// `base` and every other library the ones in it list, that exists, each once.
+fn with_libraries(base: &[PathBuf]) -> Vec<PathBuf> {
+    let mut all = base.to_owned();
+    for dir in base {
+        let Ok(text) = fs::read_to_string(dir.join("libraryfolders.vdf")) else {
+            continue;
+        };
+        for library in library_folders(&text) {
+            let same = |a: &PathBuf, b: &PathBuf| {
+                a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+            };
+            if library.is_dir() && !all.iter().any(|known| same(known, &library)) {
+                all.push(library);
+            }
+        }
+    }
+    all
 }
 
 /// An installed program's `.desktop` file, as far as finding its icon needs.
@@ -384,6 +418,49 @@ mod tests {
         fn detect_as(&self, program: Program<'_>) -> Option<Detected> {
             detect(&self.proc, &program, &self.sources)
         }
+    }
+
+    #[test]
+    fn libraries_on_other_drives_are_read_from_libraryfolders_and_found_once() {
+        let root = std::env::temp_dir().join(format!("pam-libs-{}", std::process::id()));
+        let (main, other) = (
+            root.join("home/steamapps"),
+            root.join("mnt/games/steamapps"),
+        );
+        fs::create_dir_all(&main).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let vdf = format!(
+            "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n\t\"2\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}\n",
+            root.join("home").display(),
+            root.join("mnt/games").display(),
+            root.join("gone").display(),
+        );
+        fs::write(main.join("libraryfolders.vdf"), vdf).unwrap();
+
+        let found = with_libraries(std::slice::from_ref(&main));
+        assert_eq!(
+            found,
+            [main, other],
+            "the main one once, the other drive, and not the one that is gone"
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_game_on_another_drive_is_named_from_its_manifest_there() {
+        let root = std::env::temp_dir().join(format!("pam-libs2-{}", std::process::id()));
+        let other = root.join("games/steamapps");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(
+            other.join("appmanifest_553850.acf"),
+            "\"AppState\"\n{\n\t\"name\"\t\t\"Helldivers 2\"\n}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            steam_name(&[other], "553850").as_deref(),
+            Some("Helldivers 2")
+        );
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
