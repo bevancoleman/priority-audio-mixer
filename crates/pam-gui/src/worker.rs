@@ -209,9 +209,7 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
             proxy.call("SetPriority", &(profile.as_str(), order)).await
         }
         Command::SetCues(key, value) => {
-            proxy
-                .call("SetCues", &(key.as_str(), value.as_str()))
-                .await
+            proxy.call("SetCues", &(key.as_str(), value.as_str())).await
         }
         Command::SetDefaultTarget(profile, chat) => {
             proxy
