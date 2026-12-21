@@ -291,6 +291,22 @@ impl<G: Graph> Runtime<G> {
         self.paused
     }
 
+    /// Start or stop reading the microphone's loudness.
+    pub fn watch_microphone(&mut self, on: bool) {
+        self.graph.watch_microphone(on);
+    }
+
+    /// The loudest the microphone has been since the last call, while it is being watched.
+    pub fn microphone_peak(&mut self) -> Option<f32> {
+        self.graph.microphone_peak()
+    }
+
+    /// The level that starts speech in the profile in effect.
+    #[must_use]
+    pub const fn speech_start(&self) -> f32 {
+        self.profile.speech_start
+    }
+
     /// Whether there is a microphone to record from, or `None` if that could not be told.
     pub fn has_microphone(&mut self) -> Option<bool> {
         self.graph.has_microphone()

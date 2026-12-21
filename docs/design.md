@@ -613,7 +613,7 @@ The daemon runs these checks at start, every 30 s in the background, after any g
 | S12 | Config is valid (ranges, duplicate keys, exactly one default chat, unique ranks, unknown app ids in hotkeys) | error, old config kept | Open the page with the error |
 | S13 | Default microphone exists | warn | Open system sound settings |
 | S14 | Another ducking tool is running (for example PipeDuck, EasyEffects sidechain) | info | Explain the clash |
-| S15 | A chat that should hear the microphone has had its microphone stream muted by something other than this app for more than 6 s (the app muting itself, a mixer, a leftover) | warn | Unmute it |
+| S15 | A chat that should hear the microphone has had its microphone stream muted by something other than this app for more than 6 s, and the user has been heard speaking (about 0.6 s above the speech start level) since. The microphone is listened to only while such a mute lasts, so the desktop's microphone indicator shows only then | warn | Unmute it |
 
 **Manual checks.** Some things cannot be read from outside the apps. The page lists them as checkboxes the user ticks, stored in config: Mumble has push-to-talk enabled with the same key, Discord’s input mode is Voice Activity so the muted stream cannot be confused with its own Push to Talk, and the game’s own voice chat (if any) is disabled.
 

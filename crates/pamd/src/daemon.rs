@@ -40,7 +40,16 @@ pub struct Daemon<G: Graph> {
     app_icons: std::collections::HashMap<String, String>,
     /// When each chat's microphone was first seen muted by something else (S15).
     muted_since: std::collections::HashMap<String, u64>,
-    /// The chats whose microphone has been muted by something else for long enough to report.
+    /// The chats whose microphone has been muted by something else for long enough to look into.
+    muted_long: Vec<String>,
+    /// Whether the microphone level is being read, which it is only while `muted_long` is not
+    /// empty.
+    mic_watching: bool,
+    /// How long the user has been heard speaking while a chat's microphone was muted.
+    heard_ms: u64,
+    /// When the microphone level was last read.
+    mic_polled_at: u64,
+    /// The chats to warn about (S15): muted by something else, and the user is speaking into it.
     muted_mics: Vec<String>,
     /// The setup checks should run now: something time-based changed what they would find.
     checks_due: bool,
@@ -70,6 +79,10 @@ const WATCH_LEASE_MS: u64 = 30_000;
 const RUNNING_SCAN_MS: u64 = 2_000;
 
 /// How long a chat's microphone must stay muted by something else before it is reported (S15).
+/// How long the user must be heard, while muted, before it is worth a warning.
+const MIC_SPEECH_MS: u64 = 600;
+/// One reading stands for at most this long, so a stalled daemon does not count a gap as speech.
+const MIC_POLL_CAP_MS: u64 = 250;
 const MUTED_MIC_GRACE_MS: u64 = 6_000;
 
 impl<G: Graph> Daemon<G> {
@@ -96,6 +109,10 @@ impl<G: Graph> Daemon<G> {
             sources: crate::detect::Sources::find(),
             app_icons: std::collections::HashMap::new(),
             muted_since: std::collections::HashMap::new(),
+            muted_long: Vec::new(),
+            mic_watching: false,
+            heard_ms: 0,
+            mic_polled_at: 0,
             muted_mics: Vec::new(),
             checks_due: false,
             microphone: None,
@@ -349,6 +366,7 @@ impl<G: Graph> Daemon<G> {
                 self.microphone = microphone;
             }
         }
+        self.note_microphone_speech(now_ms);
         self.note_target();
         for finding in self.runtime.tick(now_ms) {
             log_finding(&finding);
@@ -436,6 +454,7 @@ impl<G: Graph> Daemon<G> {
         }
         let n = self.runtime.unmute_chat(chat);
         self.muted_since.remove(chat);
+        self.muted_long.retain(|c| c != chat);
         self.muted_mics.retain(|c| c != chat);
         tracing::info!("microphone of `{chat}` unmuted ({n} stream(s))");
         Ok(u32::try_from(n).unwrap_or(u32::MAX))
@@ -456,8 +475,44 @@ impl<G: Graph> Daemon<G> {
             .map(|(chat, _)| chat.clone())
             .collect();
         long.sort();
-        if long != self.muted_mics {
-            self.muted_mics = long;
+        self.muted_long = long;
+        self.report_muted_microphones();
+    }
+
+    /// While a chat's microphone is muted by something else, listen to the microphone (and only
+    /// then): if the user is speaking into it, nobody hears them and that is worth a warning.
+    /// Silence while muted is just somebody who muted themselves.
+    fn note_microphone_speech(&mut self, now_ms: u64) {
+        let want = !self.muted_long.is_empty();
+        if want != self.mic_watching {
+            self.runtime.watch_microphone(want);
+            self.mic_watching = want;
+            self.heard_ms = 0;
+            self.mic_polled_at = now_ms;
+        }
+        if want {
+            let elapsed = now_ms
+                .saturating_sub(self.mic_polled_at)
+                .min(MIC_POLL_CAP_MS);
+            self.mic_polled_at = now_ms;
+            if let Some(peak) = self.runtime.microphone_peak()
+                && peak > self.runtime.speech_start()
+            {
+                self.heard_ms += elapsed;
+            }
+        }
+        self.report_muted_microphones();
+    }
+
+    /// Settle which chats are reported, and ask for the checks to run when that changes.
+    fn report_muted_microphones(&mut self) {
+        let reported = if self.heard_ms >= MIC_SPEECH_MS {
+            self.muted_long.clone()
+        } else {
+            Vec::new()
+        };
+        if reported != self.muted_mics {
+            self.muted_mics = reported;
             self.checks_due = true;
         }
     }
@@ -1044,7 +1099,7 @@ mod tests {
     }
 
     #[test]
-    fn a_microphone_someone_else_keeps_muted_is_reported_after_a_few_seconds_and_can_be_unmuted() {
+    fn a_muted_microphone_is_reported_only_if_the_user_is_heard_speaking_into_it() {
         let mut graph = FakeGraph::new();
         let discord = graph.add_stream(Direction::Capture, props("discord"), 1.0, false);
         let mut d = Daemon::new(graph, config(), None);
@@ -1056,12 +1111,38 @@ mod tests {
         d.step(100);
         d.note_muted_microphones(100);
         assert!(
-            reported(&d).is_empty(),
-            "not yet: apps flip this as they go"
+            !d.runtime().graph().watching_microphone,
+            "nothing is listened to inside the grace: apps flip this as they go"
         );
         d.note_muted_microphones(6_000);
-        assert_eq!(reported(&d), Vec::new(), "5.9 s is still inside the grace");
+        d.step(6_000);
+        assert!(
+            !d.runtime().graph().watching_microphone,
+            "5.9 s is still inside the grace"
+        );
         d.note_muted_microphones(6_200);
+        d.step(6_200);
+        assert!(
+            d.runtime().graph().watching_microphone,
+            "now it listens, and only now"
+        );
+
+        // Silence: somebody who muted themselves. Nothing to say, however long it goes on.
+        d.runtime().graph().behavior.mic_peak = 0.0;
+        for t in (6_300..12_000).step_by(100) {
+            d.step(t);
+        }
+        assert_eq!(reported(&d), Vec::new());
+
+        // Speaking into it: nobody hears them.
+        d.runtime().graph().behavior.mic_peak = 0.4;
+        for t in (12_000..12_500).step_by(100) {
+            d.step(t);
+        }
+        assert_eq!(reported(&d), Vec::new(), "half a second is a cough");
+        for t in (12_500..13_000).step_by(100) {
+            d.step(t);
+        }
         let found = reported(&d);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, "discord");
@@ -1077,22 +1158,38 @@ mod tests {
                 .any(|f| f.id == "S15" && f.fix == Some(pam_checks::Fix::Unmute("discord".into())))
         );
 
-        // A mute that goes away on its own before the grace is forgotten.
+        // The mute goes away: the warning clears and the microphone is let go of.
         d.runtime().graph().external_mute(discord, false);
-        d.step(6_300);
-        d.note_muted_microphones(6_300);
+        d.step(13_100);
+        d.note_muted_microphones(13_100);
+        d.step(13_200);
         assert_eq!(reported(&d), Vec::new());
+        assert!(!d.runtime().graph().watching_microphone);
+    }
 
-        // The button: unmute whoever muted it, and the report clears at once.
+    #[test]
+    fn the_unmute_button_clears_the_warning_and_lets_go_of_the_microphone() {
+        let mut graph = FakeGraph::new();
+        let discord = graph.add_stream(Direction::Capture, props("discord"), 1.0, false);
+        let mut d = Daemon::new(graph, config(), None);
+        d.step(50);
+        d.runtime().graph().behavior.mic_peak = 0.4;
         d.runtime().graph().external_mute(discord, true);
-        d.step(7_000);
+        d.step(100);
+        d.note_muted_microphones(100);
         d.note_muted_microphones(7_000);
-        d.note_muted_microphones(14_000);
+        for t in (7_000..8_000).step_by(100) {
+            d.step(t);
+        }
+        let reported = |d: &Daemon<FakeGraph>| d.inputs(&HashSet::new(), 0).muted_microphones;
         assert_eq!(reported(&d).len(), 1);
+
         let n = ask(&mut d, |r| Request::UnmuteMicrophone("discord".into(), r)).unwrap();
         assert_eq!(n, 1);
         assert!(!d.runtime().graph().stream(discord).unwrap().muted);
         assert_eq!(reported(&d), Vec::new());
+        d.step(8_100);
+        assert!(!d.runtime().graph().watching_microphone);
         assert!(ask(&mut d, |r| Request::UnmuteMicrophone("nope".into(), r)).is_err());
     }
 

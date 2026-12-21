@@ -772,8 +772,10 @@ fn microphone(s: &Status) -> String {
         return s.talk_target.clone();
     }
     let why = s.apps.iter().find(|a| a.id == s.talk_target).map(|a| {
-        if a.running {
+        if !a.mic.is_empty() {
             "its microphone is muted"
+        } else if a.running {
+            "open, but not in a voice channel"
         } else {
             "not running"
         }
@@ -893,12 +895,21 @@ mod tests {
         // discord is not running, so mumble, the only one capturing, hears you.
         s.hearing = vec!["mumble".into()];
         assert_eq!(microphone(&s), "mumble (discord: not running)");
-        // discord is running but muted by something else.
-        s.apps
-            .iter_mut()
-            .find(|a| a.id == "discord")
-            .unwrap()
-            .running = true;
+        // discord is open but has not joined a voice channel, so it has no microphone stream.
+        let discord = |s: &mut Status| {
+            s.apps
+                .iter_mut()
+                .find(|a| a.id == "discord")
+                .unwrap()
+                .running = true;
+        };
+        discord(&mut s);
+        assert_eq!(
+            microphone(&s),
+            "mumble (discord: open, but not in a voice channel)"
+        );
+        // discord is in a call but its microphone is muted by something else.
+        s.apps.iter_mut().find(|a| a.id == "discord").unwrap().mic = "muted-other".into();
         assert_eq!(microphone(&s), "mumble (discord: its microphone is muted)");
         s.hearing.clear();
         assert!(microphone(&s).starts_with("nobody"));

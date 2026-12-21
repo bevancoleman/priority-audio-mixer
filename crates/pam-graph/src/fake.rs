@@ -19,6 +19,8 @@ pub struct Behavior {
     pub lag: u8,
     /// The server is away. Every call fails with [`GraphError::Disconnected`].
     pub disconnected: bool,
+    /// What [`Graph::microphone_peak`] reports while it is being watched.
+    pub mic_peak: f32,
     /// What [`Graph::has_microphone`] says.
     pub microphone: Option<bool>,
 }
@@ -43,6 +45,8 @@ pub struct FakeGraph {
     pub behavior: Behavior,
     /// Every write attempted, including ones that had no effect.
     pub writes: Vec<Write>,
+    /// Whether the microphone level is being read right now.
+    pub watching_microphone: bool,
 }
 
 impl FakeGraph {
@@ -187,6 +191,14 @@ impl Graph for FakeGraph {
 
     fn has_microphone(&mut self) -> Option<bool> {
         self.behavior.microphone
+    }
+
+    fn watch_microphone(&mut self, on: bool) {
+        self.watching_microphone = on;
+    }
+
+    fn microphone_peak(&mut self) -> Option<f32> {
+        self.watching_microphone.then_some(self.behavior.mic_peak)
     }
 
     fn poll_events(&mut self) -> Vec<GraphEvent> {
