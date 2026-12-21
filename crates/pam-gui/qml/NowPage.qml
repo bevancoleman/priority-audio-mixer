@@ -640,7 +640,15 @@ Kirigami.ScrollablePage {
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: Kirigami.Units.smallSpacing
-                                QQC2.Label { text: "Voice"; font.pointSize: Kirigami.Theme.smallFont.pointSize; color: Qt.alpha(Kirigami.Theme.textColor, 0.7) }
+                                QQC2.Label {
+                                    text: "Incoming voice"
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
+                                    HoverHandler { id: incomingHover }
+                                    QQC2.ToolTip.visible: incomingHover.hovered
+                                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                    QQC2.ToolTip.text: "The sound this chat is playing to you, which is how other people talking are heard. It is not your microphone."
+                                }
                                 LevelBar {
                                     Layout.fillWidth: true
                                     value: (page.levels[slot.modelData] ?? 0) * 2
