@@ -85,7 +85,7 @@ Kirigami.ScrollablePage {
         QQC2.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: "While a voice chat is speaking, other sound is lowered to the share of its normal volume set here. 100% leaves it alone, and the lowest, 5%, is barely audible. Ducking never mutes. These settings belong to the " + (page.status ? page.status.profile : "") + " profile."
+            text: "While a voice chat is speaking, other sound is lowered to the share of its normal volume set here. 100% leaves it alone, and the lowest, 5%, is barely audible. Ducking never mutes. These settings belong to " + Format.profileName(page.status) + "."
         }
 
         Kirigami.InlineMessage {
