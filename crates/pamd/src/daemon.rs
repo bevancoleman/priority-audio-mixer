@@ -408,6 +408,15 @@ impl<G: Graph> Daemon<G> {
 
     /// Decide which of the unclaimed programs look like games, by looking at their processes
     /// under `proc`.
+    /// Change a setting of the microphone beep, in the file and live.
+    fn set_cues(&mut self, key: &str, value: &str, now_ms: u64) -> Result<(), String> {
+        let result = self.edit_config(now_ms, |text| pam_config::edit::set_cues(text, key, value));
+        if let Err(e) = &result {
+            tracing::warn!("setting cues.{key} refused: {e}");
+        }
+        result
+    }
+
     /// Unmute a chat's microphone, whoever muted it. Returns how many streams it unmuted.
     fn unmute_microphone(&mut self, chat: &str) -> Result<u32, String> {
         if !self.config.apps.iter().any(|a| a.id == chat) {
@@ -592,6 +601,9 @@ impl<G: Graph> Daemon<G> {
                 });
                 log_profile_change("reordered", &profile, &result);
                 let _ = reply.send(result);
+            }
+            Request::SetCues(key, value, reply) => {
+                let _ = reply.send(self.set_cues(&key, &value, now_ms));
             }
             Request::SetDefaultTarget(profile, chat, reply) => {
                 let result = self.edit_config(now_ms, |text| {
@@ -1511,6 +1523,31 @@ mod tests {
                 .streams,
             0,
             "running, with nothing playing"
+        );
+    }
+
+    #[test]
+    fn the_beep_can_be_turned_down_and_off_and_nonsense_is_refused() {
+        let (mut d, file) = saved_rig("cues");
+        ask(&mut d, |r| {
+            Request::SetCues("volume".into(), "0.6".into(), r)
+        })
+        .unwrap();
+        ask(&mut d, |r| {
+            Request::SetCues("enabled".into(), "false".into(), r)
+        })
+        .unwrap();
+        let c = files::parse_config(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(!c.cues.enabled);
+        assert!((c.cues.volume - 0.6).abs() < f32::EPSILON);
+        assert!(!d.config.cues.enabled, "the running daemon follows");
+
+        let before = std::fs::read(&file).unwrap();
+        assert!(ask(&mut d, |r| Request::SetCues("volume".into(), "0".into(), r)).is_err());
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            before,
+            "a refusal changes nothing"
         );
     }
 

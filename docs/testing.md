@@ -210,8 +210,9 @@ gives `ok`, `info`, `warn` or `error`. Not built yet: S10 (read-back), S11 (stuc
 | T89 | Open **Ducking** in the menu. Move the three sliders, then change *Lower over* and *Bring back over*. Look at `pamctl status`, or the config file. | Each slider saves when you let go of it, and the lowest it goes is 5% (ducking never mutes). The numbers match in the file. With the daemon stopped the sliders are disabled and a warning says why. |
 | T90 | Play a game and join a voice chat, then drag **Lower games to** to 10% and speak. | The game drops to a tenth of its volume while you speak, and comes back over the *Bring back over* time. Dragging it back to 100% leaves the game alone. |
 | T91 | Press and hold the Talk to Mumble key (F9), then let go. | A short beep plays when you press it and another when you let go. The first is the pitch of Mumble's place in the priority list, the second Discord's (the default). The chat higher in the list is the higher beep. |
-| T92 | Set `enabled = false` under `[cues]` in the config file, or lower `volume`, and save. | The beeps stop, or get quieter, without restarting the daemon. |
+| T92 | Edit `[cues]` in the config file by hand (`enabled = false`, or a lower `volume`) and save. | The beeps stop, or get quieter, without restarting the daemon. |
 | T93 | While a beep plays, look at the **Add an app** list and the "Other sound" list. | The beep is not offered as a program to add, and is not ducked. |
+| T94 | On the Ducking page, untick **Beep when the microphone moves to another chat**, then press F9. Tick it again and set **Beep volume** lower, then press F9. | No beep while it is unticked, and the volume slider is greyed out. After ticking it again the beep returns, quieter. The change is in `[cues]` in the config file and needs no restart. |
 | T34 | Type, then speak, adjusting `speech_start` and `speech_min_ms` with `pamctl set` until typing is ignored and your voice is not. | Each change takes effect on the next sound. Keep `pamctl levels` open in a second terminal and the markers move as you `set`. |
 
 Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`, `release_ms`,

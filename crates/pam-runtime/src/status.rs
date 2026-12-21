@@ -112,6 +112,24 @@ impl Default for Ducking {
     }
 }
 
+/// The beep that says where the microphone went.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Cues {
+    /// Whether it plays.
+    pub enabled: bool,
+    /// How loud, above 0 and at most 1.
+    pub volume: f32,
+}
+
+impl Default for Cues {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            volume: 0.3,
+        }
+    }
+}
+
 /// The speech detector's settings in the profile in effect, so a client can draw them on a
 /// level meter.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -170,6 +188,9 @@ pub struct Status {
     /// How far, and how fast, other sound is lowered while a chat speaks.
     #[serde(default)]
     pub ducking: Ducking,
+    /// Whether the microphone cue plays, and how loud.
+    #[serde(default)]
+    pub cues: Cues,
     /// Playing streams that match no app.
     #[serde(default)]
     pub others: Vec<OtherStream>,

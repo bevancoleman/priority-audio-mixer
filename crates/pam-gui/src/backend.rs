@@ -43,6 +43,11 @@ pub mod qobject {
         #[cxx_name = "setPriority"]
         fn set_priority(self: &Backend, profile: &QString, order_json: &QString);
 
+        /// Change the beep that says where the microphone went: `enabled` or `volume`.
+        #[qinvokable]
+        #[cxx_name = "setCues"]
+        fn set_cues(self: &Backend, key: &QString, value: &QString);
+
         #[qinvokable]
         #[cxx_name = "setDefaultTarget"]
         fn set_default_target(self: &Backend, profile: &QString, chat: &QString);
@@ -185,6 +190,11 @@ impl qobject::Backend {
         let order: Vec<String> = serde_json::from_str(&order_json.to_string()).unwrap_or_default();
         self.rust()
             .send(Command::SetPriority(profile.to_string(), order));
+    }
+
+    pub fn set_cues(&self, key: &QString, value: &QString) {
+        self.rust()
+            .send(Command::SetCues(key.to_string(), value.to_string()));
     }
 
     pub fn set_default_target(&self, profile: &QString, chat: &QString) {

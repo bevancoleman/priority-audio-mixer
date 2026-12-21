@@ -160,6 +160,35 @@ fn replace_value(table: &mut toml_edit::Table, key: &str, new: Item) {
     }
 }
 
+/// Change a setting of the microphone cue: `enabled` (`true` or `false`) or `volume` (above 0,
+/// at most 1). The `[cues]` table is added if the file has none.
+///
+/// # Errors
+/// The key is not one of those, the value is not of the right kind, or the result would not be
+/// a valid config.
+pub fn set_cues(text: &str, key: &str, new: &str) -> Result<String, EditError> {
+    let item = match key {
+        "enabled" => new.parse::<bool>().ok().map(value),
+        "volume" => new.parse::<f64>().ok().filter(|v| v.is_finite()).map(value),
+        _ => return Err(EditError::UnknownKey(key.to_owned())),
+    };
+    let Some(item) = item else {
+        return Err(EditError::BadValue {
+            key: key.to_owned(),
+            value: new.to_owned(),
+        });
+    };
+    let mut doc = parse(text)?;
+    if !doc.contains_table("cues") {
+        doc["cues"] = toml_edit::table();
+    }
+    let Some(table) = doc["cues"].as_table_mut() else {
+        return Err(EditError::NotToml("`cues` is not a table".into()));
+    };
+    replace_value(table, key, item);
+    check(doc.to_string())
+}
+
 /// Put the chats of `profile` in this order, highest priority first. Every chat must appear
 /// exactly once, which validation checks.
 ///
@@ -698,6 +727,35 @@ mod tests {
 
     fn profile<'a>(c: &'a Config, id: &str) -> &'a crate::ProfileConfig {
         c.profiles.iter().find(|p| p.id == id).unwrap()
+    }
+
+    #[test]
+    fn cue_settings_change_keep_comments_and_are_validated() {
+        let out = set_cues(DEFAULT_TOML, "volume", "0.5").unwrap();
+        let out = set_cues(&out, "enabled", "false").unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        assert!(!c.cues.enabled);
+        assert!((c.cues.volume - 0.5).abs() < f32::EPSILON);
+        for line in DEFAULT_TOML.lines().filter(|l| l.contains('#')) {
+            assert!(out.contains(line), "lost: {line}");
+        }
+        // A file with no [cues] gets one.
+        let bare = DEFAULT_TOML.replace("[cues]\nenabled = true\nvolume = 0.3\n", "");
+        assert!(!bare.contains("[cues]"));
+        let c = Config::from_toml(&set_cues(&bare, "enabled", "false").unwrap()).unwrap();
+        assert!(!c.cues.enabled);
+        assert!(matches!(
+            set_cues(DEFAULT_TOML, "volume", "0"),
+            Err(EditError::Invalid(_))
+        ));
+        assert!(matches!(
+            set_cues(DEFAULT_TOML, "volume", "loud"),
+            Err(EditError::BadValue { .. })
+        ));
+        assert!(matches!(
+            set_cues(DEFAULT_TOML, "pitch", "1"),
+            Err(EditError::UnknownKey(_))
+        ));
     }
 
     #[test]
