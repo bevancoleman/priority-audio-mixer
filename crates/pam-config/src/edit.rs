@@ -943,6 +943,92 @@ mod tests {
     use super::*;
     use crate::DEFAULT_TOML;
 
+    #[test]
+    fn a_duck_level_is_changed_in_place_and_a_profile_without_ducks_is_refused() {
+        let out = set_profile_field(DEFAULT_TOML, "ops", "duck.media", "0.1");
+        // Whatever the value type is, the profile still parses and the level moved.
+        let out = out.unwrap();
+        assert!((profile(&Config::from_toml(&out).unwrap(), "ops").duck.media - 0.1).abs() < 1e-6);
+        let none = DEFAULT_TOML.replacen("duck = {", "ducks_gone = {", 1);
+        assert!(matches!(
+            set_profile_field(&none, "ops", "duck.media", "0.1"),
+            Err(EditError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn adding_an_app_needs_some_way_to_recognise_it() {
+        let none = Recognise {
+            flatpak: None,
+            binary: None,
+            name: None,
+            icon: None,
+        };
+        assert!(matches!(
+            add_app(DEFAULT_TOML, "Thing", "chat", &none),
+            Err(EditError::NoMatch)
+        ));
+        assert!(matches!(
+            add_app(
+                DEFAULT_TOML,
+                "Thing",
+                "boss",
+                &Recognise {
+                    binary: Some("x"),
+                    ..none
+                }
+            ),
+            Err(EditError::BadRole(_))
+        ));
+        let by_name = Recognise {
+            name: Some("thing-stream"),
+            ..none
+        };
+        let (text, id) = add_app(DEFAULT_TOML, "Thing", "media", &by_name).unwrap();
+        assert!(text.contains(r"name = '^thing\-stream$'"));
+        let (_, second) = add_app(&text, "Thing", "media", &by_name).unwrap();
+        assert_ne!(id, second, "the same label gets a different id");
+    }
+
+    #[test]
+    fn the_last_profile_cannot_be_deleted_and_an_unknown_one_is_named() {
+        let mut text = DEFAULT_TOML.to_owned();
+        let ids: Vec<String> = Config::from_toml(&text)
+            .unwrap()
+            .profiles
+            .iter()
+            .map(|p| p.id.clone())
+            .collect();
+        assert!(matches!(
+            delete_profile(&text, "no-such"),
+            Err(EditError::NoProfile(_))
+        ));
+        let mut last = None;
+        for id in &ids {
+            match delete_profile(&text, id) {
+                Ok(next) => text = next,
+                Err(e) => last = Some(e),
+            }
+        }
+        assert!(
+            last.is_some(),
+            "something stops the profiles being deleted one by one: {last:?}"
+        );
+    }
+
+    #[test]
+    fn cues_that_are_not_a_table_are_refused_rather_than_overwritten() {
+        let broken = DEFAULT_TOML
+            .lines()
+            .filter(|l| {
+                !l.starts_with("[cues]") && !l.starts_with("enabled") && !l.starts_with("volume")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\ncues = 3\n";
+        assert!(set_cues(&broken, "volume", "0.5").is_err());
+    }
+
     fn profile<'a>(c: &'a Config, id: &str) -> &'a crate::ProfileConfig {
         c.profiles.iter().find(|p| p.id == id).unwrap()
     }

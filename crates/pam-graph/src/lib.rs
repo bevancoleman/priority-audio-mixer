@@ -103,3 +103,58 @@ pub trait Graph {
     /// Take every event since the last call, oldest first.
     fn poll_events(&mut self) -> Vec<GraphEvent>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The least a backend must do. Everything else comes from the trait's defaults.
+    struct Bare;
+
+    impl Graph for Bare {
+        fn set_volume(&mut self, _id: StreamId, _volume: f32) -> Result<(), GraphError> {
+            Ok(())
+        }
+        fn set_mute(&mut self, _id: StreamId, _muted: bool) -> Result<(), GraphError> {
+            Ok(())
+        }
+        fn read_volume(&mut self, id: StreamId) -> Result<f32, GraphError> {
+            Err(GraphError::NoSuchStream(id))
+        }
+        fn read_mute(&mut self, _id: StreamId) -> Result<bool, GraphError> {
+            Err(GraphError::Disconnected)
+        }
+        fn connected(&self) -> bool {
+            true
+        }
+        fn poll_events(&mut self) -> Vec<GraphEvent> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn a_backend_with_no_microphone_support_says_it_does_not_know() {
+        let mut g = Bare;
+        g.watch_microphone(true); // accepted, and does nothing
+        assert_eq!(g.microphone_peak(), None);
+        assert_eq!(g.has_microphone(), None);
+    }
+
+    #[test]
+    fn errors_say_which_stream_or_that_the_server_is_away() {
+        assert_eq!(
+            GraphError::NoSuchStream(StreamId(7)).to_string(),
+            "stream StreamId(7) no longer exists"
+        );
+        assert_eq!(
+            GraphError::Disconnected.to_string(),
+            "audio server is not connected"
+        );
+        let mut g = Bare;
+        assert_eq!(
+            g.read_volume(StreamId(3)),
+            Err(GraphError::NoSuchStream(StreamId(3)))
+        );
+        assert_eq!(g.read_mute(StreamId(3)), Err(GraphError::Disconnected));
+    }
+}

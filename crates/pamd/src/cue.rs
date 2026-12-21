@@ -94,34 +94,37 @@ pub fn play(rank: usize, volume: f32) {
 }
 
 fn spawn_player(samples: Vec<u8>, volume: f32, name: &'static str) {
+    std::thread::spawn(move || run_player("paplay", &samples, volume, name));
+}
+
+/// Hand `samples` to `program` (`paplay`) and wait for it. A missing player is only a warning.
+fn run_player(program: &str, samples: &[u8], volume: f32, name: &str) {
     let level = (volume.clamp(0.0, 1.0) * 65_536.0).round();
-    std::thread::spawn(move || {
-        let child = Command::new("paplay")
-            .args([
-                "--raw",
-                "--format=s16le",
-                &format!("--rate={RATE}"),
-                "--channels=1",
-                &format!("--volume={level:.0}"),
-                &format!("--client-name={STREAM_NAME}"),
-                &format!("--stream-name={name}"),
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        match child {
-            Ok(mut child) => {
-                if let Some(mut stdin) = child.stdin.take() {
-                    let _ = stdin.write_all(&samples);
-                }
-                let _ = child.wait();
+    let child = Command::new(program)
+        .args([
+            "--raw",
+            "--format=s16le",
+            &format!("--rate={RATE}"),
+            "--channels=1",
+            &format!("--volume={level:.0}"),
+            &format!("--client-name={STREAM_NAME}"),
+            &format!("--stream-name={name}"),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    match child {
+        Ok(mut child) => {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(samples);
             }
-            Err(e) => {
-                tracing::warn!("cannot play the {name} (is `paplay` installed?): {e}");
-            }
+            let _ = child.wait();
         }
-    });
+        Err(e) => {
+            tracing::warn!("cannot play the {name} (is `{program}` installed?): {e}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -135,6 +138,64 @@ mod tests {
             .iter()
             .map(|c| i16::from_le_bytes(*c))
             .collect()
+    }
+
+    /// A stand-in for `paplay` that keeps what it was given, in a directory of its own.
+    fn fake_player(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("pamd-cue-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("paplay");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nd=$(dirname \"$0\")\necho \"$@\" > \"$d/args\"\ncat > \"$d/bytes\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (script, dir)
+    }
+
+    #[test]
+    fn the_player_gets_the_samples_on_stdin_and_the_volume_and_names_on_its_command_line() {
+        let (script, dir) = fake_player("run");
+        let samples = tone(880.0);
+        run_player(script.to_str().unwrap(), &samples, 0.5, "microphone cue");
+        let args = std::fs::read_to_string(dir.join("args")).unwrap();
+        for want in [
+            "--raw",
+            "--format=s16le",
+            "--rate=48000",
+            "--channels=1",
+            "--volume=32768",
+            "--stream-name=microphone cue",
+        ] {
+            assert!(args.contains(want), "{want} missing from {args}");
+        }
+        assert!(args.contains("--client-name="), "{args}");
+        assert_eq!(std::fs::read(dir.join("bytes")).unwrap(), samples);
+    }
+
+    #[test]
+    fn the_volume_is_kept_between_silence_and_full() {
+        let (script, dir) = fake_player("volume");
+        run_player(script.to_str().unwrap(), &[0, 0], 7.0, "x");
+        assert!(
+            std::fs::read_to_string(dir.join("args"))
+                .unwrap()
+                .contains("--volume=65536")
+        );
+        run_player(script.to_str().unwrap(), &[0, 0], -1.0, "x");
+        assert!(
+            std::fs::read_to_string(dir.join("args"))
+                .unwrap()
+                .contains("--volume=0")
+        );
+    }
+
+    #[test]
+    fn a_missing_player_is_a_warning_and_nothing_worse() {
+        run_player("/nonexistent/paplay", &tone(880.0), 0.3, "microphone cue");
     }
 
     #[test]

@@ -650,4 +650,310 @@ mod tests {
             "got {second:?}"
         );
     }
+
+    /// A daemon with a config file to save to, served on a private bus, and a client for it.
+    /// `None` where `dbus-daemon` is not installed.
+    async fn serve_saved(name: &str) -> Option<(PrivateBus, zbus::Connection, std::path::PathBuf)> {
+        let bus = PrivateBus::start()?;
+        let dir = std::env::temp_dir().join(format!("pamd-dbus-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        std::fs::write(&file, pam_config::DEFAULT_TOML).unwrap();
+        let config = files::parse_config(pam_config::DEFAULT_TOML).unwrap();
+        let mut daemon =
+            Daemon::new(FakeGraph::new(), config, None).with_config_path(Some(file.clone()));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (server, publisher) = serve(bus.builder(), tx).await.expect("the name is free");
+        tokio::spawn(async move {
+            let _server = server;
+            publisher.publish(Summary::from(&daemon.status(0))).await;
+            let mut ms = 0;
+            while let Some(request) = rx.recv().await {
+                ms += 100;
+                daemon.request(request, ms);
+                publisher.publish(Summary::from(&daemon.status(ms))).await;
+            }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let client = bus.builder().build().await.unwrap();
+        Some((bus, client, file))
+    }
+
+    /// A served daemon and a client for it, with the way to read its state and config back.
+    struct Rig {
+        _bus: PrivateBus,
+        proxy: Proxy<'static>,
+        file: std::path::PathBuf,
+    }
+
+    impl Rig {
+        async fn new(name: &str) -> Option<Self> {
+            let Some((bus, client, file)) = serve_saved(name).await else {
+                eprintln!("skipped: dbus-daemon is not installed");
+                return None;
+            };
+            let proxy = Proxy::new(&client, NAME, PATH, pam_runtime::ipc::INTERFACE)
+                .await
+                .unwrap();
+            Some(Self {
+                _bus: bus,
+                proxy,
+                file,
+            })
+        }
+
+        async fn state(&self) -> pam_runtime::Status {
+            let text: String = self.proxy.call("GetState", &()).await.unwrap();
+            serde_json::from_str(&text).unwrap()
+        }
+
+        async fn config(&self) -> String {
+            self.proxy.call("GetConfig", &()).await.unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn settings_and_profiles_are_saved_and_bad_ones_refused() {
+        let Some(rig) = Rig::new("settings_and").await else {
+            return;
+        };
+        let proxy = &rig.proxy;
+        // A setting, saved to the file, and a bad one refused.
+        proxy
+            .call::<_, _, ()>("SetProfileField", &("ops", "hold_ms", "700"))
+            .await
+            .unwrap();
+        assert!(rig.config().await.contains("hold_ms = 700"));
+        assert!(
+            std::fs::read_to_string(&rig.file)
+                .unwrap()
+                .contains("hold_ms = 700")
+        );
+        assert!(
+            proxy
+                .call::<_, _, ()>("SetProfileField", &("ops", "no_such_setting", "1"))
+                .await
+                .is_err()
+        );
+
+        // Profiles: add, clone, rename, delete.
+        let night: String = proxy.call("AddProfile", &("Night",)).await.unwrap();
+        let copy: String = proxy
+            .call("CloneProfile", &("ops", "Night copy"))
+            .await
+            .unwrap();
+        assert_ne!(night, copy);
+        proxy
+            .call::<_, _, ()>("RenameProfile", &(night.as_str(), "Late"))
+            .await
+            .unwrap();
+        assert!(rig.config().await.contains("Late"));
+        proxy
+            .call::<_, _, ()>("DeleteProfile", &(copy.as_str(),))
+            .await
+            .unwrap();
+        assert!(
+            proxy
+                .call::<_, _, ()>("DeleteProfile", &("no-such-profile",))
+                .await
+                .is_err()
+        );
+        assert!(
+            proxy
+                .call::<_, _, String>("CloneProfile", &("no-such-profile", "x"))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn priority_target_and_leave_alone_are_checked_against_the_config() {
+        let Some(rig) = Rig::new("priority_tar").await else {
+            return;
+        };
+        let proxy = &rig.proxy;
+        // The priority order, the microphone's default target, and leaving an app alone.
+        let order = vec!["discord".to_owned(), "mumble".to_owned()];
+        proxy
+            .call::<_, _, ()>("SetPriority", &("ops", order.clone()))
+            .await
+            .unwrap();
+        assert_eq!(rig.state().await.priority, order);
+        assert!(
+            proxy
+                .call::<_, _, ()>("SetPriority", &("ops", vec!["nobody".to_owned()]))
+                .await
+                .is_err()
+        );
+        proxy
+            .call::<_, _, ()>("SetDefaultTarget", &("ops", "mumble"))
+            .await
+            .unwrap();
+        assert_eq!(
+            proxy.get_property::<String>("TalkTarget").await.unwrap(),
+            "mumble"
+        );
+        assert!(
+            proxy
+                .call::<_, _, ()>("SetDefaultTarget", &("ops", "no-such-chat"))
+                .await
+                .is_err()
+        );
+        proxy
+            .call::<_, _, ()>("LeaveAlone", &("ops", "music", true))
+            .await
+            .unwrap();
+        assert_eq!(rig.state().await.leave_alone, ["music"]);
+        proxy
+            .call::<_, _, ()>("LeaveAlone", &("ops", "music", false))
+            .await
+            .unwrap();
+        assert_eq!(rig.state().await.leave_alone, Vec::<String>::new());
+        assert!(
+            proxy
+                .call::<_, _, ()>("LeaveAlone", &("ops", "no-such-app", true))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn apps_can_be_added_changed_and_removed() {
+        let Some(rig) = Rig::new("apps_can_be_").await else {
+            return;
+        };
+        let proxy = &rig.proxy;
+        // Apps: add, change, remove.
+        let ts: String = proxy
+            .call("AddApp", &("TeamSpeak", "chat", "teamspeak", "", ""))
+            .await
+            .unwrap();
+        assert!(rig.state().await.apps.iter().any(|a| a.id == ts));
+        proxy
+            .call::<_, _, ()>("EditApp", &(ts.as_str(), "TeamSpeak 3", "", "", "", ""))
+            .await
+            .unwrap();
+        assert!(
+            rig.state()
+                .await
+                .apps
+                .iter()
+                .any(|a| a.label == "TeamSpeak 3")
+        );
+        assert!(
+            proxy
+                .call::<_, _, ()>("EditApp", &("no-such-app", "x", "", "", "", ""))
+                .await
+                .is_err()
+        );
+        assert!(
+            proxy
+                .call::<_, _, String>("AddApp", &("Bad", "not-a-role", "bad", "", ""))
+                .await
+                .is_err()
+        );
+        proxy
+            .call::<_, _, ()>("RemoveApp", &(ts.as_str(),))
+            .await
+            .unwrap();
+        assert!(!rig.state().await.apps.iter().any(|a| a.id == ts));
+        assert!(
+            proxy
+                .call::<_, _, ()>("RemoveApp", &("no-such-app",))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn hotkeys_can_be_added_changed_and_removed() {
+        let Some(rig) = Rig::new("hotkeys_can_").await else {
+            return;
+        };
+        let proxy = &rig.proxy;
+        // Hotkeys: add, change, remove, and a form that is not JSON.
+        let form = |label: &str, trigger: &str| {
+            serde_json::json!({
+                "label": label, "mode": "hold", "trigger": trigger,
+                "kind": "talk-to", "target": "mumble", "rpc": false,
+            })
+            .to_string()
+        };
+        let key: String = proxy
+            .call("AddHotkey", &(form("Shout", "Ctrl+F5"),))
+            .await
+            .unwrap();
+        assert!(rig.config().await.contains("Shout"));
+        proxy
+            .call::<_, _, ()>(
+                "EditHotkey",
+                &(key.as_str(), form("Shout loudly", "Ctrl+F6")),
+            )
+            .await
+            .unwrap();
+        assert!(rig.config().await.contains("Shout loudly"));
+        assert!(
+            proxy
+                .call::<_, _, String>("AddHotkey", &("this is not json",))
+                .await
+                .is_err()
+        );
+        proxy
+            .call::<_, _, ()>("RemoveHotkey", &(key.as_str(),))
+            .await
+            .unwrap();
+        assert!(!rig.config().await.contains("Shout loudly"));
+        assert!(
+            proxy
+                .call::<_, _, ()>("RemoveHotkey", &("no-such-key",))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn sounds_ignored_programs_and_the_log_are_reachable() {
+        let Some(rig) = Rig::new("sounds").await else {
+            return;
+        };
+        let proxy = &rig.proxy;
+        // The sounds, and programs the user asked not to hear about.
+        proxy
+            .call::<_, _, ()>("SetCues", &("volume", "0.5"))
+            .await
+            .unwrap();
+        assert!(rig.config().await.contains("volume = 0.5"));
+        assert!(
+            proxy
+                .call::<_, _, ()>("SetCues", &("volume", "loud"))
+                .await
+                .is_err()
+        );
+        proxy
+            .call::<_, _, ()>("IgnoreProgram", &("some-program", true))
+            .await
+            .unwrap();
+        assert!(rig.config().await.contains("some-program"));
+        proxy
+            .call::<_, _, ()>("IgnoreProgram", &("some-program", false))
+            .await
+            .unwrap();
+        assert!(!rig.config().await.contains("some-program"));
+
+        // A microphone nobody muted: nothing to undo. And the log, and watching it.
+        let n: u32 = proxy.call("UnmuteMicrophone", &("discord",)).await.unwrap();
+        assert_eq!(n, 0);
+        let log: String = proxy.call("GetLog", &(0_u64, "info")).await.unwrap();
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&log).is_ok(),
+            "{log}"
+        );
+        proxy.call::<_, _, ()>("WatchLog", &(true,)).await.unwrap();
+        proxy.call::<_, _, ()>("WatchLog", &(false,)).await.unwrap();
+        proxy
+            .call::<_, _, ()>("WatchLevels", &(false,))
+            .await
+            .unwrap();
+    }
 }
