@@ -123,7 +123,7 @@ jobs:
           QT_LOGGING_RULES: "kf.iconthemes.warning=false"
         run: |
           export XDG_CONFIG_HOME="$RUNNER_TEMP/config"
-          for page in now log settings; do
+          for page in now log speech settings; do
             timeout 60 dbus-run-session -- ./target/debug/pam-gui --page "$page" --quit-after-ms 2000
           done
 

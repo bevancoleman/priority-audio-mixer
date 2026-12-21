@@ -508,7 +508,7 @@ async fn tune(proxy: &Proxy<'_>, profile: Option<String>, yes: bool) -> Result<(
         .await
         .map_err(explain)?;
 
-    let (chat, s) = suggest_from(&noise, &voice)?;
+    let (chat, s) = pam_engine::calibrate::suggest_for_loudest(&noise, &voice)?;
     println!(
         "\nHeard on `{chat}`: noise up to {:.3}, voice around {:.3}.",
         s.noise, s.voice
@@ -538,27 +538,6 @@ async fn tune(proxy: &Proxy<'_>, profile: Option<String>, yes: bool) -> Result<(
     }
     println!("Saved. Check it with `pamctl levels`.");
     Ok(())
-}
-
-/// Thresholds for the chat that heard the voice loudest, from the two recordings.
-fn suggest_from(
-    noise: &Samples,
-    voice: &Samples,
-) -> Result<(String, pam_engine::calibrate::Suggestion), String> {
-    let loudest = |samples: &Vec<f32>| samples.iter().copied().fold(0.0, f32::max);
-    let (chat, voice_samples) = voice
-        .iter()
-        .max_by(|a, b| {
-            loudest(a.1)
-                .total_cmp(&loudest(b.1))
-                .then_with(|| b.0.cmp(a.0))
-        })
-        .ok_or("no levels arrived: is a chat playing (for Mumble, turn on local loopback)?")?;
-    let no_samples = Vec::new();
-    let noise_samples = noise.get(chat).unwrap_or(&no_samples);
-    let suggestion =
-        pam_engine::calibrate::suggest(noise_samples, voice_samples).map_err(|e| e.to_string())?;
-    Ok((chat.clone(), suggestion))
 }
 
 /// Ask a yes or no question, yes by default.
@@ -942,7 +921,7 @@ mod tests {
         voice.insert("discord".into(), vec![0.0; 5]);
         let mut noise = recording("mumble", &[0.0, 0.05, 0.09, 0.04, 0.0]);
         noise.insert("discord".into(), vec![0.0; 5]);
-        let (chat, s) = suggest_from(&noise, &voice).unwrap();
+        let (chat, s) = pam_engine::calibrate::suggest_for_loudest(&noise, &voice).unwrap();
         assert_eq!(chat, "mumble");
         assert!(s.start > 0.09 && s.start < 0.25, "{s:?}");
     }
@@ -951,13 +930,13 @@ mod tests {
     fn tuning_says_so_when_nothing_was_heard_or_nothing_separates() {
         let nothing = Samples::new();
         assert!(
-            suggest_from(&nothing, &nothing)
+            pam_engine::calibrate::suggest_for_loudest(&nothing, &nothing)
                 .unwrap_err()
                 .contains("no levels arrived")
         );
 
         let same = recording("mumble", &[0.1, 0.2, 0.2, 0.2]);
-        let err = suggest_from(&same, &same).unwrap_err();
+        let err = pam_engine::calibrate::suggest_for_loudest(&same, &same).unwrap_err();
         assert!(err.contains("Move the microphone"), "{err}");
     }
 

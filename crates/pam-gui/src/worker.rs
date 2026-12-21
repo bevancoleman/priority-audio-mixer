@@ -121,7 +121,11 @@ async fn session(ui: &Ui, commands: &mut UnboundedReceiver<Command>) -> Result<(
                 if let Ok((peaks,)) = message.body().deserialize::<(Vec<(String, f64)>,)>() {
                     let map: BTreeMap<String, f64> = peaks.into_iter().collect();
                     let text = serde_json::to_string(&map).unwrap_or_default();
-                    show(ui, move |b| b.set_levels_json(QString::from(&text)));
+                    show(ui, move |mut b| {
+                        b.as_mut().set_levels_json(QString::from(&text));
+                        let next = b.levels_seq().wrapping_add(1);
+                        b.as_mut().set_levels_seq(next);
+                    });
                 }
             }
             Some(message) = log_lines.next() => {

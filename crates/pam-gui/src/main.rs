@@ -2,6 +2,7 @@
 //! daemon over D-Bus and redraws from what the daemon says.
 
 mod backend;
+mod tune;
 mod worker;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};

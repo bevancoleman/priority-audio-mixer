@@ -14,6 +14,9 @@ pub mod qobject {
         #[qproperty(QString, status_json, cxx_name = "statusJson")]
         #[qproperty(QString, findings_json, cxx_name = "findingsJson")]
         #[qproperty(QString, levels_json, cxx_name = "levelsJson")]
+        // Counts every levels update. The JSON above does not change while a level holds steady,
+        // and Qt only announces a change, so something that samples over time listens to this.
+        #[qproperty(i32, levels_seq, cxx_name = "levelsSeq")]
         #[qproperty(QString, log_json, cxx_name = "logJson")]
         #[qproperty(QString, last_error, cxx_name = "lastError")]
         #[qproperty(bool, connected)]
@@ -79,6 +82,11 @@ pub mod qobject {
         #[cxx_name = "removeApp"]
         fn remove_app(self: &Backend, app: &QString);
 
+        /// Thresholds from two recordings of the levels, as JSON (see `tune.rs`).
+        #[qinvokable]
+        #[cxx_name = "suggestThresholds"]
+        fn suggest_thresholds(self: &Backend, noise: &QString, voice: &QString) -> QString;
+
         /// Show or stop showing the daemon's log in `logJson`.
         #[qinvokable]
         #[cxx_name = "watchLog"]
@@ -114,6 +122,7 @@ pub struct BackendRust {
     status_json: QString,
     findings_json: QString,
     levels_json: QString,
+    levels_seq: i32,
     log_json: QString,
     last_error: QString,
     connected: bool,
@@ -202,6 +211,14 @@ impl qobject::Backend {
     pub fn delete_profile(&self, profile: &QString) {
         self.rust()
             .send(Command::DeleteProfile(profile.to_string()));
+    }
+
+    #[allow(clippy::unused_self)] // a Qt invokable always has one
+    pub fn suggest_thresholds(&self, noise: &QString, voice: &QString) -> QString {
+        QString::from(&crate::tune::suggestion_json(
+            &noise.to_string(),
+            &voice.to_string(),
+        ))
     }
 
     pub fn remove_app(&self, app: &QString) {

@@ -65,6 +65,11 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.show(nowPage, { backend: backend })
             },
             Kirigami.Action {
+                text: "Speech detection"
+                icon.name: "audio-input-microphone"
+                onTriggered: root.show(speechPage, { backend: backend })
+            },
+            Kirigami.Action {
                 text: "Log"
                 icon.name: "text-x-log"
                 visible: prefs.showLog
@@ -81,6 +86,7 @@ Kirigami.ApplicationWindow {
     Component { id: nowPage; NowPage {} }
     Component { id: logPage; LogPage { objectName: "logPage" } }
     Component { id: settingsPage; SettingsPage {} }
+    Component { id: speechPage; SpeechPage {} }
 
 
     // A change the daemon refused (a value out of range, say) is told to the user, not dropped.
@@ -92,7 +98,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // `pam-gui --page log` opens that page first (now, log or settings). For the tests, and for
+    // `pam-gui --page log` opens that page first (now, log, speech or settings). For the tests, and for
     // a shortcut that opens straight to a page.
     Component.onCompleted: {
         const args = Qt.application.arguments
@@ -101,6 +107,8 @@ Kirigami.ApplicationWindow {
         if (wanted === "log") {
             prefs.showLog = true
             show(logPage, { backend: backend })
+        } else if (wanted === "speech") {
+            show(speechPage, { backend: backend })
         } else if (wanted === "settings") {
             show(settingsPage, { prefs: prefs })
         } else {
