@@ -348,7 +348,8 @@ Kirigami.ScrollablePage {
                 Rectangle {
                     id: startHandle
                     x: plot.width + Kirigami.Units.smallSpacing
-                    y: page.yOf(page.startLevel) - height / 2
+                    // Above its line, with the Keep chip below its own, so they never overlap.
+                    y: Math.max(0, page.yOf(page.startLevel) - height)
                     width: Kirigami.Units.gridUnit * 7
                     height: Kirigami.Units.gridUnit * 1.7
                     radius: Kirigami.Units.cornerRadius
@@ -367,7 +368,7 @@ Kirigami.ScrollablePage {
                         preventStealing: true
                         onPressed: page.beginEdit()
                         onPositionChanged: mouse => {
-                            if (pressed) page.dragStart(page.levelAt(mapToItem(plot, mouse.x, mouse.y).y))
+                            if (pressed) page.dragStart(page.levelAt(mapToItem(plot, mouse.x, mouse.y).y + startHandle.height / 2))
                         }
                         onReleased: page.endEdit()
                         onCanceled: page.endEdit()
@@ -376,7 +377,7 @@ Kirigami.ScrollablePage {
                 Rectangle {
                     id: keepHandle
                     x: plot.width + Kirigami.Units.smallSpacing
-                    y: page.yOf(page.keepLevel) - height / 2
+                    y: Math.min(plot.height - height, page.yOf(page.keepLevel))
                     width: Kirigami.Units.gridUnit * 7
                     height: Kirigami.Units.gridUnit * 1.7
                     radius: Kirigami.Units.cornerRadius
@@ -395,7 +396,7 @@ Kirigami.ScrollablePage {
                         preventStealing: true
                         onPressed: page.beginEdit()
                         onPositionChanged: mouse => {
-                            if (pressed) page.dragKeep(page.levelAt(mapToItem(plot, mouse.x, mouse.y).y))
+                            if (pressed) page.dragKeep(page.levelAt(mapToItem(plot, mouse.x, mouse.y).y - keepHandle.height / 2))
                         }
                         onReleased: page.endEdit()
                         onCanceled: page.endEdit()

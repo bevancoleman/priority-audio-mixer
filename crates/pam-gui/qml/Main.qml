@@ -128,4 +128,20 @@ Kirigami.ApplicationWindow {
         interval: root.quitAfter
         onTriggered: Qt.quit()
     }
+
+    // `pam-gui --screenshot out.png` saves a picture of the window after 2.5 s and quits. It works
+    // with no screen (QT_QPA_PLATFORM=offscreen), so the layout can be looked at from a script.
+    readonly property string screenshotPath: {
+        const args = Qt.application.arguments
+        const i = args.indexOf("--screenshot")
+        return i >= 0 && i + 1 < args.length ? args[i + 1] : ""
+    }
+    Timer {
+        running: root.screenshotPath !== ""
+        interval: 2500
+        onTriggered: root.pageStack.grabToImage(function (result) {
+            console.log("screenshot " + (result.saveToFile(root.screenshotPath) ? "saved" : "FAILED"))
+            Qt.quit()
+        })
+    }
 }
