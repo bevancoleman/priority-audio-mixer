@@ -10,6 +10,7 @@ fn main() {
                 "qml/SettingsPage.qml",
                 "qml/SpeechPage.qml",
                 "qml/DuckingPage.qml",
+                "qml/HotkeysPage.qml",
             ])
             .qml_file(QmlFile::from("qml/Format.qml").singleton(true)),
     )

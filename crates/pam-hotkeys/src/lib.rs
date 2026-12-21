@@ -86,8 +86,22 @@ pub struct Started {
     pub portal: Vec<Bound>,
     /// Hotkeys on evdev.
     pub evdev: Vec<String>,
+    /// Set to stop the evdev threads.
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The task that forwards the portal's events, which holds the portal session open.
+    portal_task: Option<tokio::task::JoinHandle<()>>,
     /// Why the portal was not used, when its hotkeys fell back to evdev.
     pub portal_error: Option<PortalError>,
+}
+
+impl Started {
+    /// Let go of every hotkey: the portal session is closed, and the evdev threads end.
+    pub fn stop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(task) = self.portal_task.take() {
+            task.abort();
+        }
+    }
 }
 
 /// Register the planned hotkeys and forward their events to `tx`. If the portal is not usable its
@@ -112,7 +126,7 @@ pub async fn start(plan: &Plan, tx: UnboundedSender<KeyEvent>) -> Started {
         match PortalSession::connect(&for_portal).await {
             Ok(session) => {
                 started.portal.clone_from(&session.bound);
-                tokio::spawn(session.forward(tx.clone()));
+                started.portal_task = Some(tokio::spawn(session.forward(tx.clone())));
             }
             Err(e) => {
                 tracing::warn!("{e}; using evdev for every hotkey");
@@ -126,8 +140,32 @@ pub async fn start(plan: &Plan, tx: UnboundedSender<KeyEvent>) -> Started {
         }
     }
     started.evdev = evdev.iter().map(|(id, _)| id.clone()).collect();
-    evdev_backend::spawn(evdev, tx);
+    evdev_backend::spawn(evdev, tx, std::sync::Arc::clone(&started.stop));
     started
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stopping_ends_the_portal_task_and_tells_the_evdev_threads() {
+        let mut started = Started::default();
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+        started.portal_task = Some(tokio::spawn(async move {
+            // Stands in for the portal session: alive until aborted, which drops `done_tx`.
+            let _held = done_tx;
+            std::future::pending::<()>().await;
+        }));
+        assert!(!started.stop.load(std::sync::atomic::Ordering::SeqCst));
+        started.stop();
+        assert!(started.stop.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(
+            done_rx.await.is_err(),
+            "the task was dropped, so the session is released"
+        );
+        started.stop(); // twice is fine
+    }
 }
 
 #[cfg(test)]

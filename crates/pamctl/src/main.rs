@@ -73,6 +73,54 @@ struct EditAppArgs {
     name: Option<String>,
 }
 
+/// What a hotkey is and does. On `edit`, anything left out stays as it is.
+#[derive(Debug, clap::Args)]
+struct HotkeyFields {
+    /// The name to show.
+    #[arg(long)]
+    label: Option<String>,
+    /// The key to ask for, such as F9 or Ctrl+Shift+F10. An empty one leaves it without a key.
+    #[arg(long)]
+    key: Option<String>,
+    /// hold (active while the key is down) or toggle (each press flips it).
+    #[arg(long)]
+    mode: Option<String>,
+    /// talk-to, mute-all or profile.
+    #[arg(long)]
+    kind: Option<String>,
+    /// A chat id for talk-to, a profile id for profile.
+    #[arg(long)]
+    target: Option<String>,
+    /// For talk-to: also run the chat's own remote control (Mumble's rpc).
+    #[arg(long)]
+    rpc: Option<bool>,
+}
+
+#[derive(Debug, Subcommand)]
+enum HotkeyCommand {
+    /// Show every hotkey: its key, what it does and how it is registered.
+    List,
+    /// Add a hotkey.
+    Add {
+        /// The name to show; the id is made from it.
+        name: String,
+        #[command(flatten)]
+        fields: HotkeyFields,
+    },
+    /// Change a hotkey. Anything you leave out stays as it is.
+    Edit {
+        /// The hotkey's id, as `pamctl hotkey list` shows it.
+        id: String,
+        #[command(flatten)]
+        fields: HotkeyFields,
+    },
+    /// Remove a hotkey.
+    Remove {
+        /// The hotkey's id, as `pamctl hotkey list` shows it.
+        id: String,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 #[allow(clippy::doc_markdown)] // these doc comments are the `--help` text, so no backticks
 enum Command {
@@ -132,6 +180,10 @@ enum Command {
     /// Change an app: rename it, move it to another role, or recognise it another way.
     /// Anything you leave out stays as it is.
     EditApp(EditAppArgs),
+    /// List, add, change or remove the hotkeys (the keys that talk to a chat, mute everything or
+    /// switch profile).
+    #[command(subcommand)]
+    Hotkey(HotkeyCommand),
     /// Unmute a chat's microphone, whoever muted it (for the "muted by something else" warning).
     Unmute {
         /// The chat's id, as `pamctl apps` shows it.
@@ -232,6 +284,7 @@ async fn run(command: Command) -> Result<(), String> {
             flatpak,
         } => return add_app(&proxy, &label, &role, [binary, name, flatpak]).await,
         Command::EditApp(args) => return edit_app(&proxy, args).await,
+        Command::Hotkey(command) => return hotkey(&proxy, command).await,
         Command::Unmute { chat } => return unmute(&proxy, &chat).await,
         Command::RemoveApp { app } => return remove_app(&proxy, &app).await,
         Command::Log { level, follow } => return log(&proxy, &level, follow).await,
@@ -286,6 +339,118 @@ async fn unmute(proxy: &Proxy<'_>, chat: &str) -> Result<(), String> {
         .map_err(explain)?;
     println!("unmuted {n} microphone stream(s) of `{chat}`");
     Ok(())
+}
+
+/// A hotkey's fields as the daemon takes them; `current` fills in what is not given.
+fn hotkey_form(
+    fields: HotkeyFields,
+    label: Option<String>,
+    current: Option<&pam_runtime::HotkeyStatus>,
+) -> String {
+    let HotkeyFields {
+        label: given,
+        key,
+        mode,
+        kind,
+        target,
+        rpc,
+    } = fields;
+    let label = given
+        .or(label)
+        .or_else(|| current.map(|c| c.label.clone()))
+        .unwrap_or_default();
+    let trigger = key
+        .or_else(|| current.map(|c| c.trigger.clone()))
+        .unwrap_or_default();
+    let mode = mode
+        .or_else(|| current.map(|c| c.mode.clone()))
+        .unwrap_or_else(|| "hold".into());
+    let kind = kind
+        .or_else(|| current.map(|c| c.kind.clone()))
+        .unwrap_or_else(|| "talk-to".into());
+    let target = target
+        .or_else(|| current.map(|c| c.target.clone()))
+        .unwrap_or_default();
+    let rpc = rpc.or_else(|| current.map(|c| c.rpc)).unwrap_or(true);
+    serde_json::json!({
+        "label": label, "trigger": trigger, "mode": mode,
+        "kind": kind, "target": target, "rpc": rpc,
+    })
+    .to_string()
+}
+
+async fn hotkey(proxy: &Proxy<'_>, command: HotkeyCommand) -> Result<(), String> {
+    match command {
+        HotkeyCommand::List => {
+            let text: String = proxy.call("GetState", &()).await.map_err(explain)?;
+            print!("{}", render_hotkeys(&parse(&text)?));
+        }
+        HotkeyCommand::Add { name, fields } => {
+            let form = hotkey_form(fields, Some(name), None);
+            let id: String = proxy
+                .call("AddHotkey", &(form.as_str(),))
+                .await
+                .map_err(explain)?;
+            println!("added `{id}`");
+        }
+        HotkeyCommand::Edit { id, fields } => {
+            let text: String = proxy.call("GetState", &()).await.map_err(explain)?;
+            let status = parse(&text)?;
+            let Some(current) = status.hotkeys.iter().find(|h| h.id == id) else {
+                return Err(format!("there is no hotkey `{id}`"));
+            };
+            let form = hotkey_form(fields, None, Some(current));
+            proxy
+                .call::<_, _, ()>("EditHotkey", &(id.as_str(), form.as_str()))
+                .await
+                .map_err(explain)?;
+            println!("changed `{id}`");
+        }
+        HotkeyCommand::Remove { id } => {
+            proxy
+                .call::<_, _, ()>("RemoveHotkey", &(id.as_str(),))
+                .await
+                .map_err(explain)?;
+            println!("removed `{id}`");
+        }
+    }
+    Ok(())
+}
+
+/// The hotkeys as a table.
+fn render_hotkeys(s: &Status) -> String {
+    if s.hotkeys.is_empty() {
+        return "no hotkeys\n".to_owned();
+    }
+    let mut out = format!(
+        "{:<18} {:<14} {:<7} {:<16} {}\n",
+        "ID", "KEY", "MODE", "DOES", "STATE"
+    );
+    for h in &s.hotkeys {
+        let does = match h.kind.as_str() {
+            "talk-to" => format!("talk to {}", h.target),
+            "profile" => format!("profile {}", h.target),
+            _ => "mute all".to_owned(),
+        };
+        let key = if h.trigger.is_empty() {
+            "-"
+        } else {
+            h.trigger.as_str()
+        };
+        let state = match h.backend.as_str() {
+            "portal" if !h.bound.is_empty() && !h.bound.eq_ignore_ascii_case(&h.trigger) => {
+                format!("portal, bound to {}", h.bound)
+            }
+            other => other.to_owned(),
+        };
+        let seen = if h.fired { ", seen" } else { "" };
+        let _ = writeln!(
+            out,
+            "{:<18} {key:<14} {:<7} {does:<16} {state}{seen}",
+            h.id, h.mode
+        );
+    }
+    out
 }
 
 async fn remove_app(proxy: &Proxy<'_>, app: &str) -> Result<(), String> {

@@ -80,6 +80,11 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.show(duckingPage, { backend: backend })
             },
             Kirigami.Action {
+                text: "Hotkeys"
+                icon.name: "preferences-desktop-keyboard-shortcut"
+                onTriggered: root.show(hotkeysPage, { backend: backend })
+            },
+            Kirigami.Action {
                 text: "Log"
                 icon.name: "text-x-log"
                 visible: prefs.showLog
@@ -98,6 +103,7 @@ Kirigami.ApplicationWindow {
     Component { id: settingsPage; SettingsPage {} }
     Component { id: speechPage; SpeechPage {} }
     Component { id: duckingPage; DuckingPage {} }
+    Component { id: hotkeysPage; HotkeysPage {} }
 
 
     // A change the daemon refused (a value out of range, say) is told to the user, not dropped.
@@ -109,7 +115,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // `pam-gui --page log` opens that page first (now, log, speech, ducking or settings). For the tests, and for
+    // `pam-gui --page log` opens that page first (now, log, speech, ducking, hotkeys or settings). For the tests, and for
     // a shortcut that opens straight to a page.
     Component.onCompleted: {
         const args = Qt.application.arguments
@@ -122,6 +128,8 @@ Kirigami.ApplicationWindow {
             show(speechPage, { backend: backend })
         } else if (wanted === "ducking") {
             show(duckingPage, { backend: backend })
+        } else if (wanted === "hotkeys") {
+            show(hotkeysPage, { backend: backend })
         } else if (wanted === "settings") {
             show(settingsPage, { prefs: prefs, backend: backend })
         } else {
