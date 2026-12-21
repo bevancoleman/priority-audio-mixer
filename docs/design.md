@@ -699,7 +699,12 @@ Status at 2026-12-20: M0.2, M0.3 and M0.6 pass (M0.2 and M0.6 on synthetic strea
 ### Test strategy
 
 - **Unit tests** for the engine with the fake `Graph`: one test per scenario ID in the lifecycle tables (A1 to F2). The test names carry the ID.
-- **Property tests** (`proptest`): for any sequence of stream add, remove, volume-change and hotkey events, the final state after all triggers end equals the base volumes and no mute set by the engine remains.
+- **Property tests** (`proptest`): for any sequence of stream add, remove, volume-change and hotkey events, the final state after all triggers end equals the base volumes and no mute set by the engine remains. Built: `pam-runtime/src/proptests.rs` runs random sequences of
+  stream add and remove, user volume changes, speech, hotkeys and profile switches against `FakeGraph`, then checks every
+  stream is back at its base volume and muted exactly as a fresh runtime at rest would have it. `pam-engine`'s `ducking.rs`
+  checks `target_gain` (a gain is full or its role's duck level, the top chat is never ducked, an app left alone is never
+  ducked, an extra trigger never raises a gain, game and media never trigger). Run more cases with `PROPTEST_CASES=20000 cargo test --release -p pam-runtime proptests`.
+  A failing case is saved under `proptest-regressions/` and should be committed.
 - **Integration tests** with virtual null sinks and a headless PipeWire in a container, to cover real node churn. Stream add and remove are driven by `pw-cat` or small test clients.
 - **Fault injection:** kill the daemon, restart PipeWire, drop the D-Bus connection, and confirm the recovery rows C1 to C4.
 - **GUI tests** using Qt Quick's test tools against a mock daemon service on a private session bus.
