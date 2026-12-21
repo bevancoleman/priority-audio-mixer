@@ -7,6 +7,13 @@
 version = 1
 active_profile = "ops"
 
+# A short beep when the microphone goes to another chat (a talk-to hotkey pressed or let go). Its
+# pitch says which chat: highest for the first in the priority list, lower for the next. The
+# volume is 0 to 1 and cannot be 0: turn the sound off with `enabled = false`.
+[cues]
+enabled = true
+volume = 0.3
+
 [[apps]]
 id = "discord"
 label = "Discord"

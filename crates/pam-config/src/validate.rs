@@ -59,6 +59,9 @@ pub enum ValidationError {
         /// The missing chat.
         chat: String,
     },
+    /// The cue volume is outside `(0, 1]`.
+    #[error("cues: volume is {0}, it must be above 0 and at most 1")]
+    CueVolume(f32),
     /// A duck level is outside `(0, 1]`. Ducking never mutes, so zero is not allowed.
     #[error(
         "profile `{profile}`: duck level `{field}` is {value}, it must be above 0 and at most 1"
@@ -180,6 +183,9 @@ impl Config {
             validate_profile(profile, &chats, &mut errs);
         }
         self.validate_hotkeys(&chats, &mut errs);
+        if !(self.cues.volume > 0.0 && self.cues.volume <= 1.0) {
+            errs.push(ValidationError::CueVolume(self.cues.volume));
+        }
         errs
     }
 
@@ -475,6 +481,19 @@ action = { kind = "profile", profile = "casual" }
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn s12_cue_volume_is_above_zero_and_at_most_one() {
+        for bad in [0.0, 1.5, -0.1] {
+            let errs = with(|c| c.cues.volume = bad);
+            assert!(
+                errs.iter()
+                    .any(|e| matches!(e, ValidationError::CueVolume(v) if (*v - bad).abs() < f32::EPSILON)),
+                "{bad}: {errs:?}"
+            );
+        }
+        assert_eq!(with(|c| c.cues.volume = 1.0), Vec::new());
     }
 
     #[test]

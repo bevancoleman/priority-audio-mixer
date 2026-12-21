@@ -858,6 +858,7 @@ mod tests {
             mic: String::new(),
         };
         Status {
+            ducking: pam_runtime::Ducking::default(),
             hotkeys: Vec::new(),
             version: Status::VERSION,
             profile: "ops".into(),

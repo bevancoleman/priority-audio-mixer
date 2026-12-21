@@ -7,7 +7,11 @@ mod state;
 mod status;
 
 pub use state::{State, StateError};
-pub use status::{AppStatus, Detection, HotkeyStatus, OtherStream, ProfileInfo, Status};
+/// The name this app's own sounds play under. Streams with it are not programs the user could add,
+/// and are never ducked.
+pub const OWN_STREAM_NAME: &str = "Priority Audio Mixer";
+
+pub use status::{AppStatus, Detection, Ducking, HotkeyStatus, OtherStream, ProfileInfo, Status};
 
 use std::collections::{HashMap, HashSet};
 
@@ -342,7 +346,10 @@ impl<G: Graph> Runtime<G> {
         let mut groups: std::collections::BTreeMap<String, OtherStream> =
             std::collections::BTreeMap::new();
         for info in self.known.values() {
-            if info.direction != Direction::Playback || self.streams.contains_key(&info.id) {
+            if info.direction != Direction::Playback
+                || self.streams.contains_key(&info.id)
+                || info.props.name.as_deref() == Some(OWN_STREAM_NAME)
+            {
                 continue;
             }
             let props = &info.props;
@@ -459,6 +466,13 @@ impl<G: Graph> Runtime<G> {
                 })
                 .collect(),
             others: self.other_streams(),
+            ducking: Ducking {
+                chat: self.profile.duck.chat,
+                game: self.profile.duck.game,
+                media: self.profile.duck.media,
+                attack_ms: self.profile.attack_ms,
+                release_ms: self.profile.release_ms,
+            },
             detection: Detection {
                 start: self.profile.speech_start,
                 keep: self.profile.speech_keep,
@@ -644,6 +658,19 @@ impl<G: Graph> Runtime<G> {
             }
         }
         state
+    }
+
+    /// Where the microphone is meant to go right now: the held talk-to hotkey's chat, or the
+    /// profile's default.
+    #[must_use]
+    pub fn talk_target(&self) -> &str {
+        self.stack.target(&self.profile.default_target)
+    }
+
+    /// A chat's place in the priority list of the profile in effect, 0 being the first.
+    #[must_use]
+    pub fn priority_rank(&self, chat: &str) -> Option<usize> {
+        self.profile.priority.iter().position(|c| c == chat)
     }
 
     /// The chats whose microphone stream is open, in priority order.

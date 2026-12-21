@@ -1,5 +1,6 @@
 //! `pamd`: the Priority Audio Mixer daemon.
 
+mod cue;
 mod daemon;
 mod dbus;
 mod detect;
@@ -197,6 +198,9 @@ async fn run<G: Graph>(
             _ = ticker.tick() => {
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                 daemon.step(ms);
+                if let Some((rank, volume)) = daemon.take_cue() {
+                    cue::play(rank, volume);
+                }
                 // Every second tick: 10 a second is smooth enough for a meter.
                 ticks += 1;
                 // The checks also run on their own every 30 seconds (600 ticks), so a problem
