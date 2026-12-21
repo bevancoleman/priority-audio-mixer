@@ -501,13 +501,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pam-checks"
-version = "0.0.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
 name = "pam-config"
 version = "0.0.0"
 dependencies = [
@@ -543,7 +536,6 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "futures-util",
- "pam-checks",
  "pam-engine",
  "pam-runtime",
  "serde_json",

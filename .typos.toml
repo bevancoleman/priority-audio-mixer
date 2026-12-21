@@ -1,0 +1,6 @@
+[default.extend-words]
+# Qt's own name for a method QML can call (Q_INVOKABLE).
+invokable = "invokable"
+
+[files]
+extend-exclude = ["Cargo.lock", "**/target/**"]
