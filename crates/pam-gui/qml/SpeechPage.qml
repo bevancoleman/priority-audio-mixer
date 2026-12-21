@@ -266,7 +266,7 @@ Kirigami.ScrollablePage {
         QQC2.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: "Ducking starts when a chat's sound rises above the Start line for long enough, and stops once it has fallen below the Keep line. Typing or a chair creaking should stay under the lines; your voice should go over them. These settings belong to " + Format.profileName(page.status) + "."
+            text: "Speech detection listens to the sound each voice chat plays to you, so it hears the other people talking. It does not listen to your microphone: your own voice only shows up here if the chat plays it back to you (Mumble's local loopback). Ducking starts when a chat's sound rises above the Start line for long enough, and stops once it has fallen below the Keep line. Background noise should stay under the lines and voices should go over them. These settings belong to " + Format.profileName(page.status) + "."
         }
 
         Kirigami.InlineMessage {
@@ -411,10 +411,10 @@ Kirigami.ScrollablePage {
             wrapMode: Text.WordWrap
             color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
             text: page.feedStalled
-                ? "No chat is making sound, so there is nothing to measure. Join a voice channel (for Mumble, turn on local loopback) or ask someone to talk."
+                ? "No chat is playing any sound to you, so there is nothing to measure. Join a voice channel and ask someone to talk, or turn on local loopback in Mumble to hear yourself."
                 : page.loudestChat !== ""
-                    ? "Loudest right now: " + page.chatLabel(page.loudestChat) + ", level " + page.loudestLevel.toFixed(3) + ". The chart shows the last ten seconds."
-                    : "Waiting for sound from a chat. The chart shows the last ten seconds."
+                    ? "Loudest sound coming in right now: " + page.chatLabel(page.loudestChat) + ", level " + page.loudestLevel.toFixed(3) + ". The chart shows the last ten seconds."
+                    : "Waiting for sound coming in from a chat. The chart shows the last ten seconds."
         }
 
         // How long a sound has to last, and how long ducking holds on.
@@ -484,7 +484,7 @@ Kirigami.ScrollablePage {
                     visible: page.phase === "idle"
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: "Measure your own microphone: first the noises that should be ignored, then your voice. It takes ten seconds and needs a chat that is playing (for Mumble, turn on local loopback)."
+                    text: "Measures your own voice as the chat plays it back to you, so turn on local loopback in Mumble first. First the noises that should be ignored, then your voice. It takes ten seconds."
                 }
                 QQC2.Button {
                     visible: page.phase === "idle"
