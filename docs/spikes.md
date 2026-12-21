@@ -28,7 +28,7 @@ Spec: `docs/design-spec.md`. M1 does not start until every spike below is record
 | M0.4 Mumble rpc | PASS | 400 calls (200 start and stop cycles), 0 failures, median 33.9 ms, p95 38.0 ms, max 43.5 ms |
 | M0.5 Shared F10 | PASS for evdev, FAIL for the portal | Mumble's own F10 (Mute Self) stopped working while the portal held F10, and kept working with the evdev reader alone |
 | M0.6 Speech detection cost | PASS for capture cost | 0.00% of one core for 6 monitors at 20 Hz. Peak analysis cost not yet measured |
-| M0.7 Real stream names | TODO, needs Discord and Mumble in a call | |
+| M0.7 Real stream names | Discord and Mumble done. Games still to do. | Discord in a voice channel, see the findings below |
 
 ## M0.2: per-stream volume and mute
 
@@ -91,6 +91,18 @@ Found while building the level monitor in `pam-pulse`, against the real server w
 - **Levels read before the stream volume.** A half-scale tone reads 0.500, and still reads 0.500 after the stream is lowered to 0.3. Ducking a chat therefore does not change its own speech detection, so there is no feedback flutter, and the thresholds do not depend on the duck depth.
 - **A monitor per stream costs nothing visible.** One `PEAK_DETECT` record stream per playback stream at 25 Hz, read from the daemon's own loop.
 - **New streams start at volume 0.** A stream is first announced with volume 0.0, and WirePlumber restores its last volume a moment later. A write made in that gap is overwritten. The engine copes (the restore arrives as an outside change and becomes the base, or read-back retries) but the live tests wait 500 ms before writing.
-- **Mumble's streams have no `application.process.binary`.** Real values: playback `name = "Mumble"`, `media.name = "Playback"`, capture `name = "Mumble"`, `media.name = "Capture"`, binary absent. The default Mumble match rule must use `name`, not `binary`. The rest of M0.7 (Discord) is still open.
+- **Mumble's streams have no `application.process.binary`.** Real values: playback `name = "Mumble"`, `media.name = "Playback"`, capture `name = "Mumble"`, `media.name = "Capture"`, binary absent. The default Mumble match rule must use `name`, not `binary`. Discord is below.
 - **Other apps appear too.** Speech-dispatcher streams showed up with their own binaries, which is why unmatched streams are never touched (A9).
 - **No microphone at the time of testing.** Only `auto_null` existed, so capture streams errored with "no target node available". The live capture test skips itself in that case.
+
+## M0.7: Discord in a voice channel
+
+Native Discord 1.0.176 (the `discord` package, running as `~/.config/discord/app-*/Discord`), connected to a voice channel, with Mumble open but not connected. Read with `pactl list sink-inputs` and `pactl list source-outputs`.
+
+- **Discord has no audio streams until it needs them.** Running and signed in, it shows nothing in PipeWire. The streams appear when a voice channel is joined (or a sound plays). A card for Discord therefore reads "no audio yet" until then, and the daemon cannot tell that apart from Discord not running, which only the process list can.
+- **In a voice channel it has three streams, all with `application.process.binary = "Discord"`** (capital D):
+  - playback `application.name = "discord"`, `application.icon_name = "discord"`, `media.name = "Playback"`, the notification and soundboard sounds;
+  - playback `application.name = "WEBRTC VoiceEngine"`, `media.name = "playStream"`, the voices of the other people;
+  - capture `application.name = "WEBRTC VoiceEngine"`, `media.name = "recStream"`, the microphone.
+- **The default rule matches.** `binary = "discord|vesktop"` caught both playback streams (`pamctl status` showed `discord chat 2 playing`), and the `name = "webrtc voiceengine"` alternative matches the voice streams by name. Matching is case-insensitive.
+- **Useful for later:** `application.icon_name = "discord"` is set, which is what the card icons will read.

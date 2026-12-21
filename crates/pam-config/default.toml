@@ -12,7 +12,8 @@ id = "discord"
 label = "Discord"
 role = "chat"
 talk_control = ["capture-mute"]
-# Not yet checked against a real Discord call (spike M0.7).
+# Checked against a real Discord call (spike M0.7): the binary is "Discord" and the voices are a
+# "WEBRTC VoiceEngine" stream. Discord opens no audio streams until you join a voice channel.
 match = [{ binary = "discord|vesktop" }, { name = "webrtc voiceengine" }]
 
 [[apps]]
