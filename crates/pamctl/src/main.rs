@@ -132,6 +132,11 @@ enum Command {
     /// Change an app: rename it, move it to another role, or recognise it another way.
     /// Anything you leave out stays as it is.
     EditApp(EditAppArgs),
+    /// Unmute a chat's microphone, whoever muted it (for the "muted by something else" warning).
+    Unmute {
+        /// The chat's id, as `pamctl apps` shows it.
+        chat: String,
+    },
     /// Remove an app from the config. Refused while a profile sends the microphone to it by
     /// default or a hotkey talks to it.
     RemoveApp {
@@ -227,6 +232,7 @@ async fn run(command: Command) -> Result<(), String> {
             flatpak,
         } => return add_app(&proxy, &label, &role, [binary, name, flatpak]).await,
         Command::EditApp(args) => return edit_app(&proxy, args).await,
+        Command::Unmute { chat } => return unmute(&proxy, &chat).await,
         Command::RemoveApp { app } => return remove_app(&proxy, &app).await,
         Command::Log { level, follow } => return log(&proxy, &level, follow).await,
         Command::Tune { profile, yes } => return tune(&proxy, profile, yes).await,
@@ -270,6 +276,15 @@ async fn run(command: Command) -> Result<(), String> {
             print!("{text}");
         }
     }
+    Ok(())
+}
+
+async fn unmute(proxy: &Proxy<'_>, chat: &str) -> Result<(), String> {
+    let n: u32 = proxy
+        .call("UnmuteMicrophone", &(chat,))
+        .await
+        .map_err(explain)?;
+    println!("unmuted {n} microphone stream(s) of `{chat}`");
     Ok(())
 }
 
@@ -669,6 +684,9 @@ fn render_findings(findings: &[Finding]) -> String {
                 Some(Fix::RestoreNow) => {
                     let _ = writeln!(out, "          fix: pamctl pause, then pamctl resume");
                 }
+                Some(Fix::Unmute(chat)) => {
+                    let _ = writeln!(out, "          fix: pamctl unmute {chat}");
+                }
                 Some(Fix::Open(_)) | None => {}
             }
         }
@@ -740,11 +758,32 @@ fn render(s: &Status) -> String {
     let mut out = format!(
         "profile      {}\nmicrophone   {}\nducking      {}\n\n",
         s.profile,
-        s.talk_target,
+        microphone(s),
         if s.paused { "paused" } else { "on" }
     );
     out.push_str(&render_apps(s));
     out
+}
+
+/// Where the microphone goes: the chats that really have it open, and why that is not the target
+/// when it is not.
+fn microphone(s: &Status) -> String {
+    if s.hearing.len() == 1 && s.hearing[0] == s.talk_target {
+        return s.talk_target.clone();
+    }
+    let why = s.apps.iter().find(|a| a.id == s.talk_target).map(|a| {
+        if a.running {
+            "its microphone is muted"
+        } else {
+            "not running"
+        }
+    });
+    let target = why.map_or_else(String::new, |w| format!(" ({}: {w})", s.talk_target));
+    if s.hearing.is_empty() {
+        format!("nobody{target}")
+    } else {
+        format!("{}{target}", s.hearing.join(" and "))
+    }
 }
 
 /// A table of the apps.
@@ -816,12 +855,14 @@ mod tests {
             running: streams > 0,
             match_by: String::new(),
             match_value: String::new(),
+            mic: String::new(),
         };
         Status {
             hotkeys: Vec::new(),
             version: Status::VERSION,
             profile: "ops".into(),
             talk_target: "discord".into(),
+            hearing: vec!["discord".into()],
             paused: false,
             profiles: vec![],
             priority: vec!["mumble".into(), "discord".into()],
@@ -839,6 +880,25 @@ mod tests {
                 app("discord", Role::Chat, 0, false, 1.0),
             ],
         }
+    }
+
+    #[test]
+    fn the_microphone_line_says_where_the_sound_really_goes_and_why_it_is_not_the_target() {
+        let mut s = status();
+        // discord is the target and has its microphone open.
+        assert_eq!(microphone(&s), "discord");
+        // discord is not running, so mumble, the only one capturing, hears you.
+        s.hearing = vec!["mumble".into()];
+        assert_eq!(microphone(&s), "mumble (discord: not running)");
+        // discord is running but muted by something else.
+        s.apps
+            .iter_mut()
+            .find(|a| a.id == "discord")
+            .unwrap()
+            .running = true;
+        assert_eq!(microphone(&s), "mumble (discord: its microphone is muted)");
+        s.hearing.clear();
+        assert!(microphone(&s).starts_with("nobody"));
     }
 
     #[test]

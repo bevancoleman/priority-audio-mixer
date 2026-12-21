@@ -82,6 +82,11 @@ pub mod qobject {
         #[cxx_name = "removeApp"]
         fn remove_app(self: &Backend, app: &QString);
 
+        /// Unmute a chat's microphone, whoever muted it.
+        #[qinvokable]
+        #[cxx_name = "unmuteMicrophone"]
+        fn unmute_microphone(self: &Backend, chat: &QString);
+
         /// Change an app. An empty label or role stays as it is, and so does how it is
         /// recognised when binary, name and flatpak are all empty.
         #[qinvokable]
@@ -252,6 +257,11 @@ impl qobject::Backend {
             name.to_string(),
             flatpak.to_string(),
         ));
+    }
+
+    pub fn unmute_microphone(&self, chat: &QString) {
+        self.rust()
+            .send(Command::UnmuteMicrophone(chat.to_string()));
     }
 
     pub fn remove_app(&self, app: &QString) {

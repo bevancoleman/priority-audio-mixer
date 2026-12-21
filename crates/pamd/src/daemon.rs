@@ -38,6 +38,12 @@ pub struct Daemon<G: Graph> {
     sources: crate::detect::Sources,
     /// App id to the icon its program has, when its streams name none.
     app_icons: std::collections::HashMap<String, String>,
+    /// When each chat's microphone was first seen muted by something else (S15).
+    muted_since: std::collections::HashMap<String, u64>,
+    /// The chats whose microphone has been muted by something else for long enough to report.
+    muted_mics: Vec<String>,
+    /// The setup checks should run now: something time-based changed what they would find.
+    checks_due: bool,
     log_sent: u64,
     log: crate::logbuf::LogBuffer,
     registration: Registration,
@@ -56,6 +62,9 @@ const WATCH_LEASE_MS: u64 = 30_000;
 
 /// How often the process list is read to see which apps are running.
 const RUNNING_SCAN_MS: u64 = 2_000;
+
+/// How long a chat's microphone must stay muted by something else before it is reported (S15).
+const MUTED_MIC_GRACE_MS: u64 = 6_000;
 
 impl<G: Graph> Daemon<G> {
     /// Start, repairing whatever a crashed run left in the state file (A1, C4).
@@ -80,6 +89,9 @@ impl<G: Graph> Daemon<G> {
             detections: std::collections::HashMap::new(),
             sources: crate::detect::Sources::find(),
             app_icons: std::collections::HashMap::new(),
+            muted_since: std::collections::HashMap::new(),
+            muted_mics: Vec::new(),
+            checks_due: false,
             log_sent: 0,
             log: crate::logbuf::LogBuffer::default(),
             registration: Registration::default(),
@@ -185,6 +197,17 @@ impl<G: Graph> Daemon<G> {
             config_error: self.config_error.clone(),
             default_microphone: None,
             other_tools: system::other_tools(programs),
+            muted_microphones: self
+                .muted_mics
+                .iter()
+                .filter_map(|id| {
+                    let app = self.config.apps.iter().find(|a| &a.id == id)?;
+                    Some(pam_checks::MutedMicrophone {
+                        id: app.id.clone(),
+                        label: app.label.clone(),
+                    })
+                })
+                .collect(),
         }
     }
 
@@ -306,6 +329,7 @@ impl<G: Graph> Daemon<G> {
             self.running_scan_at = Some(now_ms);
             self.note_running_programs(&system::running_programs());
             self.note_detections(Path::new("/proc"), now_ms);
+            self.note_muted_microphones(now_ms);
         }
         for finding in self.runtime.tick(now_ms) {
             log_finding(&finding);
@@ -377,6 +401,45 @@ impl<G: Graph> Daemon<G> {
 
     /// Decide which of the unclaimed programs look like games, by looking at their processes
     /// under `proc`.
+    /// Unmute a chat's microphone, whoever muted it. Returns how many streams it unmuted.
+    fn unmute_microphone(&mut self, chat: &str) -> Result<u32, String> {
+        if !self.config.apps.iter().any(|a| a.id == chat) {
+            return Err(format!("there is no app `{chat}`"));
+        }
+        let n = self.runtime.unmute_chat(chat);
+        self.muted_since.remove(chat);
+        self.muted_mics.retain(|c| c != chat);
+        tracing::info!("microphone of `{chat}` unmuted ({n} stream(s))");
+        Ok(u32::try_from(n).unwrap_or(u32::MAX))
+    }
+
+    /// Remember which chats have had their microphone muted by something else, and since when. A
+    /// mute only counts once it has lasted a few seconds: some apps flip it as they go.
+    fn note_muted_microphones(&mut self, now_ms: u64) {
+        let now = self.runtime.chats_muted_by_others();
+        self.muted_since.retain(|chat, _| now.contains(chat));
+        for chat in now {
+            self.muted_since.entry(chat).or_insert(now_ms);
+        }
+        let mut long: Vec<String> = self
+            .muted_since
+            .iter()
+            .filter(|(_, since)| now_ms.saturating_sub(**since) >= MUTED_MIC_GRACE_MS)
+            .map(|(chat, _)| chat.clone())
+            .collect();
+        long.sort();
+        if long != self.muted_mics {
+            self.muted_mics = long;
+            self.checks_due = true;
+        }
+    }
+
+    /// Whether something that happened by itself (a mute that has now lasted long enough) means
+    /// the setup checks should run, and forget that it did.
+    pub fn take_checks_due(&mut self) -> bool {
+        std::mem::take(&mut self.checks_due)
+    }
+
     fn note_detections(&mut self, proc: &Path, now_ms: u64) {
         for app in &self.config.apps {
             if !self.app_icons.contains_key(&app.id)
@@ -606,6 +669,9 @@ impl<G: Graph> Daemon<G> {
                 log_profile_change("deleted", &profile, &result);
                 let _ = reply.send(result);
             }
+            Request::UnmuteMicrophone(chat, reply) => {
+                let _ = reply.send(self.unmute_microphone(&chat));
+            }
             Request::RemoveApp(app, reply) => {
                 let result =
                     self.edit_config(now_ms, |text| pam_config::edit::delete_app(text, &app));
@@ -831,6 +897,59 @@ mod tests {
         d.hotkey(&KeyEvent::Released("talk-mumble".into()), 200);
         assert!(!d.runtime().graph().stream(discord).unwrap().muted);
         assert!(d.runtime().graph().stream(mumble).unwrap().muted);
+    }
+
+    #[test]
+    fn a_microphone_someone_else_keeps_muted_is_reported_after_a_few_seconds_and_can_be_unmuted() {
+        let mut graph = FakeGraph::new();
+        let discord = graph.add_stream(Direction::Capture, props("discord"), 1.0, false);
+        let mut d = Daemon::new(graph, config(), None);
+        d.step(50);
+        let reported = |d: &Daemon<FakeGraph>| d.inputs(&HashSet::new(), 0).muted_microphones;
+
+        // Discord is the default target, so it should hear. Something else mutes it.
+        d.runtime().graph().external_mute(discord, true);
+        d.step(100);
+        d.note_muted_microphones(100);
+        assert!(
+            reported(&d).is_empty(),
+            "not yet: apps flip this as they go"
+        );
+        d.note_muted_microphones(6_000);
+        assert_eq!(reported(&d), Vec::new(), "5.9 s is still inside the grace");
+        d.note_muted_microphones(6_200);
+        let found = reported(&d);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "discord");
+        assert!(
+            d.take_checks_due(),
+            "the checks are asked to run when the mute becomes news"
+        );
+        assert!(!d.take_checks_due(), "once");
+        let findings = pam_checks::evaluate(&d.inputs(&HashSet::new(), 0));
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.id == "S15" && f.fix == Some(pam_checks::Fix::Unmute("discord".into())))
+        );
+
+        // A mute that goes away on its own before the grace is forgotten.
+        d.runtime().graph().external_mute(discord, false);
+        d.step(6_300);
+        d.note_muted_microphones(6_300);
+        assert_eq!(reported(&d), Vec::new());
+
+        // The button: unmute whoever muted it, and the report clears at once.
+        d.runtime().graph().external_mute(discord, true);
+        d.step(7_000);
+        d.note_muted_microphones(7_000);
+        d.note_muted_microphones(14_000);
+        assert_eq!(reported(&d).len(), 1);
+        let n = ask(&mut d, |r| Request::UnmuteMicrophone("discord".into(), r)).unwrap();
+        assert_eq!(n, 1);
+        assert!(!d.runtime().graph().stream(discord).unwrap().muted);
+        assert_eq!(reported(&d), Vec::new());
+        assert!(ask(&mut d, |r| Request::UnmuteMicrophone("nope".into(), r)).is_err());
     }
 
     #[test]

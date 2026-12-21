@@ -37,6 +37,8 @@ pub enum Command {
     RenameProfile(String, String),
     DeleteProfile(String),
     RemoveApp(String),
+    /// Unmute a chat's microphone, whoever muted it (the chat's id).
+    UnmuteMicrophone(String),
     /// App id, then label, role, binary, stream name and Flatpak id. An empty label or role stays
     /// as it is, and so does how the app is recognised when the last three are all empty.
     EditApp(String, String, String, String, String, String),
@@ -230,6 +232,10 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
         }
         Command::DeleteProfile(profile) => proxy.call("DeleteProfile", &(profile.as_str(),)).await,
         Command::RemoveApp(app) => proxy.call("RemoveApp", &(app.as_str(),)).await,
+        Command::UnmuteMicrophone(chat) => proxy
+            .call::<_, _, u32>("UnmuteMicrophone", &(chat.as_str(),))
+            .await
+            .map(|_| ()),
         Command::EditApp(app, label, role, binary, name, flatpak) => {
             proxy
                 .call(

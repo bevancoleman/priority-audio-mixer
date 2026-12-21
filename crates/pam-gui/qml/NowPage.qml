@@ -351,6 +351,13 @@ Kirigami.ScrollablePage {
                 visible: true
                 type: modelData.severity === "error" ? Kirigami.MessageType.Error : Kirigami.MessageType.Warning
                 text: modelData.title + ". " + modelData.cause
+                actions: modelData.fix && modelData.fix.kind === "unmute" ? [unmuteAction] : []
+                Kirigami.Action {
+                    id: unmuteAction
+                    text: "Unmute"
+                    icon.name: "audio-input-microphone"
+                    onTriggered: page.backend.unmuteMicrophone(modelData.fix.value)
+                }
             }
         }
 
@@ -391,7 +398,7 @@ Kirigami.ScrollablePage {
                     }
                     Kirigami.Heading {
                         level: 3
-                        text: targetCard.target ? targetCard.target.label : (page.status ? page.status.talk_target : "")
+                        text: Format.micDestination(page.status)
                     }
                 }
                 Item { Layout.fillWidth: true }
@@ -480,7 +487,7 @@ Kirigami.ScrollablePage {
                         width: slot.width
                         height: slot.height
                         radius: Kirigami.Units.cornerRadius
-                        readonly property bool hasMic: page.status !== null && page.status.talk_target === slot.modelData
+                        readonly property bool hasMic: page.status !== null && (page.status.hearing || []).indexOf(slot.modelData) >= 0
                         Kirigami.Theme.colorSet: Kirigami.Theme.View
                         Kirigami.Theme.inherit: false
                         color: hasMic ? Qt.alpha(Kirigami.Theme.highlightColor, 0.14) : Kirigami.Theme.backgroundColor
@@ -550,11 +557,33 @@ Kirigami.ScrollablePage {
                             ColumnLayout {
                                 spacing: 0
                                 Layout.preferredWidth: Kirigami.Units.gridUnit * 9
-                                QQC2.Label {
-                                    text: slot.app ? slot.app.label : ""
-                                    font.bold: true
-                                    elide: Text.ElideRight
+                                RowLayout {
                                     Layout.fillWidth: true
+                                    spacing: Kirigami.Units.smallSpacing
+                                    QQC2.Label {
+                                        text: slot.app ? slot.app.label : ""
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                        // As wide as the name, so the icon sits beside it.
+                                        Layout.maximumWidth: Kirigami.Units.gridUnit * 7
+                                    }
+                                    // Whether this chat's microphone is open, muted by us, or muted by
+                                    // something else (which is a problem and is coloured as one).
+                                    Kirigami.Icon {
+                                        visible: slot.app && slot.app.mic !== ""
+                                        source: slot.app && slot.app.mic === "open" ? "audio-input-microphone" : "audio-input-microphone-muted"
+                                        isMask: true
+                                        color: slot.app && slot.app.mic === "muted-other" ? Kirigami.Theme.negativeTextColor
+                                             : slot.app && slot.app.mic === "open" ? Kirigami.Theme.positiveTextColor
+                                             : Qt.alpha(Kirigami.Theme.textColor, 0.55)
+                                        implicitWidth: Kirigami.Units.iconSizes.small
+                                        implicitHeight: Kirigami.Units.iconSizes.small
+                                        HoverHandler { id: micHover }
+                                        QQC2.ToolTip.visible: micHover.hovered
+                                        QQC2.ToolTip.delay: 400
+                                        QQC2.ToolTip.text: slot.app ? Format.micText(slot.app) : ""
+                                    }
+                                    Item { Layout.fillWidth: true }
                                 }
                                 QQC2.Label {
                                     text: slot.app ? "Voice " + (slot.index + 1) + "  ·  " + Format.stateText(slot.app, page.status.paused) + (card.hasMic ? "  ·  microphone" : "") : ""

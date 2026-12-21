@@ -34,6 +34,9 @@ pub enum Request {
     /// Delete a profile (id).
     DeleteProfile(String, oneshot::Sender<Result<(), String>>),
     RemoveApp(String, oneshot::Sender<Result<(), String>>),
+    /// Unmute a chat's microphone streams, whoever muted them (the chat's id). Replies with how
+    /// many there were.
+    UnmuteMicrophone(String, oneshot::Sender<Result<u32, String>>),
     /// Put a profile's chats in this order, highest first: profile, chat ids.
     SetPriority(String, Vec<String>, oneshot::Sender<Result<(), String>>),
     /// Set the chat a profile talks to by default: profile, chat id.
@@ -258,6 +261,14 @@ impl Control {
     /// default or a hotkey talks to it. A chat also leaves every priority list.
     async fn remove_app(&self, app: String) -> fdo::Result<()> {
         self.ask(|r| Request::RemoveApp(app, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Unmute the microphone streams of a chat, whoever muted them. Returns how many it unmuted.
+    /// For the "muted by something else" warning, whose button calls this.
+    async fn unmute_microphone(&self, chat: String) -> fdo::Result<u32> {
+        self.ask(|r| Request::UnmuteMicrophone(chat, r))
             .await?
             .map_err(fdo::Error::InvalidArgs)
     }

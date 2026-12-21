@@ -36,6 +36,8 @@ pub enum Fix {
     Open(String),
     /// Put every volume and microphone back now.
     RestoreNow,
+    /// Unmute this chat's microphone (the chat's id).
+    Unmute(String),
 }
 
 /// One result.
@@ -129,6 +131,15 @@ pub struct AppInput {
     pub also_matched_by: Vec<String>,
 }
 
+/// A chat whose microphone should be open but has been muted by something other than this app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MutedMicrophone {
+    /// Config id.
+    pub id: String,
+    /// Display name.
+    pub label: String,
+}
+
 /// Mumble's remote control, which talk-to hotkeys use.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MumbleState {
@@ -176,6 +187,9 @@ pub struct Inputs {
     pub default_microphone: Option<bool>,
     /// Names of other ducking tools that are running (S14).
     pub other_tools: Vec<String>,
+    /// Chats that should hear the microphone, whose stream someone else has kept muted for a
+    /// while (S15).
+    pub muted_microphones: Vec<MutedMicrophone>,
 }
 
 const EVDEV_STEPS: &str = "Add yourself to the `input` group with `sudo usermod -aG input $USER`, then log out and back in.";
@@ -194,6 +208,7 @@ pub fn evaluate(inputs: &Inputs) -> Vec<Finding> {
     s12_config(inputs, &mut out);
     s13_microphone(inputs, &mut out);
     s14_other_tools(inputs, &mut out);
+    s15_muted_microphones(inputs, &mut out);
     out
 }
 
@@ -465,6 +480,24 @@ fn s13_microphone(i: &Inputs, out: &mut Vec<Finding>) {
                 "There is no default microphone, so there is nothing to route to a chat.",
             )
             .fix(Fix::Open("sound".into())),
+        );
+    }
+}
+
+fn s15_muted_microphones(i: &Inputs, out: &mut Vec<Finding>) {
+    for chat in &i.muted_microphones {
+        out.push(
+            Finding::new(
+                "S15",
+                Severity::Warn,
+                format!("{}'s microphone is muted", chat.label),
+                format!(
+                    "Something other than Priority Audio Mixer muted it, so {} hears nothing from you. It may be muted inside {} itself, or in a volume mixer.",
+                    chat.label, chat.label
+                ),
+            )
+            .fix(Fix::Unmute(chat.id.clone()))
+            .about(&chat.id),
         );
     }
 }
