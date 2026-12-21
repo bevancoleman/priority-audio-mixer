@@ -44,6 +44,10 @@ pub struct Daemon<G: Graph> {
     muted_mics: Vec<String>,
     /// The setup checks should run now: something time-based changed what they would find.
     checks_due: bool,
+    /// Where the microphone was meant to go at the last look, to notice when that changes.
+    last_target: Option<String>,
+    /// The cue to play: the chat's place in the priority list.
+    cue_due: Option<usize>,
     log_sent: u64,
     log: crate::logbuf::LogBuffer,
     registration: Registration,
@@ -92,6 +96,8 @@ impl<G: Graph> Daemon<G> {
             muted_since: std::collections::HashMap::new(),
             muted_mics: Vec::new(),
             checks_due: false,
+            last_target: None,
+            cue_due: None,
             log_sent: 0,
             log: crate::logbuf::LogBuffer::default(),
             registration: Registration::default(),
@@ -331,6 +337,7 @@ impl<G: Graph> Daemon<G> {
             self.note_detections(Path::new("/proc"), now_ms);
             self.note_muted_microphones(now_ms);
         }
+        self.note_target();
         for finding in self.runtime.tick(now_ms) {
             log_finding(&finding);
         }
@@ -432,6 +439,27 @@ impl<G: Graph> Daemon<G> {
             self.muted_mics = long;
             self.checks_due = true;
         }
+    }
+
+    /// Notice that the microphone's target changed (a talk-to key pressed or let go, or another
+    /// profile) and ask for a cue naming the new one. The first look only remembers.
+    fn note_target(&mut self) {
+        let target = self.runtime.talk_target();
+        if self.last_target.as_deref() == Some(target) {
+            return;
+        }
+        let target = target.to_owned();
+        let first = self.last_target.replace(target.clone()).is_none();
+        if !first && self.config.cues.enabled {
+            self.cue_due = self.runtime.priority_rank(&target);
+        }
+    }
+
+    /// The cue to play now, if the microphone's target just changed: its place in the priority
+    /// list and the volume to play it at.
+    pub fn take_cue(&mut self) -> Option<(usize, f32)> {
+        let rank = self.cue_due.take()?;
+        Some((rank, self.config.cues.volume))
     }
 
     /// Whether something that happened by itself (a mute that has now lasted long enough) means
@@ -897,6 +925,39 @@ mod tests {
         d.hotkey(&KeyEvent::Released("talk-mumble".into()), 200);
         assert!(!d.runtime().graph().stream(discord).unwrap().muted);
         assert!(d.runtime().graph().stream(mumble).unwrap().muted);
+    }
+
+    #[test]
+    fn a_cue_names_the_chat_the_microphone_moves_to_by_its_place_in_the_priority_list() {
+        let mut d = Daemon::new(FakeGraph::new(), config(), None);
+        d.step(50);
+        assert_eq!(d.take_cue(), None, "starting up is not a change");
+
+        let discord = d.runtime().priority_rank("discord").expect("in the list");
+        let mumble = d.runtime().priority_rank("mumble").expect("in the list");
+        assert_ne!(discord, mumble);
+
+        d.hotkey(&KeyEvent::Pressed("talk-mumble".into()), 100);
+        d.step(150);
+        assert_eq!(d.take_cue(), Some((mumble, 0.3)));
+        assert_eq!(d.take_cue(), None, "once");
+        d.step(250);
+        assert_eq!(d.take_cue(), None, "nothing changed");
+
+        d.hotkey(&KeyEvent::Released("talk-mumble".into()), 300);
+        d.step(350);
+        assert_eq!(d.take_cue(), Some((discord, 0.3)), "back to the default");
+    }
+
+    #[test]
+    fn no_cue_when_they_are_turned_off() {
+        let mut cfg = config();
+        cfg.cues.enabled = false;
+        let mut d = Daemon::new(FakeGraph::new(), cfg, None);
+        d.step(50);
+        d.hotkey(&KeyEvent::Pressed("talk-mumble".into()), 100);
+        d.step(150);
+        assert_eq!(d.take_cue(), None);
     }
 
     #[test]

@@ -996,6 +996,17 @@ mod status_tests {
         // A capture stream is not something to assign a role to.
         r.rt.graph()
             .add_stream(Direction::Capture, with_icon("obs", None), 1.0, false);
+        // Neither is this app's own microphone cue.
+        r.rt.graph().add_stream(
+            Direction::Playback,
+            StreamProps {
+                binary: Some("paplay".into()),
+                name: Some(crate::OWN_STREAM_NAME.into()),
+                ..StreamProps::default()
+            },
+            1.0,
+            false,
+        );
         r.run(200);
 
         let s = r.rt.status(r.now);

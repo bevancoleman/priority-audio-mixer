@@ -132,6 +132,12 @@ label = "Casual mode"
 mode = "toggle"
 trigger = ""                        # unbound until the user picks a key
 action = { kind = "profile", profile = "casual" }
+
+# The beep that says where the microphone went. Its pitch is the chat's place in the profile's
+# priority list: 880 Hz for the first, 659 Hz for the second, 523 Hz for the rest.
+[cues]
+enabled = true
+volume = 0.3                        # above 0, at most 1
 ```
 
 ## Behavior

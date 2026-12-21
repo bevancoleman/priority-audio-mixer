@@ -260,6 +260,36 @@ pub struct HotkeyConfig {
     pub action: Action,
 }
 
+const fn default_cues_enabled() -> bool {
+    true
+}
+
+const fn default_cue_volume() -> f32 {
+    0.3
+}
+
+/// The short sound that says which chat the microphone just went to. Its pitch tells the chat's
+/// rank in the priority list, highest for the first.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CuesConfig {
+    /// Play it.
+    #[serde(default = "default_cues_enabled")]
+    pub enabled: bool,
+    /// How loud, from just above 0 to 1.
+    #[serde(default = "default_cue_volume")]
+    pub volume: f32,
+}
+
+impl Default for CuesConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_cues_enabled(),
+            volume: default_cue_volume(),
+        }
+    }
+}
+
 /// The whole config file.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -277,4 +307,7 @@ pub struct Config {
     /// Hotkeys.
     #[serde(default)]
     pub hotkeys: Vec<HotkeyConfig>,
+    /// The sound that says where the microphone went.
+    #[serde(default)]
+    pub cues: CuesConfig,
 }

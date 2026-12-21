@@ -85,6 +85,33 @@ pub struct ProfileInfo {
     pub label: String,
 }
 
+/// How far, and how fast, other sound is lowered while a chat speaks, in the profile in effect.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Ducking {
+    /// What outranked chats are lowered to, as a share of normal.
+    pub chat: f32,
+    /// What games are lowered to.
+    pub game: f32,
+    /// What media is lowered to.
+    pub media: f32,
+    /// How long lowering takes.
+    pub attack_ms: u32,
+    /// How long coming back up takes.
+    pub release_ms: u32,
+}
+
+impl Default for Ducking {
+    fn default() -> Self {
+        Self {
+            chat: 0.5,
+            game: 0.5,
+            media: 0.5,
+            attack_ms: 100,
+            release_ms: 500,
+        }
+    }
+}
+
 /// The speech detector's settings in the profile in effect, so a client can draw them on a
 /// level meter.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -140,6 +167,9 @@ pub struct Status {
     pub priority: Vec<String>,
     /// The speech detector's settings in the profile in effect.
     pub detection: Detection,
+    /// How far, and how fast, other sound is lowered while a chat speaks.
+    #[serde(default)]
+    pub ducking: Ducking,
     /// Playing streams that match no app.
     #[serde(default)]
     pub others: Vec<OtherStream>,
