@@ -71,7 +71,6 @@ Kirigami.ScrollablePage {
             || "audio-card"
     }
 
-    // Move a chat to a new place in the voice order.
     // `--selftest-persist` makes the calls a person makes with the mouse: move the first chat
     // down one place (what a drag or "Move down" does) and pick the other profile in the box.
     // The tests then restart the daemon and look at what came back.
@@ -86,6 +85,7 @@ Kirigami.ScrollablePage {
         }
     }
 
+    // Move a chat to a new place in the voice order.
     function moveChat(id, to) {
         const order = chatIds.slice()
         const from = order.indexOf(id)

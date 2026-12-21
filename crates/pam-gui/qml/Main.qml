@@ -39,6 +39,8 @@ Kirigami.ApplicationWindow {
         property bool showLog: false
         // Closing the window leaves the app running in the tray. Off: closing quits.
         property bool closeToTray: true
+        // The guided setup has been finished or skipped. Settings can run it again.
+        property bool firstRunDone: false
     }
 
     // The tray icon: left click shows or hides the window; the menu pauses ducking, switches
@@ -201,6 +203,21 @@ Kirigami.ApplicationWindow {
     Component { id: speechPage; SpeechPage {} }
     Component { id: duckingPage; DuckingPage {} }
     Component { id: hotkeysPage; HotkeysPage {} }
+    Component { id: setupPage; SetupPage {} }
+
+    function showSetup() {
+        show(setupPage, { backend: backend, prefs: prefs })
+        current.finished.connect(next => show(next === "speech" ? speechPage : nowPage, { backend: backend }))
+    }
+
+    // The first time the daemon answers on a plain launch, offer the guided setup. A launch with
+    // any option (a test, or --page) goes where it was told instead.
+    property bool setupChecked: false
+    onStatusChanged: {
+        if (setupChecked || !status) return
+        setupChecked = true
+        if (!prefs.firstRunDone && Qt.application.arguments.length <= 1) showSetup()
+    }
 
 
     // A change the daemon refused (a value out of range, say) is told to the user, not dropped.
@@ -212,7 +229,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // `pam-gui --page log` opens that page first (now, log, speech, ducking, hotkeys or settings). For the tests, and for
+    // `pam-gui --page log` opens that page first (now, log, speech, ducking, hotkeys, setup or settings). For the tests, and for
     // a shortcut that opens straight to a page.
     Component.onCompleted: {
         const args = Qt.application.arguments
@@ -225,6 +242,8 @@ Kirigami.ApplicationWindow {
             show(speechPage, { backend: backend })
         } else if (wanted === "ducking") {
             show(duckingPage, { backend: backend })
+        } else if (wanted === "setup") {
+            showSetup()
         } else if (wanted === "hotkeys") {
             show(hotkeysPage, { backend: backend })
         } else if (wanted === "settings") {
