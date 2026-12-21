@@ -85,6 +85,9 @@ struct Shared {
     events: VecDeque<GraphEvent>,
     cache: HashMap<StreamId, Cached>,
     sink_names: HashMap<u32, String>,
+    /// What each client says about itself. A program that talks to the server directly puts its
+    /// binary and Flatpak id there, not on its streams.
+    clients: HashMap<u32, StreamProps>,
 }
 
 impl std::fmt::Debug for Shared {
@@ -101,8 +104,17 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 }
 
 /// Fold what the server says about a stream into the cache and queue the matching events.
-fn update(shared: &Mutex<Shared>, info: StreamInfo, channels: u8, sink: Option<u32>) {
+fn update(
+    shared: &Mutex<Shared>,
+    mut info: StreamInfo,
+    channels: u8,
+    sink: Option<u32>,
+    client: Option<u32>,
+) {
     let mut s = lock(shared);
+    if let Some(from) = client.and_then(|c| s.clients.get(&c)) {
+        merge_client(&mut info.props, from);
+    }
     let id = info.id;
     let old = s.cache.get(&id).map(|c| (c.info.volume, c.info.muted));
     match old {
@@ -138,7 +150,32 @@ fn props_of(list: &Proplist, name: Option<&str>) -> StreamProps {
             .get_str(properties::APPLICATION_PROCESS_ID)
             .and_then(|p| p.parse().ok()),
         flatpak: list.get_str("pipewire.access.portal.app_id"),
+        role: list
+            .get_str(properties::MEDIA_ROLE)
+            .map(|r| r.to_lowercase()),
     }
+}
+
+/// Fill in what a stream does not say from its client.
+fn merge_client(props: &mut StreamProps, client: &StreamProps) {
+    let c = client.clone();
+    props.binary = props.binary.take().or(c.binary);
+    props.name = props.name.take().or(c.name);
+    props.icon = props.icon.take().or(c.icon);
+    props.pid = props.pid.or(c.pid);
+    props.flatpak = props.flatpak.take().or(c.flatpak);
+    props.role = props.role.take().or(c.role);
+}
+
+fn fetch_client(intro: &Introspector, shared: &Arc<Mutex<Shared>>, index: u32) {
+    let shared = Arc::clone(shared);
+    let _op = intro.get_client_info(index, move |r| {
+        if let ListResult::Item(c) = r {
+            lock(&shared)
+                .clients
+                .insert(c.index, props_of(&c.proplist, None));
+        }
+    });
 }
 
 fn from_sink_input(i: &SinkInputInfo<'_>) -> (StreamInfo, u8, Option<u32>) {
@@ -175,7 +212,7 @@ fn fetch_sink_input(intro: &Introspector, shared: &Arc<Mutex<Shared>>, index: u3
     let _op = intro.get_sink_input_info(index, move |r| {
         if let ListResult::Item(i) = r {
             let (info, ch, sink) = from_sink_input(i);
-            update(&shared, info, ch, sink);
+            update(&shared, info, ch, sink, i.client);
         }
     });
 }
@@ -188,7 +225,37 @@ fn fetch_source_output(intro: &Introspector, shared: &Arc<Mutex<Shared>>, index:
                 return; // our own level monitor
             }
             let (info, ch, sink) = from_source_output(i);
-            update(&shared, info, ch, sink);
+            update(&shared, info, ch, sink, i.client);
+        }
+    });
+}
+
+/// The clients and streams that exist already. The server answers in order, so a stream is
+/// read after its client.
+fn fetch_existing(intro: &Introspector, shared: &Arc<Mutex<Shared>>) {
+    let s = Arc::clone(shared);
+    let _op = intro.get_client_info_list(move |r| {
+        if let ListResult::Item(c) = r {
+            lock(&s)
+                .clients
+                .insert(c.index, props_of(&c.proplist, None));
+        }
+    });
+    let s = Arc::clone(shared);
+    let _op = intro.get_sink_input_info_list(move |r| {
+        if let ListResult::Item(i) = r {
+            let (info, ch, sink) = from_sink_input(i);
+            update(&s, info, ch, sink, i.client);
+        }
+    });
+    let s = Arc::clone(shared);
+    let _op = intro.get_source_output_info_list(move |r| {
+        if let ListResult::Item(i) = r {
+            if i.proplist.get_str(monitor::MARKER).is_some() {
+                return;
+            }
+            let (info, ch, sink) = from_source_output(i);
+            update(&s, info, ch, sink, i.client);
         }
     });
 }
@@ -263,6 +330,12 @@ impl Connection {
             let (intro, shared) = (context.introspect(), Arc::clone(shared));
             context.set_subscribe_callback(Some(Box::new(move |facility, op, index| {
                 match (facility, op) {
+                    (Some(Facility::Client), Some(Operation::Removed)) => {
+                        lock(&shared).clients.remove(&index);
+                    }
+                    (Some(Facility::Client), Some(_)) => {
+                        fetch_client(&intro, &shared, index);
+                    }
                     (Some(Facility::SinkInput), Some(Operation::Removed)) => {
                         remove(&shared, id_of(Direction::Playback, index));
                     }
@@ -280,29 +353,10 @@ impl Connection {
             })));
         }
         let _op = context.subscribe(
-            InterestMaskSet::SINK_INPUT | InterestMaskSet::SOURCE_OUTPUT,
+            InterestMaskSet::CLIENT | InterestMaskSet::SINK_INPUT | InterestMaskSet::SOURCE_OUTPUT,
             |_| {},
         );
-        // The streams that exist already.
-        {
-            let s = Arc::clone(shared);
-            let _op = intro.get_sink_input_info_list(move |r| {
-                if let ListResult::Item(i) = r {
-                    let (info, ch, sink) = from_sink_input(i);
-                    update(&s, info, ch, sink);
-                }
-            });
-            let s = Arc::clone(shared);
-            let _op = intro.get_source_output_info_list(move |r| {
-                if let ListResult::Item(i) = r {
-                    if i.proplist.get_str(monitor::MARKER).is_some() {
-                        return;
-                    }
-                    let (info, ch, sink) = from_source_output(i);
-                    update(&s, info, ch, sink);
-                }
-            });
-        }
+        fetch_existing(&intro, shared);
         mainloop.unlock();
         Ok(Self { mainloop, context })
     }

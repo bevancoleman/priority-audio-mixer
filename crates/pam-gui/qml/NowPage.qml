@@ -480,6 +480,11 @@ Kirigami.ScrollablePage {
                                         text: "Talk to this by default"
                                         onTriggered: page.backend.setDefaultTarget(page.status.profile, slot.modelData)
                                     }
+                                    QQC2.MenuSeparator { }
+                                    QQC2.MenuItem {
+                                        text: "Remove this app"
+                                        onTriggered: page.backend.removeApp(slot.modelData)
+                                    }
                                 }
                             }
                         }
@@ -572,6 +577,18 @@ Kirigami.ScrollablePage {
                             value: other.app && other.app.streams > 0 ? other.app.gain : 0
                             fill: other.app && other.app.gain < 0.995 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
                         }
+                        QQC2.ToolButton {
+                            text: "⋮"
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.4
+                            onClicked: otherMenu.popup()
+                            QQC2.Menu {
+                                id: otherMenu
+                                QQC2.MenuItem {
+                                    text: "Remove this app"
+                                    onTriggered: page.backend.removeApp(other.modelData)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -592,7 +609,8 @@ Kirigami.ScrollablePage {
                                 readonly property var app: page.appById(modelData)
                                 visible: app !== undefined
                                 width: Math.max(idleFlow.cellWidth, Kirigami.Units.gridUnit * 8)
-                                height: page.cardHeight * 0.45
+                                height: Math.max(page.cardHeight * 0.5, Kirigami.Units.gridUnit * 2.6)
+                                clip: true
                                 radius: Kirigami.Units.cornerRadius
                                 color: Kirigami.Theme.backgroundColor
                                 border.width: 1
@@ -612,6 +630,20 @@ Kirigami.ScrollablePage {
                                         text: small.app ? small.app.label : ""
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
+                                    }
+                                    QQC2.ToolButton {
+                                        text: "⋮"
+                                        padding: 0
+                                        Layout.preferredHeight: small.height - Kirigami.Units.smallSpacing * 4
+                                        Layout.preferredWidth: Layout.preferredHeight
+                                        onClicked: smallMenu.popup()
+                                        QQC2.Menu {
+                                            id: smallMenu
+                                            QQC2.MenuItem {
+                                                text: "Remove this app"
+                                                onTriggered: page.backend.removeApp(small.modelData)
+                                            }
+                                        }
                                     }
                                 }
                             }

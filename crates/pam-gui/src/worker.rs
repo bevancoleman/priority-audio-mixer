@@ -36,6 +36,7 @@ pub enum Command {
     CloneProfile(String, String),
     RenameProfile(String, String),
     DeleteProfile(String),
+    RemoveApp(String),
 }
 
 /// How many log lines the window keeps, like the daemon.
@@ -221,6 +222,7 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
                 .await
         }
         Command::DeleteProfile(profile) => proxy.call("DeleteProfile", &(profile.as_str(),)).await,
+        Command::RemoveApp(app) => proxy.call("RemoveApp", &(app.as_str(),)).await,
         Command::AddApp(label, role, binary, name, flatpak) => {
             proxy
                 .call(

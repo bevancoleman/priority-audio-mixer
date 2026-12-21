@@ -23,12 +23,8 @@ talk_control = ["capture-mute", "mumble-rpc"]
 # Mumble's PipeWire streams carry no process binary, only the name "Mumble" (spike M0.7).
 match = [{ name = "^mumble$" }, { binary = "^mumble$" }]
 
-[[apps]]
-id = "game"
-label = "Game"
-role = "game"
-# Replace with your game's process name, or assign it later in the app.
-match = [{ binary = "your-game-binary" }]
+# No game is listed: games are added from the window (drag one that is playing onto Games) or
+# with `pamctl add-app`, which knows exactly how to recognise it.
 
 [[apps]]
 id = "music"

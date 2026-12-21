@@ -74,6 +74,11 @@ pub mod qobject {
         #[cxx_name = "deleteProfile"]
         fn delete_profile(self: &Backend, profile: &QString);
 
+        /// Remove an app from the config.
+        #[qinvokable]
+        #[cxx_name = "removeApp"]
+        fn remove_app(self: &Backend, app: &QString);
+
         /// Show or stop showing the daemon's log in `logJson`.
         #[qinvokable]
         #[cxx_name = "watchLog"]
@@ -197,6 +202,10 @@ impl qobject::Backend {
     pub fn delete_profile(&self, profile: &QString) {
         self.rust()
             .send(Command::DeleteProfile(profile.to_string()));
+    }
+
+    pub fn remove_app(&self, app: &QString) {
+        self.rust().send(Command::RemoveApp(app.to_string()));
     }
 
     pub fn watch_log(&self, on: bool) {

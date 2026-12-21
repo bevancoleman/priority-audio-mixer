@@ -107,6 +107,12 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
+    /// Remove an app from the config. Refused while a profile sends the microphone to it by
+    /// default or a hotkey talks to it.
+    RemoveApp {
+        /// The app's id, as `pamctl apps` shows it.
+        app: String,
+    },
     /// Show the daemon's recent log: what it detected and decided. Times are UTC.
     Log {
         /// Show lines at least this serious: error, warn, info or debug.
@@ -195,6 +201,7 @@ async fn run(command: Command) -> Result<(), String> {
             name,
             flatpak,
         } => return add_app(&proxy, &label, &role, [binary, name, flatpak]).await,
+        Command::RemoveApp { app } => return remove_app(&proxy, &app).await,
         Command::Log { level, follow } => return log(&proxy, &level, follow).await,
         Command::Tune { profile, yes } => return tune(&proxy, profile, yes).await,
         Command::Check => {
@@ -237,6 +244,15 @@ async fn run(command: Command) -> Result<(), String> {
             print!("{text}");
         }
     }
+    Ok(())
+}
+
+async fn remove_app(proxy: &Proxy<'_>, app: &str) -> Result<(), String> {
+    proxy
+        .call::<_, _, ()>("RemoveApp", &(app,))
+        .await
+        .map_err(explain)?;
+    println!("removed `{app}`");
     Ok(())
 }
 
@@ -808,6 +824,7 @@ mod tests {
             binary: Some("StarCitizen.exe".into()),
             name: None,
             flatpak: None,
+            role: None,
             match_by: "binary".into(),
             icon: None,
             streams: 2,

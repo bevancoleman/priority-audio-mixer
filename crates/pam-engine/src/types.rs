@@ -32,4 +32,6 @@ pub struct StreamProps {
     /// `pipewire.access.portal.app_id`: the Flatpak app id of a sandboxed program, such as
     /// `com.mojang.Minecraft`, which says far more than its binary (`java`).
     pub flatpak: Option<String>,
+    /// `media.role`, lowercase: what the program says its sound is (`game`, `music`, `phone`).
+    pub role: Option<String>,
 }
