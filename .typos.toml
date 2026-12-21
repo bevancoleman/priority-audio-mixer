@@ -3,4 +3,5 @@
 invokable = "invokable"
 
 [files]
-extend-exclude = ["Cargo.lock", "**/target/**"]
+# CHANGELOG.md is written by release-please and is full of commit hashes.
+extend-exclude = ["Cargo.lock", "CHANGELOG.md", "**/target/**"]
