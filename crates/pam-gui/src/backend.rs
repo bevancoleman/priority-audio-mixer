@@ -19,6 +19,8 @@ pub mod qobject {
         #[qproperty(i32, levels_seq, cxx_name = "levelsSeq")]
         #[qproperty(QString, log_json, cxx_name = "logJson")]
         #[qproperty(QString, last_error, cxx_name = "lastError")]
+        // Counts the times a second launch asked this window to show itself.
+        #[qproperty(i32, raise_seq, cxx_name = "raiseSeq")]
         #[qproperty(bool, connected)]
         type Backend = super::BackendRust;
 
@@ -178,6 +180,7 @@ pub struct BackendRust {
     findings_json: QString,
     levels_json: QString,
     levels_seq: i32,
+    raise_seq: i32,
     log_json: QString,
     last_error: QString,
     connected: bool,
@@ -197,6 +200,13 @@ impl qobject::Backend {
         if self.rust().commands.is_some() {
             return;
         }
+        let ui = self.qt_thread();
+        crate::instance::on_raise(move || {
+            let _ = ui.queue(|mut b| {
+                let next = b.raise_seq().wrapping_add(1);
+                b.as_mut().set_raise_seq(next);
+            });
+        });
         let tx = worker::spawn(self.qt_thread());
         self.as_mut().rust_mut().commands = Some(tx);
     }

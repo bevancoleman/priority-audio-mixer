@@ -2,13 +2,24 @@
 //! daemon over D-Bus and redraws from what the daemon says.
 
 mod backend;
+mod instance;
 mod launch;
 mod tune;
 mod worker;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
 
+/// Only a plain launch is held to one window. A launch with options (the tests, `--page`) is
+/// left alone so it never raises, or is stopped by, a window someone is using; setting
+/// `PAM_GUI_SINGLE` makes the tests use the same check.
+fn wants_single_instance() -> bool {
+    std::env::args().len() <= 1 || std::env::var_os("PAM_GUI_SINGLE").is_some()
+}
+
 fn main() {
+    if wants_single_instance() && matches!(instance::claim(), instance::Outcome::AlreadyOpen) {
+        return;
+    }
     let mut app = QGuiApplication::new();
     // Kirigami's own guidance: on the desktop use the KDE style, so controls take the colour
     // scheme (the default is Fusion, which draws a selected list row unreadably in some
