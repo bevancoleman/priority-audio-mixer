@@ -8,6 +8,7 @@ fn main() {
                 "qml/NowPage.qml",
                 "qml/LogPage.qml",
                 "qml/SettingsPage.qml",
+                "qml/SpeechPage.qml",
             ])
             .qml_file(QmlFile::from("qml/Format.qml").singleton(true)),
     )

@@ -116,6 +116,31 @@ pub fn suggest(noise: &[f32], voice: &[f32]) -> Result<Suggestion, Problem> {
     })
 }
 
+/// Thresholds for the chat that heard the voice loudest, from two recordings of every chat's
+/// level (by chat id). Returns that chat's id and the suggestion. On a tie the first id in
+/// alphabetical order wins, so the answer does not depend on map order.
+///
+/// # Errors
+/// Text for the user: nothing was heard, or [`Problem`] says why no level separates the two.
+pub fn suggest_for_loudest<S: std::hash::BuildHasher>(
+    noise: &std::collections::HashMap<String, Vec<f32>, S>,
+    voice: &std::collections::HashMap<String, Vec<f32>, S>,
+) -> Result<(String, Suggestion), String> {
+    let loudest = |samples: &Vec<f32>| samples.iter().copied().fold(0.0, f32::max);
+    let (chat, voice_samples) = voice
+        .iter()
+        .max_by(|a, b| {
+            loudest(a.1)
+                .total_cmp(&loudest(b.1))
+                .then_with(|| b.0.cmp(a.0))
+        })
+        .ok_or("no levels arrived: is a chat playing (for Mumble, turn on local loopback)?")?;
+    let no_samples = Vec::new();
+    let noise_samples = noise.get(chat).unwrap_or(&no_samples);
+    let suggestion = suggest(noise_samples, voice_samples).map_err(|e| e.to_string())?;
+    Ok((chat.clone(), suggestion))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,5 +218,32 @@ mod tests {
             let s = suggest(&[noise], &[voice]).unwrap();
             assert!(s.keep > 0.0 && s.keep <= s.start && s.start <= 1.0, "{s:?}");
         }
+    }
+
+    fn recording(entries: &[(&str, &[f32])]) -> std::collections::HashMap<String, Vec<f32>> {
+        entries
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.to_vec()))
+            .collect()
+    }
+
+    #[test]
+    fn the_chat_that_heard_the_voice_loudest_is_tuned_and_ties_go_to_the_first_name() {
+        let noise = recording(&[("a", &[0.01, 0.02]), ("b", &[0.01, 0.02])]);
+        let voice = recording(&[("a", &[0.1, 0.11, 0.12]), ("b", &[0.3, 0.31, 0.29])]);
+        assert_eq!(suggest_for_loudest(&noise, &voice).unwrap().0, "b");
+        let same = recording(&[("z", &[0.3, 0.3, 0.3]), ("m", &[0.3, 0.3, 0.3])]);
+        let quiet = recording(&[("z", &[0.01, 0.01]), ("m", &[0.01, 0.01])]);
+        assert_eq!(suggest_for_loudest(&quiet, &same).unwrap().0, "m");
+    }
+
+    #[test]
+    fn nothing_heard_is_an_error_to_show_the_user() {
+        let none = recording(&[]);
+        let err = suggest_for_loudest(&none, &none).unwrap_err();
+        assert!(err.contains("no levels"), "{err}");
+        // A chat that was heard but had no quiet recording cannot be separated from noise.
+        let voice = recording(&[("m", &[0.3, 0.3])]);
+        assert!(suggest_for_loudest(&none, &voice).is_err());
     }
 }
