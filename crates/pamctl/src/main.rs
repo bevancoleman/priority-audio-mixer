@@ -249,6 +249,25 @@ async fn main() -> ExitCode {
     }
 }
 
+/// Switch the mixer off or on, and say what that means.
+async fn set_paused(proxy: &Proxy<'_>, paused: bool) -> Result<(), String> {
+    proxy
+        .call::<_, _, ()>("SetPaused", &(paused,))
+        .await
+        .map_err(explain)?;
+    println!("{}", paused_message(paused));
+    Ok(())
+}
+
+/// What `pause` and `resume` print.
+const fn paused_message(paused: bool) -> &'static str {
+    if paused {
+        "paused: no ducking and no microphone switching, until you run `pamctl resume`"
+    } else {
+        "resumed"
+    }
+}
+
 async fn run(command: Command) -> Result<(), String> {
     let conn = Connection::session()
         .await
@@ -277,22 +296,8 @@ async fn run(command: Command) -> Result<(), String> {
                 .map_err(explain)?;
             println!("profile is now {name}");
         }
-        Command::Pause => {
-            proxy
-                .call::<_, _, ()>("SetPaused", &(true,))
-                .await
-                .map_err(explain)?;
-            println!(
-                "paused: no ducking and no microphone switching, until you run `pamctl resume`"
-            );
-        }
-        Command::Resume => {
-            proxy
-                .call::<_, _, ()>("SetPaused", &(false,))
-                .await
-                .map_err(explain)?;
-            println!("resumed");
-        }
+        Command::Pause => set_paused(&proxy, true).await?,
+        Command::Resume => set_paused(&proxy, false).await?,
         Command::Levels => return levels(&proxy).await,
         Command::AddApp {
             label,
@@ -1328,6 +1333,13 @@ mod tests {
             render_log_line(&line),
             "22:09:19 INFO  `mumble` started speaking (level 0.214)"
         );
+    }
+
+    #[test]
+    fn pause_says_how_to_undo_it_and_resume_is_short() {
+        assert!(paused_message(true).contains("pamctl resume"));
+        assert!(paused_message(true).contains("microphone"));
+        assert_eq!(paused_message(false), "resumed");
     }
 
     #[test]
