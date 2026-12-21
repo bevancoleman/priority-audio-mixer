@@ -676,6 +676,16 @@ Kirigami.ScrollablePage {
                                 }
                             }
                         }
+                        // Empty cells to finish the last row. Without them a row of two would stretch
+                        // its tiles across the whole width and Games and Media would not line up.
+                        Repeater {
+                            model: (idleFlow.columns - area.modelData.idle.length % idleFlow.columns) % idleFlow.columns
+                            delegate: Item {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredHeight: 0
+                            }
+                        }
                     }
                 }
             }
