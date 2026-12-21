@@ -276,6 +276,18 @@ impl MuteTracker {
         ids
     }
 
+    /// Whether the stream is muted right now, by anyone.
+    #[must_use]
+    pub fn is_muted(&self, id: StreamId) -> bool {
+        self.streams.get(&id).is_some_and(|s| s.actual)
+    }
+
+    /// Whether the stream is muted by someone other than the engine.
+    #[must_use]
+    pub fn muted_by_others(&self, id: StreamId) -> bool {
+        self.streams.get(&id).is_some_and(|s| s.actual && !s.ours)
+    }
+
     /// Whether the engine currently holds a mute on this stream.
     #[must_use]
     pub fn is_ours(&self, id: StreamId) -> bool {

@@ -34,6 +34,7 @@ fn healthy() -> Inputs {
         config_error: None,
         default_microphone: Some(true),
         other_tools: vec![],
+        muted_microphones: vec![],
     }
 }
 
@@ -255,4 +256,20 @@ fn worst_is_the_most_severe_and_findings_survive_json() {
         text.contains(r#""severity":"warn""#),
         "lowercase on the wire"
     );
+}
+
+#[test]
+fn s15_a_chat_whose_microphone_someone_else_muted_gets_a_warning_with_an_unmute_fix() {
+    let mut i = healthy();
+    assert!(find(&evaluate(&i), "S15").is_empty());
+    i.muted_microphones = vec![MutedMicrophone {
+        id: "mumble".into(),
+        label: "Mumble".into(),
+    }];
+    let findings = evaluate(&i);
+    let f = only(&findings, "S15");
+    assert_eq!(f.severity, Severity::Warn);
+    assert_eq!(f.title, "Mumble's microphone is muted");
+    assert_eq!(f.fix, Some(Fix::Unmute("mumble".into())));
+    assert_eq!(f.subject.as_deref(), Some("mumble"));
 }

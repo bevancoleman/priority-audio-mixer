@@ -563,6 +563,67 @@ fn e4_a_mute_the_user_set_is_not_undone() {
 }
 
 #[test]
+fn the_microphone_is_heard_by_the_chats_with_an_open_stream_not_just_the_target() {
+    let (mut r, discord, mumble) = with_mics();
+    let hearing = |r: &Rig| r.rt.status(r.now).hearing;
+    // Discord is the target and Mumble's microphone is muted by the engine.
+    assert_eq!(hearing(&r), ["discord"]);
+    r.press("talk-mumble");
+    r.run(100);
+    assert_eq!(hearing(&r), ["mumble"]);
+    r.rt.hotkey_released("talk-mumble");
+    r.run(100);
+    // Discord quits: nobody is muted any more, so Mumble hears you although Discord is the target.
+    r.rt.graph().remove_stream(discord);
+    r.run(100);
+    assert_eq!(r.rt.status(r.now).talk_target, "discord");
+    assert_eq!(hearing(&r), ["mumble"]);
+    let _ = mumble;
+}
+
+#[test]
+fn a_mute_someone_else_set_on_the_chat_that_should_hear_is_reported_and_can_be_undone() {
+    let (mut r, discord, mumble) = with_mics();
+    // Discord is the target, so it should hear. The engine muted Mumble, which is fine.
+    assert_eq!(r.rt.chats_muted_by_others(), Vec::<String>::new());
+    r.rt.graph().external_mute(discord, true);
+    r.run(100);
+    assert_eq!(r.rt.chats_muted_by_others(), ["discord"]);
+    assert!(!r.rt.status(r.now).hearing.contains(&"discord".to_owned()));
+    // A mute the engine put on Mumble itself is not "someone else's".
+    assert!(r.muted(mumble));
+    assert!(!r.rt.chats_muted_by_others().contains(&"mumble".to_owned()));
+    assert_eq!(r.rt.unmute_chat("discord"), 1);
+    r.run(100);
+    assert!(!r.muted(discord));
+    assert_eq!(r.rt.chats_muted_by_others(), Vec::<String>::new());
+    assert_eq!(r.rt.unmute_chat("nope"), 0);
+}
+
+#[test]
+fn each_chat_says_whether_its_microphone_is_open_muted_by_us_or_muted_by_someone_else() {
+    let (mut r, discord, _) = with_mics();
+    let mic = |r: &Rig, app: &str| {
+        r.rt.status(r.now)
+            .apps
+            .into_iter()
+            .find(|a| a.id == app)
+            .unwrap()
+            .mic
+    };
+    assert_eq!(mic(&r, "discord"), "open");
+    assert_eq!(
+        mic(&r, "mumble"),
+        "muted",
+        "we muted it for the talk target"
+    );
+    r.rt.graph().external_mute(discord, true);
+    r.run(100);
+    assert_eq!(mic(&r, "discord"), "muted-other");
+    assert_eq!(mic(&r, "music"), "", "no microphone stream, no state");
+}
+
+#[test]
 fn b5_server_restart_during_a_hold_reapplies_the_target() {
     let (mut r, _, _) = with_mics();
     r.press("talk-mumble");

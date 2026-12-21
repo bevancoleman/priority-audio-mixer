@@ -413,6 +413,7 @@ impl<G: Graph> Runtime<G> {
                     running: self.streams.values().any(|m| m.app == a.id),
                     match_by,
                     match_value,
+                    mic: self.mic_state(&a.id).to_owned(),
                 }
             })
             .collect();
@@ -420,6 +421,7 @@ impl<G: Graph> Runtime<G> {
             version: Status::VERSION,
             profile: self.profile.id.clone(),
             talk_target: self.stack.target(&self.profile.default_target).to_owned(),
+            hearing: self.hearing(),
             paused: self.paused,
             profiles: self
                 .config
@@ -619,6 +621,79 @@ impl<G: Graph> Runtime<G> {
     /// Commands the caller must run, oldest first.
     pub fn take_commands(&mut self) -> Vec<Command> {
         std::mem::take(&mut self.commands)
+    }
+
+    /// The state of an app's microphone streams, as `AppStatus::mic` says it.
+    fn mic_state(&self, app: &str) -> &'static str {
+        let mut streams = self
+            .captures
+            .iter()
+            .filter(|(_, m)| m.app == app)
+            .map(|(id, _)| *id)
+            .peekable();
+        if streams.peek().is_none() {
+            return "";
+        }
+        let mut state = "muted";
+        for id in streams {
+            if !self.mutes.is_muted(id) {
+                return "open";
+            }
+            if self.mutes.muted_by_others(id) {
+                state = "muted-other";
+            }
+        }
+        state
+    }
+
+    /// The chats whose microphone stream is open, in priority order.
+    fn hearing(&self) -> Vec<String> {
+        self.profile
+            .priority
+            .iter()
+            .filter(|chat| {
+                self.captures
+                    .iter()
+                    .any(|(id, m)| &m.app == *chat && !self.mutes.is_muted(*id))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Chats that should be hearing the microphone but whose stream someone else has muted: the
+    /// app itself, a mixer, or a leftover. Sorted.
+    #[must_use]
+    pub fn chats_muted_by_others(&self) -> Vec<String> {
+        let target = self.stack.target(&self.profile.default_target).to_owned();
+        let running = self.is_running(&target);
+        let mute_all = self.stack.mute_all();
+        let mut chats: Vec<String> = self
+            .captures
+            .iter()
+            .filter(|(id, m)| {
+                self.mutes.muted_by_others(**id)
+                    && !capture_muted(&m.app, &target, running, mute_all)
+            })
+            .map(|(_, m)| m.app.clone())
+            .collect();
+        chats.sort();
+        chats.dedup();
+        chats
+    }
+
+    /// Unmute every microphone stream of `chat`, whoever muted it. Returns how many there were.
+    pub fn unmute_chat(&mut self, chat: &str) -> usize {
+        let ids: Vec<StreamId> = self
+            .captures
+            .iter()
+            .filter(|(id, m)| m.app == chat && self.mutes.is_muted(**id))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in &ids {
+            let _ = self.graph.set_mute(*id, false);
+            self.mutes.observed(*id, false);
+        }
+        ids.len()
     }
 
     fn is_running(&self, chat: &str) -> bool {

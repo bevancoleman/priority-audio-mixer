@@ -201,7 +201,7 @@ async fn run<G: Graph>(
                 ticks += 1;
                 // The checks also run on their own every 30 seconds (600 ticks), so a problem
                 // that appears without any event, like WirePlumber dying, is still found.
-                if ticks == 40 || ticks.is_multiple_of(600) {
+                if ticks == 40 || ticks.is_multiple_of(600) || daemon.take_checks_due() {
                     recheck = true;
                 }
                 if ticks.is_multiple_of(2)

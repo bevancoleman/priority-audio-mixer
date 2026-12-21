@@ -33,6 +33,10 @@ pub struct AppStatus {
     /// See `match_by`.
     #[serde(default)]
     pub match_value: String,
+    /// The app's microphone: `open`, `muted` (by this app, as the talk target needs), `muted-other`
+    /// (by something else) or empty when it has no microphone stream.
+    #[serde(default)]
+    pub mic: String,
 }
 
 /// Audio streams that no app in the config claims, grouped by program. The GUI offers them to
@@ -123,6 +127,11 @@ pub struct Status {
     pub profile: String,
     /// The chat that has the microphone now.
     pub talk_target: String,
+    /// The chats whose microphone stream is open right now, highest priority first. This is where
+    /// the sound really goes, which differs from `talk_target` when that chat is not running (then
+    /// nobody is muted, so whatever is capturing hears you).
+    #[serde(default)]
+    pub hearing: Vec<String>,
     /// Ducking is paused.
     pub paused: bool,
     /// Every profile, in config order.
