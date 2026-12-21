@@ -303,3 +303,59 @@ fn the_engines_own_monitors_are_not_reported_as_streams() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// The microphone level stream opens on request, reports a level, is not mistaken for somebody's
+/// microphone, and is gone when closed. It reads the peak level only and keeps nothing.
+#[test]
+#[ignore = "opens the real microphone for about a second"]
+fn live_microphone_level_opens_reads_and_closes() {
+    let _turn = serial();
+    if !has_microphone() {
+        eprintln!("no microphone: skipped");
+        return;
+    }
+    let mut graph = PulseGraph::connect("pam-live-test").expect("audio server");
+    assert_eq!(
+        graph.microphone_peak(),
+        None,
+        "nothing is listened to until asked"
+    );
+
+    graph.watch_microphone(true);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut peak = None;
+    let mut events = Vec::new();
+    while peak.is_none() && Instant::now() < deadline {
+        events.extend(graph.poll_events());
+        std::thread::sleep(Duration::from_millis(100));
+        peak = graph.microphone_peak();
+    }
+    let peak = peak.expect("a level within five seconds");
+    assert!((0.0..=1.0).contains(&peak), "{peak}");
+
+    // It is ours, so it must not be offered as an app's microphone.
+    let listed = Command::new("pactl")
+        .args(["list", "source-outputs"])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&listed.stdout).contains("pam-mic-level"));
+    events.extend(graph.poll_events());
+    assert!(
+        !events.iter().any(|e| matches!(
+            e,
+            GraphEvent::Added(info)
+                if info.direction == Direction::Capture
+                    && info.props.name.as_deref() == Some("pam-live-test")
+        )),
+        "our own level stream was reported as a microphone: {events:?}"
+    );
+
+    graph.watch_microphone(false);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(graph.microphone_peak(), None);
+    let listed = Command::new("pactl")
+        .args(["list", "source-outputs"])
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&listed.stdout).contains("pam-mic-level"));
+}

@@ -188,7 +188,7 @@ pub struct Inputs {
     /// Names of other ducking tools that are running (S14).
     pub other_tools: Vec<String>,
     /// Chats that should hear the microphone, whose stream someone else has kept muted for a
-    /// while (S15).
+    /// while, while the user was heard speaking (S15).
     pub muted_microphones: Vec<MutedMicrophone>,
 }
 
@@ -492,7 +492,7 @@ fn s15_muted_microphones(i: &Inputs, out: &mut Vec<Finding>) {
                 Severity::Warn,
                 format!("{}'s microphone is muted", chat.label),
                 format!(
-                    "Something other than Priority Audio Mixer muted it, so {} hears nothing from you. It may be muted inside {} itself, or in a volume mixer.",
+                    "You were speaking, but something other than Priority Audio Mixer has muted it, so {} hears nothing. It may be muted inside {} itself, or in a volume mixer.",
                     chat.label, chat.label
                 ),
             )

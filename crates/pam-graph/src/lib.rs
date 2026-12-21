@@ -84,6 +84,16 @@ pub trait Graph {
     /// Whether the audio server is reachable right now.
     fn connected(&self) -> bool;
 
+    /// Start or stop reading the loudness of the default microphone. While it is on, the desktop
+    /// shows its microphone-in-use indicator, so it is only turned on when that is worth it.
+    fn watch_microphone(&mut self, _on: bool) {}
+
+    /// The loudest the microphone has been since the last call, 0 to 1, or `None` when it is not
+    /// being watched (or cannot be).
+    fn microphone_peak(&mut self) -> Option<f32> {
+        None
+    }
+
     /// Whether there is a microphone to record from (a source that is not a sink's monitor), or
     /// `None` if that could not be told.
     fn has_microphone(&mut self) -> Option<bool> {

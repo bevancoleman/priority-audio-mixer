@@ -438,6 +438,7 @@ pub struct PulseGraph {
     backoff: Duration,
     retry_at: Instant,
     monitors: monitor::Monitors,
+    mic_watch: monitor::MicWatch,
 }
 
 impl std::fmt::Debug for PulseGraph {
@@ -465,6 +466,7 @@ impl PulseGraph {
             backoff: BACKOFF_START,
             retry_at: Instant::now(),
             monitors: monitor::Monitors::default(),
+            mic_watch: monitor::MicWatch::default(),
         })
     }
 
@@ -478,6 +480,7 @@ impl PulseGraph {
             backoff: BACKOFF_START,
             retry_at: Instant::now(),
             monitors: monitor::Monitors::default(),
+            mic_watch: monitor::MicWatch::default(),
         }
     }
 
@@ -503,6 +506,7 @@ impl PulseGraph {
             c.close();
         }
         self.monitors.clear();
+        self.mic_watch.clear();
         let mut s = lock(&self.shared);
         s.sink_names.clear();
         s.cache.clear();
@@ -562,6 +566,18 @@ impl Graph for PulseGraph {
 
     fn has_microphone(&mut self) -> Option<bool> {
         self.conn.as_mut()?.has_microphone()
+    }
+
+    fn watch_microphone(&mut self, on: bool) {
+        match self.conn.as_mut() {
+            Some(conn) => self.mic_watch.set(conn, on),
+            None => self.mic_watch.clear(),
+        }
+    }
+
+    fn microphone_peak(&mut self) -> Option<f32> {
+        let conn = self.conn.as_mut()?;
+        self.mic_watch.peak(conn)
     }
 
     fn poll_events(&mut self) -> Vec<GraphEvent> {

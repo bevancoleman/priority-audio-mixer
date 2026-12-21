@@ -180,6 +180,101 @@ fn ask_sink_name(
 }
 
 /// Open a peak-detecting record stream on one playback stream. Call with the mainloop locked.
+/// A peak-detecting record stream on the default microphone, open only while someone needs to
+/// know whether the user is speaking.
+#[derive(Default)]
+pub struct MicWatch {
+    stream: Option<Stream>,
+}
+
+impl std::fmt::Debug for MicWatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "MicWatch({})",
+            if self.stream.is_some() { "on" } else { "off" }
+        )
+    }
+}
+
+impl MicWatch {
+    /// Open or close the stream. Opening twice, or closing twice, does nothing.
+    pub fn set(&mut self, conn: &mut Connection, on: bool) {
+        conn.mainloop.lock();
+        if !on {
+            if let Some(mut stream) = self.stream.take() {
+                let _ = stream.disconnect();
+            }
+        } else if self.stream.is_none() {
+            self.stream = open_microphone(conn);
+            if self.stream.is_none() {
+                tracing::debug!("could not open the microphone level stream");
+            }
+        }
+        conn.mainloop.unlock();
+    }
+
+    /// Forget the stream, for example after the connection was lost.
+    pub fn clear(&mut self) {
+        self.stream = None;
+    }
+
+    /// The loudest peak since the last call, `None` while off or not ready yet.
+    pub fn peak(&mut self, conn: &mut Connection) -> Option<f32> {
+        conn.mainloop.lock();
+        let peak = self.stream.as_mut().and_then(|stream| {
+            if stream.get_state() != StreamState::Ready {
+                return None;
+            }
+            let mut peak = 0.0_f32;
+            while let Ok(r) = stream.peek() {
+                match r {
+                    PeekResult::Empty => break,
+                    PeekResult::Hole(_) => {}
+                    PeekResult::Data(bytes) => {
+                        for c in bytes.as_chunks::<4>().0 {
+                            peak = peak.max(f32::from_le_bytes(*c).abs());
+                        }
+                    }
+                }
+                if stream.discard().is_err() {
+                    break;
+                }
+            }
+            Some(peak)
+        });
+        conn.mainloop.unlock();
+        peak
+    }
+}
+
+fn open_microphone(conn: &mut Connection) -> Option<Stream> {
+    let spec = Spec {
+        format: Format::F32le,
+        channels: 1,
+        rate: RATE,
+    };
+    let mut props = Proplist::new()?;
+    props.set_str(MARKER, "1").ok()?;
+    let mut stream =
+        Stream::new_with_proplist(&mut conn.context, "pam-mic-level", &spec, None, &mut props)?;
+    let attr = BufferAttr {
+        maxlength: u32::MAX,
+        tlength: u32::MAX,
+        prebuf: u32::MAX,
+        minreq: u32::MAX,
+        fragsize: 4,
+    };
+    stream
+        .connect_record(
+            None,
+            Some(&attr),
+            FlagSet::PEAK_DETECT | FlagSet::ADJUST_LATENCY,
+        )
+        .ok()?;
+    Some(stream)
+}
+
 fn open(conn: &mut Connection, id: StreamId, sink_name: &str) -> Option<Stream> {
     let spec = Spec {
         format: Format::F32le,
