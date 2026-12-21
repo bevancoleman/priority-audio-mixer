@@ -287,3 +287,24 @@ can be made right.
 
 Run the daemon with `RUST_LOG=debug`, reproduce it, and paste the lines around it along with
 `pactl list sink-inputs` and `pactl list source-outputs` taken at that moment.
+
+## QML unit tests
+
+`crates/pam-gui/tests/qml/run.sh` runs Qt's `qmltestrunner` offscreen over `tst_*.qml`. It is fast
+(a third of a second) and needs neither a build of the app nor a daemon. CI runs it in the `gui`
+job.
+
+- `tst_format.qml` tests `Format.qml`, the wording and ordering functions every page uses.
+- `tst_nowpage.qml` opens the real `NowPage.qml` inside a stand-in window, with
+  `MockBackend.qml` where the Rust `Backend` would be. The mock has the same properties and
+  methods, and records each call, so a test can click a button and check what the page asked the
+  daemon to do.
+- Warnings are fatal, so a binding error in a page fails the run.
+
+To test another page: add a `tst_<page>.qml` like `tst_nowpage.qml`, give the mock any property or
+method the page uses that it lacks, and give the host window the `status`, `findings` and `levels`
+the page reads from `applicationWindow()`. `run.sh` already lists every `*Page.qml` for you.
+
+What this cannot see: the Rust side of the `Backend` (the worker and its D-Bus calls), and how a
+page looks. Appium with AT-SPI (KDE's tool) would drive the real app, and needs `Accessible.name`
+on controls. Break a page on purpose now and then to check a test can fail.
