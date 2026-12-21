@@ -280,6 +280,14 @@ impl<G: Graph> Daemon<G> {
     /// Run the checks and return the findings if they differ from the last ones.
     pub fn refresh_findings(&mut self) -> Option<Vec<pam_checks::Finding>> {
         let now = self.check_now();
+        self.record_findings(now)
+    }
+
+    /// Keep `now` as the current findings and return it if it differs from the last ones.
+    fn record_findings(
+        &mut self,
+        now: Vec<pam_checks::Finding>,
+    ) -> Option<Vec<pam_checks::Finding>> {
         if now == self.findings {
             return None;
         }
@@ -2404,9 +2412,15 @@ mod tests {
 
     #[test]
     fn findings_are_published_once_then_only_when_they_change() {
+        // Fixed inputs, not the machine: the real checks read the process list and the
+        // keyboards, which change from one run to the next.
         let mut d = Daemon::new(FakeGraph::new(), config(), None);
-        assert!(d.refresh_findings().is_some(), "the first run is news");
-        assert!(d.refresh_findings().is_none(), "nothing changed");
+        let programs = HashSet::new();
+        let check = |d: &Daemon<FakeGraph>| pam_checks::evaluate(&d.inputs(&programs, 1));
+        let first = check(&d);
+        assert!(d.record_findings(first).is_some(), "the first run is news");
+        let same = check(&d);
+        assert!(d.record_findings(same).is_none(), "nothing changed");
         assert!(["ok", "info", "warn", "error"].contains(&d.worst_severity().as_str()));
     }
 }
