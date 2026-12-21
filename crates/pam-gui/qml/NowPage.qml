@@ -77,6 +77,7 @@ Kirigami.ScrollablePage {
         visible: page.status !== null
         contentItem: RowLayout {
             spacing: Kirigami.Units.largeSpacing
+            Item { implicitWidth: Kirigami.Units.smallSpacing }
             QQC2.Label { text: "Profile" }
             QQC2.ComboBox {
                 model: page.status ? page.status.profiles : []
@@ -257,11 +258,20 @@ Kirigami.ScrollablePage {
                             anchors.margins: Kirigami.Units.largeSpacing
                             spacing: Kirigami.Units.largeSpacing
 
-                            Kirigami.Icon {
-                                source: "handle-sort"
+                            // A grip drawn as dots: it needs no icon from the theme.
+                            Grid {
+                                columns: 2
+                                spacing: 3
                                 opacity: 0.5
-                                implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                                Repeater {
+                                    model: 6
+                                    Rectangle {
+                                        width: 4
+                                        height: 4
+                                        radius: 2
+                                        color: Kirigami.Theme.textColor
+                                    }
+                                }
                             }
                             Kirigami.Icon {
                                 source: slot.app ? page.icon(slot.app) : ""
@@ -296,7 +306,17 @@ Kirigami.ScrollablePage {
                                     mark: page.status ? page.status.detection.start * 2 : -1
                                     fill: slot.app && slot.app.speaking ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.highlightColor
                                 }
-                                QQC2.Label { text: "Volume"; font.pointSize: Kirigami.Theme.smallFont.pointSize; color: Kirigami.Theme.disabledTextColor }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    QQC2.Label { text: "Volume"; font.pointSize: Kirigami.Theme.smallFont.pointSize; color: Kirigami.Theme.disabledTextColor }
+                                    Item { Layout.fillWidth: true }
+                                    QQC2.Label {
+                                        visible: slot.app && slot.app.streams > 0
+                                        text: slot.app ? Format.percent(slot.app.gain) : ""
+                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                        color: Kirigami.Theme.disabledTextColor
+                                    }
+                                }
                                 LevelBar {
                                     Layout.fillWidth: true
                                     value: slot.app && slot.app.streams > 0 ? slot.app.gain : 0
@@ -304,7 +324,8 @@ Kirigami.ScrollablePage {
                                 }
                             }
                             QQC2.ToolButton {
-                                icon.name: "overflow-menu"
+                                text: "⋮"
+                                font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.4
                                 onClicked: menu.popup()
                                 QQC2.Menu {
                                     id: menu
