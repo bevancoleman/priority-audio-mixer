@@ -20,7 +20,8 @@ QtObject {
         if (app.streams === 0) return app.running ? "running, no audio yet" : "not running"
         if (paused) return "paused"
         if (app.gain < 0.995) return "ducked " + percent(app.gain)
-        return "playing"
+        // A stream only says the app has audio open. A chat has one while you are in its channel.
+        return app.role === "chat" ? "connected" : "streaming audio"
     }
 
     // The rows of the Now page, highest priority first: chats in the profile's order, then games, then media, each in
