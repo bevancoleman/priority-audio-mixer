@@ -80,6 +80,12 @@ impl HotkeyStack {
         }
     }
 
+    /// Whether the key is down (hold) or switched on (toggle) right now.
+    #[must_use]
+    pub fn holds(&self, key: &str) -> bool {
+        self.entries.iter().any(|e| e.key == key)
+    }
+
     /// The key came up. Only hold mode cares.
     pub fn release(&mut self, key: &str, mode: Mode) -> Option<Delta> {
         if mode != Mode::Hold {

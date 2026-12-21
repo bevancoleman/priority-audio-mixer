@@ -36,6 +36,18 @@ QtObject {
         return chats.concat(ofRole("game"), ofRole("media"))
     }
 
+    // What a hotkey does, for its chip: "hold: Mumble", "press: profile Casual".
+    function hotkeyText(h, status) {
+        const how = h.mode === "hold" ? "hold" : "press"
+        if (h.kind === "mute-all") return how + ": mute all chats"
+        if (h.kind === "profile") {
+            const p = status.profiles.find(x => x.id === h.target)
+            return how + ": profile " + (p ? p.label : h.target)
+        }
+        const a = status.apps.find(x => x.id === h.target)
+        return how + ": talk to " + (a ? a.label : h.target)
+    }
+
     // "Voice 1" for the highest-priority chat, and so on.
     function roleLabel(app, status) {
         if (app.role !== "chat") return roleName(app.role)

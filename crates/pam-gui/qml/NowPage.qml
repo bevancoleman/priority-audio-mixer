@@ -224,7 +224,7 @@ Kirigami.ScrollablePage {
             id: targetCard
             visible: page.status !== null
             Layout.fillWidth: true
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 3
+            Layout.preferredHeight: micColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
             radius: Kirigami.Units.cornerRadius
             color: page.dragging ? Qt.alpha(Kirigami.Theme.highlightColor, 0.18) : Kirigami.Theme.backgroundColor
             border.width: page.dragging ? 2 : 1
@@ -233,9 +233,13 @@ Kirigami.ScrollablePage {
 
             readonly property var target: page.status ? page.appById(page.status.talk_target) : undefined
 
+            ColumnLayout {
+              id: micColumn
+              anchors.fill: parent
+              anchors.margins: Kirigami.Units.largeSpacing
+              spacing: Kirigami.Units.smallSpacing
             RowLayout {
-                anchors.fill: parent
-                anchors.margins: Kirigami.Units.largeSpacing
+                Layout.fillWidth: true
                 spacing: Kirigami.Units.largeSpacing
                 Kirigami.Icon {
                     source: "audio-input-microphone"
@@ -259,6 +263,43 @@ Kirigami.ScrollablePage {
                     text: "Drop here to talk to this by default"
                     color: Kirigami.Theme.highlightColor
                 }
+            }
+
+            // The keys that move the microphone. One lights up while it is held or switched on.
+            Flow {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                visible: page.status !== null && page.status.hotkeys.length > 0
+                Repeater {
+                    model: page.status ? page.status.hotkeys : []
+                    delegate: Rectangle {
+                        id: chip
+                        required property var modelData
+                        radius: Kirigami.Units.cornerRadius
+                        implicitWidth: chipRow.implicitWidth + Kirigami.Units.largeSpacing * 2
+                        implicitHeight: chipRow.implicitHeight + Kirigami.Units.smallSpacing * 2
+                        color: modelData.active ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.06)
+                        border.width: 1
+                        border.color: modelData.active ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.25)
+                        Behavior on color { ColorAnimation { duration: 100 } }
+                        Row {
+                            id: chipRow
+                            anchors.centerIn: parent
+                            spacing: Kirigami.Units.smallSpacing
+                            QQC2.Label {
+                                text: modelData.trigger !== "" ? modelData.trigger : "no key"
+                                font.bold: true
+                                color: chip.modelData.active ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                opacity: modelData.trigger !== "" ? 1 : 0.5
+                            }
+                            QQC2.Label {
+                                text: Format.hotkeyText(chip.modelData, page.status)
+                                color: chip.modelData.active ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
+                            }
+                        }
+                    }
+                }
+            }
             }
         }
 
@@ -302,9 +343,11 @@ Kirigami.ScrollablePage {
                         width: slot.width
                         height: slot.height
                         radius: Kirigami.Units.cornerRadius
-                        color: Kirigami.Theme.backgroundColor
-                        border.width: handler.active ? 2 : 1
-                        border.color: handler.active ? Kirigami.Theme.highlightColor
+                        readonly property bool hasMic: page.status !== null && page.status.talk_target === slot.modelData
+                        color: hasMic ? Qt.alpha(Kirigami.Theme.highlightColor, 0.14) : Kirigami.Theme.backgroundColor
+                        Behavior on color { ColorAnimation { duration: 150 } }
+                        border.width: handler.active || hasMic ? 2 : 1
+                        border.color: handler.active || hasMic ? Kirigami.Theme.highlightColor
                             : slot.app && slot.app.speaking ? Kirigami.Theme.positiveTextColor
                             : Qt.alpha(Kirigami.Theme.textColor, 0.2)
                         opacity: slot.app && slot.app.streams === 0 ? 0.6 : 1
@@ -375,7 +418,7 @@ Kirigami.ScrollablePage {
                                     Layout.fillWidth: true
                                 }
                                 QQC2.Label {
-                                    text: slot.app ? "Voice " + (slot.index + 1) + "  ·  " + Format.stateText(slot.app, page.status.paused) : ""
+                                    text: slot.app ? "Voice " + (slot.index + 1) + "  ·  " + Format.stateText(slot.app, page.status.paused) + (card.hasMic ? "  ·  microphone" : "") : ""
                                     color: slot.app && slot.app.speaking ? Kirigami.Theme.positiveTextColor
                                          : slot.app && slot.app.gain < 0.995 && slot.app.streams > 0 ? Kirigami.Theme.neutralTextColor
                                          : Kirigami.Theme.disabledTextColor

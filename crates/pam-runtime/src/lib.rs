@@ -7,7 +7,7 @@ mod state;
 mod status;
 
 pub use state::{State, StateError};
-pub use status::{AppStatus, Detection, OtherStream, ProfileInfo, Status};
+pub use status::{AppStatus, Detection, HotkeyStatus, OtherStream, ProfileInfo, Status};
 
 use std::collections::{HashMap, HashSet};
 
@@ -425,6 +425,31 @@ impl<G: Graph> Runtime<G> {
                 })
                 .collect(),
             priority: self.profile.priority.clone(),
+            hotkeys: self
+                .config
+                .hotkeys
+                .iter()
+                .map(|h| {
+                    let (kind, target) = match &h.action {
+                        Action::TalkTo { chat, .. } => ("talk-to", chat.clone()),
+                        Action::MuteAll => ("mute-all", String::new()),
+                        Action::Profile { profile } => ("profile", profile.clone()),
+                    };
+                    HotkeyStatus {
+                        id: h.id.clone(),
+                        label: h.label.clone(),
+                        trigger: h.trigger.clone(),
+                        mode: match h.mode {
+                            HotkeyMode::Hold => "hold",
+                            HotkeyMode::Toggle => "toggle",
+                        }
+                        .to_owned(),
+                        kind: kind.to_owned(),
+                        target,
+                        active: self.stack.holds(&h.id),
+                    }
+                })
+                .collect(),
             others: self.other_streams(),
             detection: Detection {
                 start: self.profile.speech_start,

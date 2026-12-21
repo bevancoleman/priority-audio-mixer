@@ -755,6 +755,7 @@ mod tests {
             running: streams > 0,
         };
         Status {
+            hotkeys: Vec::new(),
             version: Status::VERSION,
             profile: "ops".into(),
             talk_target: "discord".into(),

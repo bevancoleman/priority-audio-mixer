@@ -1048,6 +1048,37 @@ mod status_tests {
     }
 
     #[test]
+    fn status_lists_the_hotkeys_and_lights_up_the_one_that_is_held() {
+        let mut r = Rig::new();
+        let before = r.rt.status(r.now).hotkeys;
+        let talk = before
+            .iter()
+            .find(|h| h.kind == "talk-to")
+            .expect("a talk hotkey")
+            .clone();
+        assert!(before.iter().all(|h| !h.active));
+        assert_eq!(talk.mode, "hold");
+        assert_ne!(talk.target, "");
+
+        r.rt.hotkey_pressed(&talk.id, r.now);
+        let held = r.rt.status(r.now);
+        assert!(
+            held.hotkeys
+                .iter()
+                .find(|h| h.id == talk.id)
+                .unwrap()
+                .active
+        );
+        assert_eq!(
+            held.talk_target, talk.target,
+            "and the microphone follows it"
+        );
+
+        r.rt.hotkey_released(&talk.id);
+        assert!(r.rt.status(r.now).hotkeys.iter().all(|h| !h.active));
+    }
+
+    #[test]
     fn status_follows_a_profile_switch_and_a_held_talk_key() {
         let mut r = Rig::new();
         r.rt.hotkey_pressed("talk-mumble", 0);
