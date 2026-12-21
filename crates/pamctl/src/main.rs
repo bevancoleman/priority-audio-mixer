@@ -152,9 +152,10 @@ enum Command {
         /// Profile id.
         name: String,
     },
-    /// Stop ducking and put volumes back.
+    /// Switch the whole mixer off: no ducking and no microphone switching, every volume and
+    /// microphone put back. It is saved, so it stays off after a restart until `resume`.
     Pause,
-    /// Start ducking again.
+    /// Switch the mixer on again.
     Resume,
     /// Print the config the daemon is running on.
     Config,
@@ -248,6 +249,25 @@ async fn main() -> ExitCode {
     }
 }
 
+/// Switch the mixer off or on, and say what that means.
+async fn set_paused(proxy: &Proxy<'_>, paused: bool) -> Result<(), String> {
+    proxy
+        .call::<_, _, ()>("SetPaused", &(paused,))
+        .await
+        .map_err(explain)?;
+    println!("{}", paused_message(paused));
+    Ok(())
+}
+
+/// What `pause` and `resume` print.
+const fn paused_message(paused: bool) -> &'static str {
+    if paused {
+        "paused: no ducking and no microphone switching, until you run `pamctl resume`"
+    } else {
+        "resumed"
+    }
+}
+
 async fn run(command: Command) -> Result<(), String> {
     let conn = Connection::session()
         .await
@@ -276,20 +296,8 @@ async fn run(command: Command) -> Result<(), String> {
                 .map_err(explain)?;
             println!("profile is now {name}");
         }
-        Command::Pause => {
-            proxy
-                .call::<_, _, ()>("SetPaused", &(true,))
-                .await
-                .map_err(explain)?;
-            println!("ducking paused");
-        }
-        Command::Resume => {
-            proxy
-                .call::<_, _, ()>("SetPaused", &(false,))
-                .await
-                .map_err(explain)?;
-            println!("ducking resumed");
-        }
+        Command::Pause => set_paused(&proxy, true).await?,
+        Command::Resume => set_paused(&proxy, false).await?,
         Command::Levels => return levels(&proxy).await,
         Command::AddApp {
             label,
@@ -960,10 +968,14 @@ fn percent(gain: f32) -> String {
 /// The text of `pamctl status`.
 fn render(s: &Status) -> String {
     let mut out = format!(
-        "profile      {}\nmicrophone   {}\nducking      {}\n\n",
+        "profile      {}\nmicrophone   {}\nmixer        {}\n\n",
         s.profile,
         microphone(s),
-        if s.paused { "paused" } else { "on" }
+        if s.paused {
+            "paused (no ducking, no microphone switching)"
+        } else {
+            "on"
+        }
     );
     out.push_str(&render_apps(s));
     out
@@ -972,6 +984,14 @@ fn render(s: &Status) -> String {
 /// Where the microphone goes: the chats that really have it open, and why that is not the target
 /// when it is not.
 fn microphone(s: &Status) -> String {
+    // Paused, nothing is switched: whoever has a microphone open hears you.
+    if s.paused {
+        return if s.hearing.is_empty() {
+            "nobody has an open microphone".to_owned()
+        } else {
+            format!("{} (paused)", s.hearing.join(" and "))
+        };
+    }
     if s.hearing.len() == 1 && s.hearing[0] == s.talk_target {
         return s.talk_target.clone();
     }
@@ -1130,7 +1150,7 @@ mod tests {
         let text = render(&status());
         assert!(text.contains("profile      ops"), "{text}");
         assert!(text.contains("microphone   discord"));
-        assert!(text.contains("ducking      on"));
+        assert!(text.contains("mixer        on"));
         let line = |id: &str| text.lines().find(|l| l.starts_with(id)).unwrap().to_owned();
         assert!(line("mumble").ends_with("speaking"));
         assert!(line("game").ends_with("lowered to 30%"));
@@ -1316,10 +1336,28 @@ mod tests {
     }
 
     #[test]
+    fn pause_says_how_to_undo_it_and_resume_is_short() {
+        assert!(paused_message(true).contains("pamctl resume"));
+        assert!(paused_message(true).contains("microphone"));
+        assert_eq!(paused_message(false), "resumed");
+    }
+
+    #[test]
     fn a_paused_daemon_says_so() {
         let mut s = status();
         s.paused = true;
-        assert!(render(&s).contains("ducking      paused"));
+        let text = render(&s);
+        assert!(text.contains("mixer        paused"), "{text}");
+    }
+
+    #[test]
+    fn while_paused_everyone_with_an_open_microphone_is_said_to_hear_you() {
+        let mut s = status();
+        s.paused = true;
+        s.hearing = vec!["discord".into(), "mumble".into()];
+        assert!(microphone(&s).starts_with("discord and mumble (paused)"));
+        s.hearing.clear();
+        assert_eq!(microphone(&s), "nobody has an open microphone");
     }
 
     #[test]
