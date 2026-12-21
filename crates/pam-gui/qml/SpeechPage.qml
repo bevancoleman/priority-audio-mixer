@@ -220,7 +220,7 @@ Kirigami.ScrollablePage {
             if (page.phase === "ask1" || page.phase === "ask2") page.startRecording()
             else if (page.phase === "result" || page.phase === "error") {
                 console.log("TUNE " + page.phase + ": " + JSON.stringify(page.phase === "result" ? page.suggestion : page.tuneError))
-                Qt.quit()
+                applicationWindow().quitApp()
             }
         }
     }
@@ -256,7 +256,7 @@ Kirigami.ScrollablePage {
             dragQuit.start()
         }
     }
-    Timer { id: dragQuit; interval: 1000; onTriggered: Qt.quit() }
+    Timer { id: dragQuit; interval: 1000; onTriggered: applicationWindow().quitApp() }
 
     // ---- The page ----------------------------------------------------------------------
 
