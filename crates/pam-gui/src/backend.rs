@@ -34,6 +34,11 @@ pub mod qobject {
         #[cxx_name = "setPaused"]
         fn set_paused(self: &Backend, paused: bool);
 
+        /// Start the daemon. Returns what went wrong, or an empty string.
+        #[qinvokable]
+        #[cxx_name = "startDaemon"]
+        fn start_daemon(self: &Backend) -> QString;
+
         #[qinvokable]
         #[cxx_name = "setField"]
         fn set_field(self: &Backend, profile: &QString, key: &QString, value: &QString);
@@ -190,6 +195,12 @@ impl qobject::Backend {
         let order: Vec<String> = serde_json::from_str(&order_json.to_string()).unwrap_or_default();
         self.rust()
             .send(Command::SetPriority(profile.to_string(), order));
+    }
+
+    // An invokable has to take `self`, whether or not it needs it.
+    #[allow(clippy::unused_self)]
+    pub fn start_daemon(&self) -> QString {
+        QString::from(crate::launch::start_daemon().err().unwrap_or_default())
     }
 
     pub fn set_cues(&self, key: &QString, value: &QString) {

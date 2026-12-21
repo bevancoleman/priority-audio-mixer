@@ -2,6 +2,7 @@
 //! daemon over D-Bus and redraws from what the daemon says.
 
 mod backend;
+mod launch;
 mod tune;
 mod worker;
 

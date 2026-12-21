@@ -337,10 +337,19 @@ Kirigami.ScrollablePage {
         spacing: Kirigami.Units.largeSpacing * 2
 
         Kirigami.InlineMessage {
+            id: daemonDown
             Layout.fillWidth: true
             visible: !page.backend.connected
             type: Kirigami.MessageType.Warning
-            text: "The Priority Audio Mixer daemon (pamd) is not running. Start it with “systemctl --user start pamd”, or run pamd in a terminal."
+            property string startError: ""
+            text: startError !== "" ? startError : "The Priority Audio Mixer daemon (pamd) is not running."
+            actions: [
+                Kirigami.Action {
+                    text: "Start it"
+                    icon.name: "media-playback-start"
+                    onTriggered: daemonDown.startError = page.backend.startDaemon()
+                }
+            ]
         }
 
         Repeater {
