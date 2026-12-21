@@ -526,12 +526,13 @@ Kirigami.ScrollablePage {
                     Layout.preferredHeight: page.cardHeight * 0.8
 
                     function claim(role) {
-                        // A sandboxed app is known by its Flatpak id, which beats `java`.
-                        const byFlatpak = !!modelData.flatpak
+                        // The daemon says what tells this program apart: its Flatpak id, its
+                        // binary, or (for `java` or Wine, which every program shares) its name.
+                        const by = modelData.match_by
                         page.backend.addApp(modelData.label, role,
-                                            byFlatpak ? "" : (modelData.binary ?? ""),
-                                            byFlatpak || modelData.binary ? "" : (modelData.name ?? ""),
-                                            modelData.flatpak ?? "")
+                                            by === "binary" ? (modelData.binary ?? "") : "",
+                                            by === "name" ? (modelData.name ?? "") : "",
+                                            by === "flatpak" ? (modelData.flatpak ?? "") : "")
                     }
 
                     Rectangle {

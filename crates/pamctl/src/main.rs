@@ -721,11 +721,11 @@ fn render_apps(s: &Status) -> String {
     if !s.others.is_empty() {
         out.push_str("\nPlaying, but matching no app (add one with `pamctl add-app`):\n");
         for o in &s.others {
-            let how = match (&o.flatpak, &o.binary, &o.name) {
-                (Some(app), _, _) => format!("--flatpak {app}"),
-                (None, Some(binary), _) => format!("--binary {binary}"),
-                (None, None, Some(name)) => format!("--name {name}"),
-                (None, None, None) => String::new(),
+            let how = match (o.match_by.as_str(), &o.flatpak, &o.binary, &o.name) {
+                ("flatpak", Some(app), _, _) => format!("--flatpak {app}"),
+                ("name", _, _, Some(name)) => format!("--name \"{name}\""),
+                (_, _, Some(binary), _) => format!("--binary {binary}"),
+                _ => String::new(),
             };
             let _ = writeln!(out, "  {:<24} {} stream(s)   {how}", o.label, o.streams);
             if let (Some(role), Some(reason)) = (&o.suggested_role, &o.reason) {
@@ -804,6 +804,7 @@ mod tests {
             binary: Some("StarCitizen.exe".into()),
             name: None,
             flatpak: None,
+            match_by: "binary".into(),
             icon: None,
             streams: 2,
             pids: vec![],

@@ -42,6 +42,10 @@ pub struct OtherStream {
     /// The Flatpak app id, for a sandboxed program.
     #[serde(default)]
     pub flatpak: Option<String>,
+    /// What to recognise it by when adding it: `flatpak`, `binary` or `name`. A runtime that many
+    /// programs share (`java`, `wine64-preloader`) is not an identity, so those use the name.
+    #[serde(default)]
+    pub match_by: String,
     /// The icon name it reported, if any.
     pub icon: Option<String>,
     /// How many of its streams are playing.
