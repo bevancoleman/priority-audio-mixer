@@ -120,7 +120,7 @@ jobs:
         # linter gets those wrong (it cannot see the Format singleton), and the pages are opened
         # for real in the next step.
         run: |
-          modules=$(ls -dt target/debug/build/pam-gui-*/out/qt-build-utils/qml_modules | head -1)
+          modules=$(find target/debug/build -type d -name qml_modules -path '*qt-build-utils*' | head -1)
           /usr/lib/qt6/bin/qmllint -I /usr/lib/qt6/qml -I "$modules" --max-warnings 0 \
             --unqualified disable --missing-property disable --import disable qml/*.qml
       - name: Open every page with no daemon and with warnings fatal
