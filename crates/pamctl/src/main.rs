@@ -90,6 +90,19 @@ enum Command {
         #[arg(long, short)]
         yes: bool,
     },
+    /// Add an app the daemon does not know yet, so it is ducked (or ducks) from now on.
+    AddApp {
+        /// The name to show.
+        label: String,
+        /// chat, game or media.
+        role: String,
+        /// The program's exact binary name, as `pamctl apps` or the GUI's "other apps" shows it.
+        #[arg(long, conflicts_with = "name")]
+        binary: Option<String>,
+        /// The stream's name, for programs that have no binary.
+        #[arg(long)]
+        name: Option<String>,
+    },
     /// Show the daemon's recent log: what it detected and decided. Times are UTC.
     Log {
         /// Show lines at least this serious: error, warn, info or debug.
@@ -171,6 +184,12 @@ async fn run(command: Command) -> Result<(), String> {
             println!("ducking resumed");
         }
         Command::Levels => return levels(&proxy).await,
+        Command::AddApp {
+            label,
+            role,
+            binary,
+            name,
+        } => return add_app(&proxy, &label, &role, binary, name).await,
         Command::Log { level, follow } => return log(&proxy, &level, follow).await,
         Command::Tune { profile, yes } => return tune(&proxy, profile, yes).await,
         Command::Check => {
@@ -213,6 +232,29 @@ async fn run(command: Command) -> Result<(), String> {
             print!("{text}");
         }
     }
+    Ok(())
+}
+
+async fn add_app(
+    proxy: &Proxy<'_>,
+    label: &str,
+    role: &str,
+    binary: Option<String>,
+    name: Option<String>,
+) -> Result<(), String> {
+    let id: String = proxy
+        .call(
+            "AddApp",
+            &(
+                label,
+                role,
+                binary.unwrap_or_default().as_str(),
+                name.unwrap_or_default().as_str(),
+            ),
+        )
+        .await
+        .map_err(explain)?;
+    println!("added `{id}` as {role}");
     Ok(())
 }
 
@@ -653,7 +695,12 @@ fn render_apps(s: &Status) -> String {
         let state = if a.speaking {
             "speaking".to_owned()
         } else if a.streams == 0 {
-            "not playing".to_owned()
+            if a.running {
+                "running, no audio yet"
+            } else {
+                "not running"
+            }
+            .to_owned()
         } else if a.gain < 0.995 {
             format!("lowered to {}", percent(a.gain))
         } else {
@@ -665,6 +712,17 @@ fn render_apps(s: &Status) -> String {
             "{:<width$}  {role:<6}  {:<7}  {state}",
             a.id, a.streams
         );
+    }
+    if !s.others.is_empty() {
+        out.push_str("\nPlaying, but matching no app (add one with `pamctl add-app`):\n");
+        for o in &s.others {
+            let how = match (&o.binary, &o.name) {
+                (Some(binary), _) => format!("--binary {binary}"),
+                (None, Some(name)) => format!("--name {name}"),
+                (None, None) => String::new(),
+            };
+            let _ = writeln!(out, "  {:<24} {} stream(s)   {how}", o.label, o.streams);
+        }
     }
     out
 }
@@ -684,6 +742,8 @@ mod tests {
             streams,
             speaking,
             gain,
+            icon: None,
+            running: streams > 0,
         };
         Status {
             version: Status::VERSION,
@@ -692,6 +752,7 @@ mod tests {
             paused: false,
             profiles: vec![],
             priority: vec!["mumble".into(), "discord".into()],
+            others: vec![],
             detection: Detection {
                 start: 0.12,
                 keep: 0.06,
@@ -717,7 +778,37 @@ mod tests {
         assert!(line("mumble").ends_with("speaking"));
         assert!(line("game").ends_with("lowered to 30%"));
         assert!(line("music").ends_with("playing"));
-        assert!(line("discord").ends_with("not playing"));
+        assert!(line("discord").ends_with("not running"));
+    }
+
+    #[test]
+    fn an_app_that_is_running_without_audio_and_unclaimed_streams_are_shown() {
+        let mut s = status();
+        s.apps
+            .iter_mut()
+            .find(|a| a.id == "discord")
+            .unwrap()
+            .running = true;
+        s.others.push(pam_runtime::OtherStream {
+            key: "starcitizen.exe".into(),
+            label: "StarCitizen.exe".into(),
+            binary: Some("StarCitizen.exe".into()),
+            name: None,
+            icon: None,
+            streams: 2,
+        });
+        let text = render_apps(&s);
+        let line = |id: &str| text.lines().find(|l| l.starts_with(id)).unwrap().to_owned();
+        assert!(line("discord").ends_with("running, no audio yet"), "{text}");
+        assert!(text.contains("pamctl add-app"), "{text}");
+        assert!(
+            text.contains("2 stream(s)   --binary StarCitizen.exe"),
+            "{text}"
+        );
+        assert!(
+            !render_apps(&status()).contains("add-app"),
+            "nothing unclaimed, nothing said"
+        );
     }
 
     #[test]

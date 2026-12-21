@@ -30,6 +30,9 @@ pub struct Daemon<G: Graph> {
     watch_until: Option<u64>,
     /// The same for the log, and the newest line already sent.
     log_watch_until: Option<u64>,
+    /// Apps whose program is running, found by looking at the process list now and then.
+    running_apps: HashSet<String>,
+    running_scan_at: Option<u64>,
     log_sent: u64,
     log: crate::logbuf::LogBuffer,
     registration: Registration,
@@ -45,6 +48,9 @@ pub struct Daemon<G: Graph> {
 
 /// How long a `WatchLevels(true)` lasts without being renewed.
 const WATCH_LEASE_MS: u64 = 30_000;
+
+/// How often the process list is read to see which apps are running.
+const RUNNING_SCAN_MS: u64 = 2_000;
 
 impl<G: Graph> Daemon<G> {
     /// Start, repairing whatever a crashed run left in the state file (A1, C4).
@@ -64,6 +70,8 @@ impl<G: Graph> Daemon<G> {
             config_path: None,
             watch_until: None,
             log_watch_until: None,
+            running_apps: HashSet::new(),
+            running_scan_at: None,
             log_sent: 0,
             log: crate::logbuf::LogBuffer::default(),
             registration: Registration::default(),
@@ -281,6 +289,15 @@ impl<G: Graph> Daemon<G> {
 
     /// Process events and time. Call about 20 times a second.
     pub fn step(&mut self, now_ms: u64) {
+        // Looking at every process is not free, and an app starting does not need to show
+        // sooner than this.
+        if self
+            .running_scan_at
+            .is_none_or(|at| now_ms.saturating_sub(at) >= RUNNING_SCAN_MS)
+        {
+            self.running_scan_at = Some(now_ms);
+            self.note_running_programs(&system::running_programs());
+        }
         for finding in self.runtime.tick(now_ms) {
             log_finding(&finding);
         }
@@ -320,7 +337,19 @@ impl<G: Graph> Daemon<G> {
 
     /// What a client sees right now.
     pub fn status(&self, now_ms: u64) -> pam_runtime::Status {
-        self.runtime.status(now_ms)
+        let mut status = self.runtime.status(now_ms);
+        for app in &mut status.apps {
+            app.running |= self.running_apps.contains(&app.id);
+        }
+        status
+    }
+
+    /// Remember which apps have a program running, from the process names in `programs`.
+    fn note_running_programs(&mut self, programs: &HashSet<String>) {
+        self.running_apps = pam_config::Matcher::new(&self.config)
+            .running_apps(programs)
+            .into_iter()
+            .collect();
     }
 
     /// Answer a client's call.
@@ -328,7 +357,7 @@ impl<G: Graph> Daemon<G> {
     pub fn request(&mut self, request: Request, now_ms: u64) {
         match request {
             Request::GetState(reply) => {
-                let text = serde_json::to_string(&self.runtime.status(now_ms)).unwrap_or_default();
+                let text = serde_json::to_string(&self.status(now_ms)).unwrap_or_default();
                 let _ = reply.send(text);
             }
             Request::GetConfig(reply) => {
@@ -372,6 +401,27 @@ impl<G: Graph> Daemon<G> {
                     pam_config::edit::set_default_target(text, &profile, &chat)
                 });
                 log_profile_change("retargeted", &profile, &result);
+                let _ = reply.send(result);
+            }
+            Request::AddApp(label, role, binary, name, reply) => {
+                let mut id = String::new();
+                let result = self
+                    .edit_config(now_ms, |text| {
+                        let (out, new) = pam_config::edit::add_app(
+                            text,
+                            &label,
+                            &role,
+                            Some(&binary),
+                            Some(&name),
+                        )?;
+                        id = new;
+                        Ok(out)
+                    })
+                    .map(|()| id);
+                match &result {
+                    Ok(id) => tracing::info!("app `{id}` added as {role}"),
+                    Err(e) => tracing::warn!("app `{label}` not added: {e}"),
+                }
                 let _ = reply.send(result);
             }
             Request::AddProfile(name, reply) => {
@@ -879,6 +929,58 @@ mod tests {
         let c = saved(&file);
         assert_eq!(c.active_profile, "ops");
         assert_eq!(c.profiles.len(), 3);
+    }
+
+    #[test]
+    fn an_app_added_over_dbus_is_saved_and_takes_over_its_streams_at_once() {
+        let (mut d, file) = saved_rig("add-app");
+        let id = ask(&mut d, |r| {
+            Request::AddApp(
+                "Steam".into(),
+                "game".into(),
+                "steam".into(),
+                String::new(),
+                r,
+            )
+        })
+        .unwrap();
+        assert_eq!(id, "steam");
+        let c = files::parse_config(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(c.apps.iter().any(|a| a.id == "steam"));
+        assert!(
+            d.status(0).apps.iter().any(|a| a.id == "steam"),
+            "live, without a restart"
+        );
+
+        let before = std::fs::read(&file).unwrap();
+        assert!(
+            ask(&mut d, |r| {
+                Request::AddApp("X".into(), "boss".into(), "x".into(), String::new(), r)
+            })
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn an_app_with_no_stream_shows_as_running_when_its_program_is() {
+        let (mut d, _) = saved_rig("running");
+        let programs = ["mumble".to_owned()].into_iter().collect();
+        d.note_running_programs(&programs);
+        let status = d.status(0);
+        let running = |id: &str| status.apps.iter().find(|a| a.id == id).unwrap().running;
+        assert!(running("mumble"));
+        assert!(!running("discord"));
+        assert_eq!(
+            status
+                .apps
+                .iter()
+                .find(|a| a.id == "mumble")
+                .unwrap()
+                .streams,
+            0,
+            "running, with nothing playing"
+        );
     }
 
     #[test]

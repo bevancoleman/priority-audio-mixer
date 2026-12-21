@@ -7,7 +7,7 @@ mod state;
 mod status;
 
 pub use state::{State, StateError};
-pub use status::{AppStatus, Detection, ProfileInfo, Status};
+pub use status::{AppStatus, Detection, OtherStream, ProfileInfo, Status};
 
 use std::collections::{HashMap, HashSet};
 
@@ -307,6 +307,36 @@ impl<G: Graph> Runtime<G> {
         &self.config
     }
 
+    /// Playing streams no app claims, grouped by program.
+    fn other_streams(&self) -> Vec<OtherStream> {
+        let mut groups: std::collections::BTreeMap<String, OtherStream> =
+            std::collections::BTreeMap::new();
+        for info in self.known.values() {
+            if info.direction != pam_engine::Direction::Playback
+                || self.streams.contains_key(&info.id)
+            {
+                continue;
+            }
+            let props = &info.props;
+            let Some(shown) = props.binary.as_ref().or(props.name.as_ref()) else {
+                continue;
+            };
+            let group = groups
+                .entry(shown.to_lowercase())
+                .or_insert_with(|| OtherStream {
+                    key: shown.to_lowercase(),
+                    label: props.name.clone().unwrap_or_else(|| shown.clone()),
+                    binary: props.binary.clone(),
+                    name: props.name.clone(),
+                    icon: None,
+                    streams: 0,
+                });
+            group.streams += 1;
+            group.icon = group.icon.take().or_else(|| props.icon.clone());
+        }
+        groups.into_values().collect()
+    }
+
     /// A snapshot for clients.
     #[must_use]
     pub fn status(&self, now_ms: u64) -> Status {
@@ -321,6 +351,13 @@ impl<G: Graph> Runtime<G> {
                 streams: self.streams.values().filter(|m| m.app == a.id).count(),
                 speaking: self.speaking.contains(&a.id),
                 gain: self.faders.get(&a.id).map_or(1.0, |f| f.value(now_ms)),
+                icon: self
+                    .streams
+                    .iter()
+                    .filter(|(_, m)| m.app == a.id)
+                    .filter_map(|(id, _)| self.known.get(id)?.props.icon.clone())
+                    .min(),
+                running: self.streams.values().any(|m| m.app == a.id),
             })
             .collect();
         Status {
@@ -338,6 +375,7 @@ impl<G: Graph> Runtime<G> {
                 })
                 .collect(),
             priority: self.profile.priority.clone(),
+            others: self.other_streams(),
             detection: Detection {
                 start: self.profile.speech_start,
                 keep: self.profile.speech_keep,

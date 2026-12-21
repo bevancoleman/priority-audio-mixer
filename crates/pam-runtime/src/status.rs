@@ -18,6 +18,31 @@ pub struct AppStatus {
     pub speaking: bool,
     /// Where ducking has it, as a share of its own volume: 1.0 is untouched.
     pub gain: f32,
+    /// The icon name one of its streams reported, if any.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// The app is running, even if it has no stream. The runtime only sees streams, so it
+    /// reports `streams > 0` here and the daemon adds the programs it finds running.
+    #[serde(default)]
+    pub running: bool,
+}
+
+/// Audio streams that no app in the config claims, grouped by program. The GUI offers them to
+/// be assigned a role.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OtherStream {
+    /// What identifies the program: its binary if the stream has one, else its name, lowercase.
+    pub key: String,
+    /// What to call it.
+    pub label: String,
+    /// `application.process.binary`.
+    pub binary: Option<String>,
+    /// `application.name`.
+    pub name: Option<String>,
+    /// The icon name it reported, if any.
+    pub icon: Option<String>,
+    /// How many of its streams are playing.
+    pub streams: usize,
 }
 
 /// A profile a client can switch to.
@@ -60,6 +85,9 @@ pub struct Status {
     pub priority: Vec<String>,
     /// The speech detector's settings in the profile in effect.
     pub detection: Detection,
+    /// Playing streams that match no app.
+    #[serde(default)]
+    pub others: Vec<OtherStream>,
     /// Every configured app, in config order.
     pub apps: Vec<AppStatus>,
 }

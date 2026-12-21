@@ -43,6 +43,17 @@ impl Entry {
     }
 }
 
+impl Entry {
+    /// Whether a running program with this name could be what the entry describes. Only an
+    /// entry that asks for a binary alone can say, because a name or a media title is only
+    /// known once the program has a stream.
+    fn matches_program(&self, program: &str) -> bool {
+        self.name.is_none()
+            && self.media.is_none()
+            && self.binary.as_ref().is_some_and(|b| b.is_match(program))
+    }
+}
+
 /// Result of classifying one stream.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Classification {
@@ -73,6 +84,22 @@ impl Matcher {
             })
             .collect();
         Self { apps }
+    }
+
+    /// The apps that are running as a program, judged by the process names in `programs`
+    /// (lowercase), for apps that have no stream yet. Discord, for one, opens none until a
+    /// voice channel is joined. Only match entries that name just a binary can tell.
+    #[must_use]
+    pub fn running_apps(&self, programs: &std::collections::HashSet<String>) -> Vec<String> {
+        self.apps
+            .iter()
+            .filter(|(_, entries)| {
+                entries
+                    .iter()
+                    .any(|e| programs.iter().any(|p| e.matches_program(p)))
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
     }
 
     /// Find the owner of a stream. One stream belongs to at most one app, the first in the list.
@@ -130,7 +157,27 @@ duck = { chat = 0.5, game = 0.5, media = 0.5 }
             binary: binary.map(Into::into),
             name: name.map(Into::into),
             media: media.map(Into::into),
+            ..StreamProps::default()
         }
+    }
+
+    #[test]
+    fn an_app_is_running_when_a_program_matches_a_binary_only_entry() {
+        let m = Matcher::new(&config());
+        let programs = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+        assert_eq!(
+            m.running_apps(&programs(&["discord", "bash"])),
+            ["discord", "browser"]
+        );
+        // Matching is by regex on the program name, like on a stream's binary.
+        assert_eq!(m.running_apps(&programs(&["mumble"])), ["mumble"]);
+        // `firefox` is only claimed together with a media title, which a program name cannot
+        // give, and WEBRTC VoiceEngine is a stream name, so neither says anything here.
+        assert_eq!(
+            m.running_apps(&programs(&["firefox", "webrtc voiceengine"]))
+                .len(),
+            0
+        );
     }
 
     #[test]

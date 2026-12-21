@@ -37,6 +37,15 @@ pub enum Request {
     SetPriority(String, Vec<String>, oneshot::Sender<Result<(), String>>),
     /// Set the chat a profile talks to by default: profile, chat id.
     SetDefaultTarget(String, String, oneshot::Sender<Result<(), String>>),
+    /// Add an app: label, role (`chat`, `game` or `media`), program binary and stream name (either
+    /// may be empty). Replies with its id.
+    AddApp(
+        String,
+        String,
+        String,
+        String,
+        oneshot::Sender<Result<String, String>>,
+    ),
     /// Pause or resume ducking.
     SetPaused(bool, oneshot::Sender<()>),
     /// The findings of the setup checks, as JSON.
@@ -242,6 +251,21 @@ impl Control {
     /// Set the chat the microphone goes to by default in a profile.
     async fn set_default_target(&self, profile: String, chat: String) -> fdo::Result<()> {
         self.ask(|r| Request::SetDefaultTarget(profile, chat, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Add an app that no rule claims yet, recognised by its exact program `binary` or, if that
+    /// is empty, its stream `name`. `role` is `chat`, `game` or `media`. A chat joins the end of
+    /// every profile's priority list. Returns the new app's id.
+    async fn add_app(
+        &self,
+        label: String,
+        role: String,
+        binary: String,
+        name: String,
+    ) -> fdo::Result<String> {
+        self.ask(|r| Request::AddApp(label, role, binary, name, r))
             .await?
             .map_err(fdo::Error::InvalidArgs)
     }
