@@ -623,7 +623,11 @@ Kirigami.ScrollablePage {
                                 visible: app !== undefined
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
+                                // Exactly this tall, so the grid cannot stretch it.
                                 Layout.preferredHeight: Kirigami.Units.gridUnit * 2.6
+                                Layout.minimumHeight: Kirigami.Units.gridUnit * 2.6
+                                Layout.maximumHeight: Kirigami.Units.gridUnit * 2.6
+                                Layout.alignment: Qt.AlignTop
                                 radius: Kirigami.Units.cornerRadius
                                 Kirigami.Theme.colorSet: Kirigami.Theme.View
                                 Kirigami.Theme.inherit: false
@@ -636,6 +640,7 @@ Kirigami.ScrollablePage {
                                     anchors.margins: Kirigami.Units.smallSpacing * 2
                                     spacing: Kirigami.Units.smallSpacing * 2
                                     Kirigami.Icon {
+                                        Layout.alignment: Qt.AlignVCenter
                                         source: small.app && small.app.icon ? small.app.icon : (small.app ? page.icon(small.app) : "")
                                         fallback: small.app ? page.icon(small.app) : "audio-card"
                                         implicitWidth: Kirigami.Units.iconSizes.smallMedium
@@ -645,10 +650,18 @@ Kirigami.ScrollablePage {
                                         text: small.app ? small.app.label : ""
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        verticalAlignment: Text.AlignVCenter
                                     }
                                     QQC2.ToolButton {
-                                        text: "⋮"
+                                        Layout.alignment: Qt.AlignVCenter
+                                        // The KDE style pads and insets buttons unevenly; centre the glyph exactly.
                                         padding: 0
+                                        topPadding: 0
+                                        bottomPadding: 0
+                                        topInset: 0
+                                        bottomInset: 0
+                                        text: "⋮"
                                         Layout.preferredHeight: Kirigami.Units.gridUnit * 2
                                         Layout.preferredWidth: Layout.preferredHeight
                                         onClicked: smallMenu.popup()
