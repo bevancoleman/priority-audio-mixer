@@ -287,3 +287,25 @@ can be made right.
 
 Run the daemon with `RUST_LOG=debug`, reproduce it, and paste the lines around it along with
 `pactl list sink-inputs` and `pactl list source-outputs` taken at that moment.
+
+## Automated coverage, and what it cannot reach
+
+Measured with `cargo llvm-cov --workspace --summary-only --show-missing-lines` (CI runs it as a
+report, not a gate). About 84% of lines are covered. Nearly everything with logic in it is above
+95%: the engine, the config edits and checks, the runtime, and the daemon's own state machine.
+What is left is code that only does something against a real machine:
+
+| Gap | Why a unit test cannot reach it | What would |
+|---|---|---|
+| `pam-pulse` (`lib.rs`, `monitor.rs`) | Talks to PipeWire through pipewire-pulse | The existing `--ignored` live tests, run in a CI job with a headless PipeWire (`pipewire`, `pipewire-pulse`, `wireplumber` started in the job). Needs adding: microphone peak watching and muting a source output, which have no live test |
+| `pamd/main.rs` | The event loop: signals, timers, the real graph, the bus name | The `--ignored` end-to-end test, extended to start the real binary, pause it over D-Bus, restart it and check it stays paused, and to check a shutdown signal restores volumes |
+| `pamctl` command handlers | Each one calls the daemon over D-Bus | A test that starts `pamd` on a private bus and runs the `pamctl` binary against it (`pause`, `resume`, `status`, `profile`, `hotkeys`, `check`) |
+| Hotkey backends (`portal.rs`, `evdev_backend.rs`) | The desktop portal and `/dev/input` | Not automatable in CI. The portal needs a Plasma session and a person pressing keys (T106, T108); evdev needs a virtual device (`uinput`), which is possible on a developer machine only |
+| `pam-gui` | A separate workspace with no coverage run, so its Rust (`worker.rs`, `backend.rs`, `tune.rs`, `launch.rs`, `instance.rs`) and its QML are unmeasured | Add `cargo llvm-cov` to the GUI's CI job; a worker test against a fake daemon on a private bus; the offscreen page gate already catches QML load errors |
+| Tray, raising the window, warning sound on speakers | Needs a real desktop and ears | T110–T113, T116, T121, T123 above |
+| `pamd/detect.rs` live tests | Need `gamemoderun` and `gamescope` | Already written and `--ignored`; run them by hand before a release |
+
+Already covered end to end: every D-Bus method on a private bus (`pamd/src/dbus.rs` tests), the
+whole config-editing surface, the saved pause state surviving a restart, the warning tone
+reaching a player process (a stand-in `paplay`), and random event sequences against the fake
+graph (`pam-runtime/src/proptests.rs`).

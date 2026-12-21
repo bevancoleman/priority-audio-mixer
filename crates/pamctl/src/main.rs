@@ -1117,6 +1117,211 @@ mod tests {
         }
     }
 
+    fn hotkey(id: &str, trigger: &str, kind: &str, backend: &str) -> pam_runtime::HotkeyStatus {
+        pam_runtime::HotkeyStatus {
+            id: id.into(),
+            label: id.into(),
+            trigger: trigger.into(),
+            mode: "hold".into(),
+            kind: kind.into(),
+            target: "mumble".into(),
+            active: false,
+            rpc: true,
+            backend: backend.into(),
+            bound: String::new(),
+            fired: false,
+        }
+    }
+
+    #[test]
+    fn the_hotkey_table_says_what_each_key_does_and_how_it_is_registered() {
+        let mut s = status();
+        assert_eq!(render_hotkeys(&s), "no hotkeys\n");
+        let mut moved = hotkey("talk", "F9", "talk-to", "portal");
+        moved.bound = "F10".into();
+        moved.fired = true;
+        s.hotkeys = vec![
+            moved,
+            hotkey("quiet", "", "mute-all", "unbound"),
+            hotkey("night", "F5", "profile", "evdev"),
+            hotkey("same", "F6", "talk-to", "portal"),
+        ];
+        let text = render_hotkeys(&s);
+        assert!(text.contains("talk to mumble"), "{text}");
+        assert!(text.contains("mute all"), "{text}");
+        assert!(text.contains("profile mumble"), "{text}");
+        assert!(text.contains("portal, bound to F10, seen"), "{text}");
+        let quiet = text.lines().find(|l| l.starts_with("quiet")).unwrap();
+        assert!(
+            quiet.contains(" - "),
+            "an unbound key shows a dash: {quiet}"
+        );
+        let same = text.lines().find(|l| l.starts_with("same")).unwrap();
+        assert!(!same.contains("bound to"), "{same}");
+    }
+
+    #[test]
+    fn a_hotkey_form_takes_what_was_given_then_what_it_had_then_a_default() {
+        let none = || HotkeyFields {
+            label: None,
+            key: None,
+            mode: None,
+            kind: None,
+            target: None,
+            rpc: None,
+        };
+        let blank: serde_json::Value =
+            serde_json::from_str(&hotkey_form(none(), Some("Named".into()), None)).unwrap();
+        assert_eq!(blank["label"], "Named");
+        assert_eq!(blank["mode"], "hold");
+        assert_eq!(blank["kind"], "talk-to");
+        assert_eq!(blank["rpc"], true);
+        let current = hotkey("talk", "F9", "profile", "evdev");
+        let kept: serde_json::Value =
+            serde_json::from_str(&hotkey_form(none(), None, Some(&current))).unwrap();
+        assert_eq!(kept["trigger"], "F9");
+        assert_eq!(kept["kind"], "profile");
+        assert_eq!(kept["target"], "mumble");
+        let changed: serde_json::Value = serde_json::from_str(&hotkey_form(
+            HotkeyFields {
+                label: Some("New".into()),
+                key: Some("F1".into()),
+                mode: Some("toggle".into()),
+                rpc: Some(false),
+                ..none()
+            },
+            None,
+            Some(&current),
+        ))
+        .unwrap();
+        assert_eq!(changed["label"], "New");
+        assert_eq!(changed["trigger"], "F1");
+        assert_eq!(changed["mode"], "toggle");
+        assert_eq!(changed["rpc"], false);
+    }
+
+    #[test]
+    fn a_log_line_shows_the_time_of_day_in_utc() {
+        let line = LogLine {
+            seq: 1,
+            // 1970-01-02 03:04:05 UTC.
+            time_ms: (86_400 + 3 * 3600 + 4 * 60 + 5) * 1000,
+            level: "WARN".into(),
+            text: "something".into(),
+        };
+        assert_eq!(render_log_line(&line), "03:04:05 WARN  something");
+    }
+
+    #[test]
+    fn errors_from_the_daemon_are_turned_into_plain_advice() {
+        assert_eq!(
+            explain_text("org.freedesktop.DBus.Error.ServiceUnknown: nobody"),
+            "pamd is not running. Start it with `pamd`."
+        );
+        assert_eq!(
+            explain_text("org.freedesktop.DBus.Error.InvalidArgs: no profile `x`"),
+            "no profile `x`"
+        );
+        assert_eq!(explain_text("something else"), "something else");
+    }
+
+    #[test]
+    fn the_check_report_puts_problems_first_and_says_how_to_fix_each() {
+        let finding = |id: &str, severity, fix| Finding {
+            id: id.into(),
+            severity,
+            title: format!("title {id}"),
+            cause: format!("cause {id}"),
+            fix,
+            subject: None,
+        };
+        let findings = vec![
+            finding("S1", Severity::Ok, None),
+            finding(
+                "S2",
+                Severity::Error,
+                Some(Fix::StartUnits(vec!["a".into(), "b".into()])),
+            ),
+            finding(
+                "S3",
+                Severity::Warn,
+                Some(Fix::Instructions("do this".into())),
+            ),
+            finding("S4", Severity::Warn, Some(Fix::RestoreNow)),
+            finding("S5", Severity::Warn, Some(Fix::Unmute("mumble".into()))),
+            finding("S6", Severity::Info, Some(Fix::Open("sound".into()))),
+        ];
+        let text = render_findings(&findings);
+        let at = |needle: &str| {
+            text.find(needle)
+                .unwrap_or_else(|| panic!("{needle} in {text}"))
+        };
+        assert!(at("S2") < at("S3") && at("S3") < at("S1"), "{text}");
+        assert!(text.contains("fix: systemctl --user start a b"), "{text}");
+        assert!(text.contains("fix: do this"), "{text}");
+        assert!(
+            text.contains("fix: pamctl pause, then pamctl resume"),
+            "{text}"
+        );
+        assert!(text.contains("fix: pamctl unmute mumble"), "{text}");
+        assert!(text.contains("Something is not working."), "{text}");
+        assert!(
+            !text.contains("cause S1"),
+            "what is fine is not explained: {text}"
+        );
+        assert!(render_findings(&findings[..1]).contains("Nothing needs fixing."));
+        assert!(render_findings(&findings[2..3]).contains("Some things may not work."));
+    }
+
+    #[test]
+    fn the_level_meter_draws_the_level_and_both_thresholds() {
+        let detection = Detection {
+            start: 0.2,
+            keep: 0.1,
+            min_ms: 300,
+            hold_ms: 800,
+        };
+        let quiet = meter(0.0, &detection);
+        assert_eq!(quiet.chars().count(), METER_WIDTH as usize);
+        assert_eq!(quiet.matches('|').count(), 1);
+        assert_eq!(quiet.matches(':').count(), 1);
+        assert_eq!(quiet.matches('#').count(), 0);
+        let loud = meter(0.4, &detection);
+        assert!(loud.matches('#').count() > 20, "{loud}");
+        // Off the end of the scale is clamped, not a panic.
+        assert_eq!(meter(9.0, &detection).chars().count(), METER_WIDTH as usize);
+        assert_eq!(meter(-1.0, &detection).matches('#').count(), 0);
+    }
+
+    #[test]
+    fn the_levels_frame_says_when_a_chat_is_over_a_threshold() {
+        let detection = Detection {
+            start: 0.2,
+            keep: 0.1,
+            min_ms: 300,
+            hold_ms: 800,
+        };
+        let text = render_levels(
+            &[
+                ("mumble".into(), 0.3),
+                ("discord".into(), 0.15),
+                ("x".into(), 0.0),
+            ],
+            &detection,
+        );
+        let line = |id: &str| text.lines().find(|l| l.starts_with(id)).unwrap().to_owned();
+        assert!(line("mumble").ends_with("over start"), "{text}");
+        assert!(line("discord").ends_with("over hold"), "{text}");
+        assert!(line("x").ends_with("0.000"), "{text}");
+        assert_eq!(render_levels(&[], &detection), "");
+    }
+
+    #[test]
+    fn a_gain_is_shown_as_a_whole_percent() {
+        assert_eq!(percent(0.35), "35%");
+        assert_eq!(percent(1.0), "100%");
+    }
+
     #[test]
     fn the_microphone_line_says_where_the_sound_really_goes_and_why_it_is_not_the_target() {
         let mut s = status();

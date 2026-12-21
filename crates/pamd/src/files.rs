@@ -12,9 +12,19 @@ use pam_runtime::State;
 const DIR: &str = "priority-audio-mixer";
 
 fn home_dir(var: &str, fallback: &str) -> Option<PathBuf> {
-    match std::env::var_os(var) {
+    resolve_dir(std::env::var_os(var), std::env::var_os("HOME"), fallback)
+}
+
+/// The directory a setting names, else `fallback` under the home directory. An empty setting
+/// counts as not set, as the XDG rules say.
+fn resolve_dir(
+    setting: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+    fallback: &str,
+) -> Option<PathBuf> {
+    match setting {
         Some(v) if !v.is_empty() => Some(PathBuf::from(v)),
-        _ => std::env::var_os("HOME").map(|h| PathBuf::from(h).join(fallback)),
+        _ => home.map(|h| PathBuf::from(h).join(fallback)),
     }
 }
 
@@ -120,7 +130,64 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+
     use super::*;
+
+    #[allow(clippy::unnecessary_wraps)] // the shape `resolve_dir` takes
+    fn os(s: &str) -> Option<OsString> {
+        Some(OsString::from(s))
+    }
+
+    #[test]
+    fn a_directory_setting_wins_then_home_then_nothing() {
+        assert_eq!(
+            resolve_dir(os("/x"), os("/home/me"), ".config"),
+            Some(PathBuf::from("/x"))
+        );
+        assert_eq!(
+            resolve_dir(None, os("/home/me"), ".config"),
+            Some(PathBuf::from("/home/me/.config"))
+        );
+        assert_eq!(
+            resolve_dir(os(""), os("/home/me"), ".local/state"),
+            Some(PathBuf::from("/home/me/.local/state")),
+            "an empty setting is no setting"
+        );
+        assert_eq!(resolve_dir(None, None, ".config"), None);
+    }
+
+    #[test]
+    fn the_default_paths_end_in_the_apps_own_directory() {
+        // Whatever the environment is, if there is a home at all the names are fixed.
+        if let Some(p) = default_config_path() {
+            assert!(p.ends_with("priority-audio-mixer/config.toml"), "{p:?}");
+        }
+        if let Some(p) = default_state_path() {
+            assert!(p.ends_with("priority-audio-mixer/state.json"), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn every_problem_in_a_config_is_returned_one_per_line() {
+        let two = DEFAULT_TOML
+            .replace(
+                "default_target = \"discord\"",
+                "default_target = \"nobody\"",
+            )
+            .replace("active_profile = \"ops\"", "active_profile = \"nope\"");
+        let err = parse_config(&two).unwrap_err();
+        assert!(err.lines().count() >= 2, "{err}");
+        assert!(parse_config("not toml at all [").is_err());
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_read_is_an_error_naming_the_file() {
+        // A directory where the file should be: it exists, but cannot be read as text.
+        let d = dir("unreadable");
+        let err = load_config(Some(&d)).unwrap_err();
+        assert!(err.contains(&d.display().to_string()), "{err}");
+    }
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("pamd-test-{name}-{}", std::process::id()));
