@@ -11,6 +11,7 @@ fn main() {
                 "qml/SpeechPage.qml",
                 "qml/DuckingPage.qml",
                 "qml/HotkeysPage.qml",
+                "qml/SetupPage.qml",
             ])
             .qml_file(QmlFile::from("qml/Format.qml").singleton(true)),
     )

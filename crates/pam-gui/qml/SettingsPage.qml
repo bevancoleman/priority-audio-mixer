@@ -14,6 +14,12 @@ Kirigami.ScrollablePage {
         ? applicationWindow().status.ignored : []
 
     Kirigami.FormLayout {
+        QQC2.Button {
+            Kirigami.FormData.label: "First-time setup:"
+            text: "Run the setup again"
+            icon.name: "tools-wizard"
+            onClicked: applicationWindow().showSetup()
+        }
         QQC2.Switch {
             Kirigami.FormData.label: "Closing the window:"
             text: "Keep running in the tray"
