@@ -72,6 +72,20 @@ Kirigami.ScrollablePage {
     }
 
     // Move a chat to a new place in the voice order.
+    // `--selftest-persist` makes the calls a person makes with the mouse: move the first chat
+    // down one place (what a drag or "Move down" does) and pick the other profile in the box.
+    // The tests then restart the daemon and look at what came back.
+    Timer {
+        running: Qt.application.arguments.indexOf("--selftest-persist") >= 0
+        interval: 2000
+        onTriggered: {
+            page.moveChat(page.chatIds[0], 1)
+            const other = page.status.profiles.find(p => p.id !== page.status.profile)
+            if (other) page.backend.setProfile(other.id)
+            console.log("selftest-persist: moved, and chose " + (other ? other.id : "nothing"))
+        }
+    }
+
     function moveChat(id, to) {
         const order = chatIds.slice()
         const from = order.indexOf(id)

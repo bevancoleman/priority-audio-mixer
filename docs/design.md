@@ -633,9 +633,10 @@ Bus name `io.github.bevancoleman.PriorityAudioMixer1` on the session bus. Object
 | `RemoveApp` | `s id` | none | Delete an app |
 | `MoveApp` | `s id, s role, i position` | none | Drag and drop between lanes |
 | `SetDefaultChat` | `s id` | none | Which chat receives voice by default |
-| `SetHotkey` | `s id, a{sv} fields` | none | Create or change a hotkey: target, mode, rpc flag, ducking flags, optional profile |
+| `AddHotkey` | `s form_json` | `s id` | Create a hotkey. The form is `{label, mode, trigger, kind, target, rpc}`; the id is made from the label. An empty `trigger` leaves it unbound |
+| `EditHotkey` | `s id, s form_json` | none | Change a hotkey (same form). Refused for an unknown id or a key the daemon cannot parse. The keys are registered again at once |
 | `RemoveHotkey` | `s id` | none | Delete a hotkey |
-| `RebindHotkey` | `s id` | none | Open the portal’s chooser |
+| `RebindHotkey` | `s id` | none | Open the portal’s chooser (not built: the window opens Plasma's shortcut settings instead) |
 | `SetProfile` | `s name` | none | Switch the active profile |
 | `SetProfileField` | `s profile, s key, v value` | none | Change a duck depth, fade time or speech threshold (`speech_start`, `speech_keep`, `speech_min_ms`) |
 | `WatchLevels` | `b on` | none | Start or stop the `Levels` signal; the daemon only measures for the GUI while it is on |

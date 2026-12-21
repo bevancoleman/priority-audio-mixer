@@ -53,6 +53,8 @@ pub struct Daemon<G: Graph> {
     muted_mics: Vec<String>,
     /// The setup checks should run now: something time-based changed what they would find.
     checks_due: bool,
+    /// The hotkeys changed, so the backends must be registered again.
+    hotkeys_due: bool,
     /// Whether there is a microphone at all, as of the last look.
     microphone: Option<bool>,
     /// Where the microphone was meant to go at the last look, to notice when that changes.
@@ -115,6 +117,7 @@ impl<G: Graph> Daemon<G> {
             mic_polled_at: 0,
             muted_mics: Vec::new(),
             checks_due: false,
+            hotkeys_due: false,
             microphone: None,
             last_target: None,
             cue_due: None,
@@ -141,6 +144,34 @@ impl<G: Graph> Daemon<G> {
             .apps
             .iter()
             .any(|a| a.id == chat && a.talk_control.contains(&TalkControl::MumbleRpc))
+    }
+
+    /// Say how each hotkey is registered, what the portal bound, and whether it has fired.
+    fn describe_hotkeys(&self, status: &mut pam_runtime::Status) {
+        let started = self
+            .registration
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for hotkey in &mut status.hotkeys {
+            hotkey.fired = self.press_seen.contains(&hotkey.id);
+            let backend = if hotkey.trigger.trim().is_empty() {
+                "unbound"
+            } else if pam_hotkeys::Chord::parse(&hotkey.trigger).is_err() {
+                "invalid"
+            } else if let Some(s) = started.as_ref() {
+                if let Some(bound) = s.portal.iter().find(|b| b.id == hotkey.id) {
+                    hotkey.bound.clone_from(&bound.trigger);
+                    "portal"
+                } else if s.evdev.contains(&hotkey.id) {
+                    "evdev"
+                } else {
+                    "none"
+                }
+            } else {
+                "pending"
+            };
+            backend.clone_into(&mut hotkey.backend);
+        }
     }
 
     /// The snapshot the setup checks run on.
@@ -338,10 +369,33 @@ impl<G: Graph> Daemon<G> {
         let config = files::parse_config(&text)?;
         files::write_atomic(&path, text.as_bytes())
             .map_err(|e| format!("{}: {e}", path.display()))?;
-        self.runtime.set_config(&config, now_ms);
-        self.config = config;
+        self.adopt(config, now_ms);
         self.save();
         Ok(())
+    }
+
+    /// Switch to `config`, and note if the hotkeys need registering again.
+    fn adopt(&mut self, config: Config, now_ms: u64) {
+        if config.hotkeys != self.config.hotkeys {
+            self.hotkeys_due = true;
+        }
+        self.runtime.set_config(&config, now_ms);
+        self.config = config;
+    }
+
+    /// Whether the hotkeys changed since the last call: stop the old backends and register the
+    /// new plan. Anything held is let go first, so a key that was down does not stay down.
+    pub fn take_hotkey_plan(&mut self) -> Option<pam_hotkeys::Plan> {
+        if !std::mem::take(&mut self.hotkeys_due) {
+            return None;
+        }
+        let ids: Vec<String> = self.config.hotkeys.iter().map(|h| h.id.clone()).collect();
+        for id in ids {
+            self.runtime.hotkey_released(&id);
+        }
+        self.press_seen.clear();
+        self.release_seen.clear();
+        Some(pam_hotkeys::plan(&self.config))
     }
 
     /// Process events and time. Call about 20 times a second.
@@ -396,11 +450,7 @@ impl<G: Graph> Daemon<G> {
         if config == self.config {
             return;
         }
-        if config.hotkeys != self.config.hotkeys {
-            tracing::warn!("hotkey changes take effect after a restart");
-        }
-        self.runtime.set_config(&config, now_ms);
-        self.config = config;
+        self.adopt(config, now_ms);
         self.save();
         tracing::info!("config reloaded");
     }
@@ -421,6 +471,7 @@ impl<G: Graph> Daemon<G> {
                     .or_else(|| self.app_icons.get(&app.id).cloned());
             }
         }
+        self.describe_hotkeys(&mut status);
         for other in &mut status.others {
             if let Some(found) = self.detections.get(&other.key) {
                 other.suggested_role = found.role.map(str::to_owned);
@@ -627,6 +678,68 @@ impl<G: Graph> Daemon<G> {
 
     /// Answer a client's call.
     #[allow(clippy::too_many_lines)] // one arm per request: a dispatcher, not logic
+    /// The requests that add, change or remove a hotkey. Anything else is handed back.
+    fn hotkey_request(&mut self, request: Request, now_ms: u64) -> Option<Request> {
+        match request {
+            Request::EditHotkey(id, form, reply) => {
+                let result = self.change_hotkey(&form, now_ms, |text, change| {
+                    pam_config::edit::edit_hotkey(text, &id, change).map(|t| (t, id.clone()))
+                });
+                log_hotkey_change("changed", &id, &result);
+                let _ = reply.send(result.map(|_| ()));
+            }
+            Request::AddHotkey(form, reply) => {
+                let result = self.change_hotkey(&form, now_ms, pam_config::edit::add_hotkey);
+                if let Ok(id) = &result {
+                    tracing::info!("hotkey `{id}` added");
+                }
+                let _ = reply.send(result);
+            }
+            Request::RemoveHotkey(id, reply) => {
+                let result = self
+                    .edit_config(now_ms, |text| pam_config::edit::delete_hotkey(text, &id))
+                    .inspect(|()| tracing::info!("hotkey `{id}` removed"));
+                let _ = reply.send(result);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// Read a hotkey's fields, check its key is one we know, and write the change. `change`
+    /// returns the new text and the hotkey's id.
+    fn change_hotkey(
+        &mut self,
+        form: &str,
+        now_ms: u64,
+        change: impl FnOnce(
+            &str,
+            &pam_config::edit::HotkeyChange<'_>,
+        ) -> Result<(String, String), pam_config::edit::EditError>,
+    ) -> Result<String, String> {
+        let form: HotkeyForm =
+            serde_json::from_str(form).map_err(|e| format!("not a hotkey description: {e}"))?;
+        let trigger = form.trigger.trim();
+        if !trigger.is_empty() {
+            pam_hotkeys::Chord::parse(trigger).map_err(|e| e.to_string())?;
+        }
+        let change_fields = pam_config::edit::HotkeyChange {
+            label: &form.label,
+            mode: &form.mode,
+            trigger,
+            kind: &form.kind,
+            target: &form.target,
+            rpc: form.rpc,
+        };
+        let mut id = String::new();
+        self.edit_config(now_ms, |text| {
+            let (text, found) = change(text, &change_fields)?;
+            id = found;
+            Ok(text)
+        })?;
+        Ok(id)
+    }
+
     /// The requests that switch, add, change or remove a profile. Anything else is handed back.
     fn profile_request(&mut self, request: Request, now_ms: u64) -> Option<Request> {
         match request {
@@ -825,6 +938,9 @@ impl<G: Graph> Daemon<G> {
         let Some(request) = self.profile_request(request, now_ms) else {
             return;
         };
+        let Some(request) = self.hotkey_request(request, now_ms) else {
+            return;
+        };
         match request {
             // Answered by the three methods above.
             Request::SetPriority(..)
@@ -840,7 +956,10 @@ impl<G: Graph> Daemon<G> {
             | Request::AddProfile(..)
             | Request::CloneProfile(..)
             | Request::RenameProfile(..)
-            | Request::DeleteProfile(..) => {}
+            | Request::DeleteProfile(..)
+            | Request::EditHotkey(..)
+            | Request::AddHotkey(..)
+            | Request::RemoveHotkey(..) => {}
             Request::GetState(reply) => {
                 let text = serde_json::to_string(&self.status(now_ms)).unwrap_or_default();
                 let _ = reply.send(text);
@@ -975,6 +1094,27 @@ fn log_finding(f: &Finding) {
 #[cfg(test)]
 pub fn snapshot<G: Graph>(d: &Daemon<G>) -> pam_runtime::State {
     d.runtime.snapshot()
+}
+
+/// A hotkey's fields as the window sends them.
+#[derive(Debug, serde::Deserialize)]
+struct HotkeyForm {
+    label: String,
+    mode: String,
+    #[serde(default)]
+    trigger: String,
+    kind: String,
+    #[serde(default)]
+    target: String,
+    #[serde(default)]
+    rpc: bool,
+}
+
+fn log_hotkey_change<T>(what: &str, which: &str, result: &Result<T, String>) {
+    match result {
+        Ok(_) => tracing::info!("hotkey `{which}` {what}"),
+        Err(e) => tracing::warn!("hotkey `{which}` not {what}: {e}"),
+    }
 }
 
 fn log_profile_change<T>(what: &str, which: &str, result: &Result<T, String>) {
@@ -1694,6 +1834,186 @@ mod tests {
         );
     }
 
+    /// A daemon started the way `pamd` starts: from whatever is in the config file.
+    fn restarted(file: &Path) -> Daemon<FakeGraph> {
+        let config = files::parse_config(&std::fs::read_to_string(file).unwrap()).unwrap();
+        Daemon::new(FakeGraph::new(), config, None).with_config_path(Some(file.to_owned()))
+    }
+
+    #[test]
+    fn the_profile_and_the_priority_order_are_the_same_after_a_restart() {
+        let (mut d, file) = saved_rig("restart");
+        assert_eq!(d.status(0).profile, "ops");
+        assert_eq!(d.status(0).priority, ["mumble", "discord"]);
+
+        // What the window does when a profile is picked, and when a chat is moved.
+        assert!(ask(&mut d, |r| Request::SetProfile("casual".into(), r)));
+        let order = vec!["discord".to_owned(), "mumble".to_owned()];
+        ask(&mut d, |r| {
+            Request::SetPriority("casual".into(), order.clone(), r)
+        })
+        .unwrap();
+        ask(&mut d, |r| {
+            Request::SetDefaultTarget("casual".into(), "mumble".into(), r)
+        })
+        .unwrap();
+        ask(&mut d, |r| {
+            Request::SetProfileField("casual".into(), "duck.game".into(), "0.25".into(), r)
+        })
+        .unwrap();
+        drop(d);
+
+        let d = restarted(&file);
+        let s = d.status(0);
+        assert_eq!(s.profile, "casual", "the profile picked is the one in use");
+        assert_eq!(s.priority, order, "the order the chats were moved to");
+        assert_eq!(s.talk_target, "mumble");
+        assert!((s.ducking.game - 0.25).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn another_profiles_order_is_kept_apart_from_the_one_in_use() {
+        let (mut d, file) = saved_rig("restart-other");
+        let order = vec!["discord".to_owned(), "mumble".to_owned()];
+        ask(&mut d, |r| {
+            Request::SetPriority("ops".into(), order.clone(), r)
+        })
+        .unwrap();
+        drop(d);
+        let d = restarted(&file);
+        let cfg = files::parse_config(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            cfg.profiles
+                .iter()
+                .find(|p| p.id == "ops")
+                .unwrap()
+                .priority,
+            order
+        );
+        let original = files::parse_config(pam_config::DEFAULT_TOML).unwrap();
+        let casual = |c: &Config| {
+            c.profiles
+                .iter()
+                .find(|p| p.id == "casual")
+                .unwrap()
+                .priority
+                .clone()
+        };
+        assert_eq!(casual(&cfg), casual(&original), "casual was not touched");
+        assert_eq!(d.status(0).priority, order);
+    }
+
+    fn form(label: &str, trigger: &str, kind: &str, target: &str) -> String {
+        serde_json::json!({
+            "label": label, "mode": "hold", "trigger": trigger,
+            "kind": kind, "target": target, "rpc": true,
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn editing_a_hotkey_saves_it_and_asks_for_the_keys_to_be_registered_again() {
+        let (mut d, file) = saved_rig("hotkey-edit");
+        assert!(d.take_hotkey_plan().is_none(), "nothing changed yet");
+        d.press_seen.insert("talk-mumble".into());
+
+        ask(&mut d, |r| {
+            Request::EditHotkey(
+                "talk-mumble".into(),
+                form("Talk to Discord", "Ctrl+F9", "talk-to", "discord"),
+                r,
+            )
+        })
+        .unwrap();
+        let c = files::parse_config(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let h = c.hotkeys.iter().find(|h| h.id == "talk-mumble").unwrap();
+        assert_eq!(
+            (h.label.as_str(), h.trigger.as_str()),
+            ("Talk to Discord", "Ctrl+F9")
+        );
+
+        let plan = d
+            .take_hotkey_plan()
+            .expect("the keys must be registered again");
+        assert!(
+            plan.hotkeys
+                .iter()
+                .any(|p| p.id == "talk-mumble" && p.trigger == "Ctrl+F9")
+        );
+        assert!(d.take_hotkey_plan().is_none(), "once");
+        assert!(d.press_seen.is_empty(), "a new key has not been proven yet");
+
+        // A change that is not about hotkeys does not touch them.
+        ask(&mut d, |r| {
+            Request::SetCues("volume".into(), "0.5".into(), r)
+        })
+        .unwrap();
+        assert!(d.take_hotkey_plan().is_none());
+    }
+
+    #[test]
+    fn a_key_that_is_not_a_key_and_a_hotkey_that_is_not_there_are_refused_and_change_nothing() {
+        let (mut d, file) = saved_rig("hotkey-refuse");
+        let before = std::fs::read(&file).unwrap();
+        for (id, f) in [
+            (
+                "talk-mumble",
+                form("x", "Hyper+Banana", "talk-to", "discord"),
+            ),
+            ("nope", form("x", "F9", "talk-to", "discord")),
+            ("talk-mumble", form("x", "F9", "talk-to", "ghost")),
+            ("talk-mumble", "not json".to_owned()),
+        ] {
+            assert!(
+                ask(&mut d, |r| Request::EditHotkey(id.into(), f.clone(), r)).is_err(),
+                "{id} {f}"
+            );
+        }
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        assert!(d.take_hotkey_plan().is_none());
+    }
+
+    #[test]
+    fn hotkeys_are_added_and_removed_and_a_key_may_be_left_unbound() {
+        let (mut d, file) = saved_rig("hotkey-add");
+        let id = ask(&mut d, |r| {
+            Request::AddHotkey(form("Talk to Discord", "", "talk-to", "discord"), r)
+        })
+        .unwrap();
+        assert_eq!(id, "talk-to-discord");
+        assert!(d.take_hotkey_plan().unwrap().unbound.contains(&id));
+        let c = files::parse_config(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(c.hotkeys.len(), 4);
+
+        ask(&mut d, |r| Request::RemoveHotkey(id.clone(), r)).unwrap();
+        assert!(d.take_hotkey_plan().is_some());
+        assert!(ask(&mut d, |r| Request::RemoveHotkey(id.clone(), r)).is_err());
+    }
+
+    #[test]
+    fn the_status_says_how_each_hotkey_is_registered() {
+        let (mut d, _file) = saved_rig("hotkey-status");
+        let backends = |d: &Daemon<FakeGraph>| -> Vec<(String, String, String)> {
+            d.status(0)
+                .hotkeys
+                .iter()
+                .map(|h| (h.id.clone(), h.backend.clone(), h.bound.clone()))
+                .collect()
+        };
+        assert_eq!(backends(&d)[0].1, "pending", "not registered yet");
+        registered(&d, &[("talk-mumble", "F9 (Plasma)")], &["whisper-mumble"]);
+        let b = backends(&d);
+        assert_eq!(
+            b[0],
+            ("talk-mumble".into(), "portal".into(), "F9 (Plasma)".into())
+        );
+        assert_eq!(b[1].1, "evdev");
+        assert_eq!(b[2].1, "unbound", "the casual-mode key has no key yet");
+        assert!(!d.status(0).hotkeys[0].fired);
+        d.press_seen.insert("talk-mumble".into());
+        assert!(d.status(0).hotkeys[0].fired);
+    }
+
     #[test]
     fn no_microphone_at_all_is_reported_as_s13() {
         let mut d = Daemon::new(FakeGraph::new(), config(), None);
@@ -1893,17 +2213,16 @@ mod tests {
     /// The default config's hotkeys: `talk-mumble` (F9, portal) and `whisper-mumble` (F10,
     /// evdev).
     fn registered(d: &Daemon<FakeGraph>, portal: &[(&str, &str)], evdev: &[&str]) {
-        *d.registration.lock().unwrap() = Some(pam_hotkeys::Started {
-            portal: portal
-                .iter()
-                .map(|(id, trigger)| pam_hotkeys::Bound {
-                    id: (*id).into(),
-                    trigger: (*trigger).into(),
-                })
-                .collect(),
-            evdev: evdev.iter().map(|s| (*s).to_owned()).collect(),
-            portal_error: None,
-        });
+        let mut started = pam_hotkeys::Started::default();
+        started.portal = portal
+            .iter()
+            .map(|(id, trigger)| pam_hotkeys::Bound {
+                id: (*id).into(),
+                trigger: (*trigger).into(),
+            })
+            .collect();
+        started.evdev = evdev.iter().map(|s| (*s).to_owned()).collect();
+        *d.registration.lock().unwrap() = Some(started);
     }
 
     fn findings_of(d: &Daemon<FakeGraph>, programs: &[&str]) -> Vec<pam_checks::Finding> {

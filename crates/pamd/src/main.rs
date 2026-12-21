@@ -89,29 +89,9 @@ async fn main() -> std::process::ExitCode {
     // Hotkeys register in the background: the portal may wait for the user to confirm a dialog,
     // and ducking must not wait with it.
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    let plan = pam_hotkeys::plan(&config);
-    for (id, why) in &plan.invalid {
-        tracing::warn!("hotkey `{id}` ignored: {why}");
-    }
     let registration = daemon::Registration::default();
-    let shared = std::sync::Arc::clone(&registration);
-    tokio::spawn(async move {
-        let started = pam_hotkeys::start(&plan, tx).await;
-        tracing::info!(
-            portal = ?started.portal,
-            evdev = ?started.evdev,
-            keyboards = pam_hotkeys::evdev_backend::readable_keyboards(),
-            "hotkeys registered"
-        );
-        if !started.evdev.is_empty() && pam_hotkeys::evdev_backend::readable_keyboards() == 0 {
-            tracing::warn!(
-                "evdev hotkeys need read access to /dev/input: add yourself to the `input` group"
-            );
-        }
-        *shared
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(started);
-    });
+    let binder = Binder::new(tx, std::sync::Arc::clone(&registration));
+    binder.register(pam_hotkeys::plan(&config));
     // Edits to the config file apply while running. A path that does not exist yet is not
     // watched, so creating the first config needs one restart.
     let (reload_tx, reload_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -147,9 +127,74 @@ async fn main() -> std::process::ExitCode {
         },
         reload,
         publisher,
+        binder,
     )
     .await;
     std::process::ExitCode::SUCCESS
+}
+
+/// Registers hotkeys, and registers them again when they change.
+struct Binder {
+    tx: tokio::sync::mpsc::UnboundedSender<pam_hotkeys::KeyEvent>,
+    shared: daemon::Registration,
+    /// Counts registrations, so a slow one (the portal may wait for the user) that was overtaken
+    /// lets go of what it registered instead of replacing the newer one.
+    generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Binder {
+    fn new(
+        tx: tokio::sync::mpsc::UnboundedSender<pam_hotkeys::KeyEvent>,
+        shared: daemon::Registration,
+    ) -> Self {
+        Self {
+            tx,
+            shared,
+            generation: std::sync::Arc::default(),
+        }
+    }
+
+    /// Let go of the hotkeys registered so far, and register `plan` in the background: the
+    /// portal may wait for the user to confirm a dialog, and ducking must not wait with it.
+    fn register(&self, plan: pam_hotkeys::Plan) {
+        use std::sync::{PoisonError, atomic::Ordering};
+        for (id, why) in &plan.invalid {
+            tracing::warn!("hotkey `{id}` ignored: {why}");
+        }
+        let mine = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Some(mut old) = self
+            .shared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            old.stop();
+        }
+        let (tx, shared, generation) = (
+            self.tx.clone(),
+            std::sync::Arc::clone(&self.shared),
+            std::sync::Arc::clone(&self.generation),
+        );
+        tokio::spawn(async move {
+            let mut started = pam_hotkeys::start(&plan, tx).await;
+            if generation.load(Ordering::SeqCst) != mine {
+                started.stop();
+                return;
+            }
+            tracing::info!(
+                portal = ?started.portal,
+                evdev = ?started.evdev,
+                keyboards = pam_hotkeys::evdev_backend::readable_keyboards(),
+                "hotkeys registered"
+            );
+            if !started.evdev.is_empty() && pam_hotkeys::evdev_backend::readable_keyboards() == 0 {
+                tracing::warn!(
+                    "evdev hotkeys need read access to /dev/input: add yourself to the `input` group"
+                );
+            }
+            *shared.lock().unwrap_or_else(PoisonError::into_inner) = Some(started);
+        });
+    }
 }
 
 /// Everything that wakes the loop besides the clock.
@@ -164,6 +209,7 @@ async fn run<G: Graph>(
     mut ch: Channels,
     config_path: Option<PathBuf>,
     publisher: dbus::Publisher,
+    binder: Binder,
 ) {
     let (Ok(mut term), Ok(mut int)) = (
         signal(SignalKind::terminate()),
@@ -234,6 +280,10 @@ async fn run<G: Graph>(
         }
         // Clients cache properties, so tell them when one changed, whatever the cause.
         let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if let Some(plan) = daemon.take_hotkey_plan() {
+            binder.register(plan);
+            recheck = true;
+        }
         if std::mem::take(&mut recheck)
             && let Some(findings) = daemon.refresh_findings()
         {

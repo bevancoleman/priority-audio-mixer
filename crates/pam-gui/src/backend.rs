@@ -48,6 +48,27 @@ pub mod qobject {
         #[cxx_name = "setPriority"]
         fn set_priority(self: &Backend, profile: &QString, order_json: &QString);
 
+        /// Change a hotkey: its id, and its fields as a JSON object.
+        #[qinvokable]
+        #[cxx_name = "editHotkey"]
+        fn edit_hotkey(self: &Backend, id: &QString, form_json: &QString);
+
+        /// Add a hotkey from its fields as a JSON object.
+        #[qinvokable]
+        #[cxx_name = "addHotkey"]
+        fn add_hotkey(self: &Backend, form_json: &QString);
+
+        /// Remove a hotkey.
+        #[qinvokable]
+        #[cxx_name = "removeHotkey"]
+        fn remove_hotkey(self: &Backend, id: &QString);
+
+        /// Open Plasma's keyboard shortcut settings, where the key a hotkey really got is
+        /// changed. Returns what went wrong, or an empty string.
+        #[qinvokable]
+        #[cxx_name = "openShortcutSettings"]
+        fn open_shortcut_settings(self: &Backend) -> QString;
+
         /// Stop listing a program among the other apps playing sound, or list it again.
         #[qinvokable]
         #[cxx_name = "ignoreProgram"]
@@ -206,6 +227,29 @@ impl qobject::Backend {
     #[allow(clippy::unused_self)]
     pub fn start_daemon(&self) -> QString {
         QString::from(crate::launch::start_daemon().err().unwrap_or_default())
+    }
+
+    pub fn edit_hotkey(&self, id: &QString, form_json: &QString) {
+        self.rust()
+            .send(Command::EditHotkey(id.to_string(), form_json.to_string()));
+    }
+
+    pub fn add_hotkey(&self, form_json: &QString) {
+        self.rust().send(Command::AddHotkey(form_json.to_string()));
+    }
+
+    pub fn remove_hotkey(&self, id: &QString) {
+        self.rust().send(Command::RemoveHotkey(id.to_string()));
+    }
+
+    // An invokable has to take `self`, whether or not it needs it.
+    #[allow(clippy::unused_self)]
+    pub fn open_shortcut_settings(&self) -> QString {
+        QString::from(
+            crate::launch::open_shortcut_settings()
+                .err()
+                .unwrap_or_default(),
+        )
     }
 
     pub fn ignore_program(&self, key: &QString, ignore: bool) {

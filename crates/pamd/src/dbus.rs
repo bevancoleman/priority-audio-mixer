@@ -39,6 +39,12 @@ pub enum Request {
     UnmuteMicrophone(String, oneshot::Sender<Result<u32, String>>),
     /// Put a profile's chats in this order, highest first: profile, chat ids.
     SetPriority(String, Vec<String>, oneshot::Sender<Result<(), String>>),
+    /// Change a hotkey: its id and its fields as JSON (see `HotkeyForm`).
+    EditHotkey(String, String, oneshot::Sender<Result<(), String>>),
+    /// Add a hotkey from its fields as JSON. Replies with its id.
+    AddHotkey(String, oneshot::Sender<Result<String, String>>),
+    /// Remove a hotkey by id.
+    RemoveHotkey(String, oneshot::Sender<Result<(), String>>),
     /// Stop listing a program as an "other app" (or list it again): its key, and whether to ignore.
     Ignore(String, bool, oneshot::Sender<Result<(), String>>),
     /// Change the microphone cue: `enabled` or `volume`, and the new value as text.
@@ -281,6 +287,29 @@ impl Control {
     /// every chat once.
     async fn set_priority(&self, profile: String, order: Vec<String>) -> fdo::Result<()> {
         self.ask(|r| Request::SetPriority(profile, order, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Change a hotkey. `form_json` is `{"label", "mode", "trigger", "kind", "target", "rpc"}`:
+    /// mode is `hold` or `toggle`, kind is `talk-to`, `mute-all` or `profile`, and target is a
+    /// chat id or a profile id. The change takes effect at once, including re-registering keys.
+    async fn edit_hotkey(&self, id: String, form_json: String) -> fdo::Result<()> {
+        self.ask(|r| Request::EditHotkey(id, form_json, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Add a hotkey, with the same fields as `EditHotkey`. Returns its id.
+    async fn add_hotkey(&self, form_json: String) -> fdo::Result<String> {
+        self.ask(|r| Request::AddHotkey(form_json, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Remove a hotkey.
+    async fn remove_hotkey(&self, id: String) -> fdo::Result<()> {
+        self.ask(|r| Request::RemoveHotkey(id, r))
             .await?
             .map_err(fdo::Error::InvalidArgs)
     }

@@ -43,6 +43,33 @@ pub fn start_daemon() -> Result<(), String> {
         })
 }
 
+/// The programs that open Plasma's keyboard shortcut settings, best first: Plasma 6's
+/// `kcmshell6`, then System Settings itself.
+const SHORTCUT_SETTINGS: [(&str, &[&str]); 2] = [
+    ("kcmshell6", &["kcm_keys"]),
+    ("systemsettings", &["kcm_keys"]),
+];
+
+/// Open Plasma's keyboard shortcut settings, where the key the desktop gave a hotkey is
+/// changed.
+///
+/// # Errors
+/// In words, if neither program could be started.
+pub fn open_shortcut_settings() -> Result<(), String> {
+    for (program, args) in SHORTCUT_SETTINGS {
+        let started = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        if started.is_ok() {
+            return Ok(());
+        }
+    }
+    Err("Could not open the shortcut settings. Open System Settings → Keyboard → Shortcuts yourself.".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

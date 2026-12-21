@@ -488,6 +488,10 @@ impl<G: Graph> Runtime<G> {
                         kind: kind.to_owned(),
                         target,
                         active: self.stack.holds(&h.id),
+                        rpc: matches!(h.action, Action::TalkTo { rpc: true, .. }),
+                        backend: String::new(),
+                        bound: String::new(),
+                        fired: false,
                     }
                 })
                 .collect(),

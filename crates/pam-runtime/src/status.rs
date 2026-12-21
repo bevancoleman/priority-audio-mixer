@@ -161,6 +161,20 @@ pub struct HotkeyStatus {
     pub target: String,
     /// It is down, or switched on, right now.
     pub active: bool,
+    /// For `talk-to`: also runs the chat's own remote control (Mumble's `rpc`).
+    #[serde(default)]
+    pub rpc: bool,
+    /// How it is registered: `portal`, `evdev`, `pending` (not registered yet), `unbound` (no
+    /// key), `invalid` (a key the daemon does not know) or `none` (nobody could take it).
+    #[serde(default)]
+    pub backend: String,
+    /// The key the portal says it bound, which may differ from the one asked for. Empty unless
+    /// `backend` is `portal`.
+    #[serde(default)]
+    pub bound: String,
+    /// A press of it has arrived since it was registered.
+    #[serde(default)]
+    pub fired: bool,
 }
 
 /// Everything a client needs to draw the main page.

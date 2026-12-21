@@ -6,7 +6,10 @@
 use std::{
     collections::HashSet,
     path::PathBuf,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -29,8 +32,9 @@ fn is_keyboard(d: &Device) -> bool {
         .is_some_and(|k| k.contains(KeyCode::KEY_A) && k.contains(KeyCode::KEY_F9))
 }
 
-/// Start watching. Threads run until the receiving end of `tx` is dropped.
-pub fn spawn(bindings: Vec<(String, Chord)>, tx: UnboundedSender<KeyEvent>) {
+/// Start watching. Threads run until the receiving end of `tx` is dropped, or `stop` is set. A
+/// thread that is waiting on a keyboard notices `stop` at that keyboard's next key.
+pub fn spawn(bindings: Vec<(String, Chord)>, tx: UnboundedSender<KeyEvent>, stop: Arc<AtomicBool>) {
     if bindings.is_empty() {
         return;
     }
@@ -42,7 +46,7 @@ pub fn spawn(bindings: Vec<(String, Chord)>, tx: UnboundedSender<KeyEvent>) {
             while let Ok(p) = gone_rx.try_recv() {
                 active.remove(&p);
             }
-            if tx.is_closed() {
+            if tx.is_closed() || stop.load(Ordering::SeqCst) {
                 return;
             }
             for (path, dev) in evdev::enumerate() {
@@ -51,7 +55,14 @@ pub fn spawn(bindings: Vec<(String, Chord)>, tx: UnboundedSender<KeyEvent>) {
                 }
                 tracing::info!("hotkeys: watching {} ({:?})", path.display(), dev.name());
                 active.insert(path.clone());
-                read(dev, path, Arc::clone(&tracker), tx.clone(), gone_tx.clone());
+                read(
+                    dev,
+                    path,
+                    Arc::clone(&tracker),
+                    tx.clone(),
+                    gone_tx.clone(),
+                    Arc::clone(&stop),
+                );
             }
             thread::sleep(RESCAN);
         }
@@ -64,10 +75,12 @@ fn read(
     tracker: Arc<Mutex<ChordTracker>>,
     tx: UnboundedSender<KeyEvent>,
     gone: std::sync::mpsc::Sender<PathBuf>,
+    stop: Arc<AtomicBool>,
 ) {
     thread::spawn(move || {
         loop {
             match dev.fetch_events() {
+                Ok(_) if stop.load(Ordering::SeqCst) => return,
                 Ok(events) => {
                     for ev in events {
                         if let EventSummary::Key(_, code, value) = ev.destructure() {

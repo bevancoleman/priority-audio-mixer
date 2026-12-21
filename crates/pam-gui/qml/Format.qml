@@ -70,6 +70,72 @@ QtObject {
 
     // Where the microphone really goes: the chats that have it open, and why that is not the chat
     // the hotkeys or the profile point at when it is not.
+    // The chord text the daemon understands (`Ctrl+Shift+F9`) for a key press, or "" for a press
+    // that is only a modifier or a key it has no name for. `modifiers` is Qt's bit mask.
+    function chordFromKey(key, modifiers) {
+        let name = ""
+        if (key >= Qt.Key_F1 && key <= Qt.Key_F24) name = "F" + (key - Qt.Key_F1 + 1)
+        else if (key >= Qt.Key_A && key <= Qt.Key_Z) name = String.fromCharCode(key)
+        else if (key >= Qt.Key_0 && key <= Qt.Key_9) name = String.fromCharCode(key)
+        else {
+            const named = {}
+            named[Qt.Key_Space] = "Space"
+            named[Qt.Key_Tab] = "Tab"
+            named[Qt.Key_Escape] = "Esc"
+            named[Qt.Key_Insert] = "Insert"
+            named[Qt.Key_Delete] = "Delete"
+            named[Qt.Key_Home] = "Home"
+            named[Qt.Key_End] = "End"
+            named[Qt.Key_PageUp] = "PageUp"
+            named[Qt.Key_PageDown] = "PageDown"
+            named[Qt.Key_Up] = "Up"
+            named[Qt.Key_Down] = "Down"
+            named[Qt.Key_Left] = "Left"
+            named[Qt.Key_Right] = "Right"
+            named[Qt.Key_Pause] = "Pause"
+            named[Qt.Key_ScrollLock] = "ScrollLock"
+            named[Qt.Key_CapsLock] = "CapsLock"
+            name = named[key] ?? ""
+        }
+        if (name === "") return ""
+        let chord = ""
+        if (modifiers & Qt.ControlModifier) chord += "Ctrl+"
+        if (modifiers & Qt.AltModifier) chord += "Alt+"
+        if (modifiers & Qt.ShiftModifier) chord += "Shift+"
+        if (modifiers & Qt.MetaModifier) chord += "Meta+"
+        return chord + name
+    }
+
+    // What a hotkey does, in words.
+    function hotkeyDoes(hotkey, status) {
+        const how = hotkey.mode === "hold" ? "Hold" : "Press"
+        if (hotkey.kind === "mute-all") return how + " to mute every chat's microphone"
+        if (hotkey.kind === "profile") {
+            const p = (status.profiles || []).find(x => x.id === hotkey.target)
+            return how + " to switch to the " + (p ? p.label : hotkey.target) + " profile"
+        }
+        const app = status.apps.find(a => a.id === hotkey.target)
+        return how + " to talk to " + (app ? app.label : hotkey.target)
+    }
+
+    // How a hotkey is registered, in words.
+    function hotkeyState(hotkey) {
+        switch (hotkey.backend) {
+        case "unbound": return "No key yet. Add one with Edit."
+        case "invalid": return "The daemon does not know the key “" + hotkey.trigger + "”. Edit it."
+        case "pending": return "Registering. If Plasma asks, confirm the shortcut."
+        case "evdev": return "Read straight from the keyboard"
+        case "none": return "Could not be registered"
+        case "portal":
+            if (hotkey.bound === "")
+                return "Registered with Plasma, which reported no key for it. Check Plasma's shortcut settings."
+            if (hotkey.bound.toLowerCase() === hotkey.trigger.toLowerCase())
+                return "Registered with Plasma"
+            return "Plasma bound it to " + hotkey.bound + ", not " + hotkey.trigger + ". Change it in Plasma's shortcut settings."
+        }
+        return ""
+    }
+
     function micDestination(status) {
         if (!status) return ""
         const name = id => {

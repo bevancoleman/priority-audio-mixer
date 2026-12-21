@@ -29,6 +29,12 @@ pub enum Command {
     SetDefaultTarget(String, String),
     /// The beep's setting (`enabled` or `volume`) and the new value.
     SetCues(String, String),
+    /// Change a hotkey: its id and its fields as JSON.
+    EditHotkey(String, String),
+    /// Add a hotkey from its fields as JSON.
+    AddHotkey(String),
+    /// Remove a hotkey by id.
+    RemoveHotkey(String),
     /// Stop listing a program (true) or list it again (false): its key.
     Ignore(String, bool),
     WatchLog(bool),
@@ -211,6 +217,19 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
             proxy.call("SetPriority", &(profile.as_str(), order)).await
         }
         Command::Ignore(key, ignore) => proxy.call("IgnoreProgram", &(key.as_str(), ignore)).await,
+        Command::EditHotkey(id, form) => {
+            proxy
+                .call("EditHotkey", &(id.as_str(), form.as_str()))
+                .await
+        }
+        Command::AddHotkey(form) => {
+            let _: String = proxy
+                .call("AddHotkey", &(form.as_str(),))
+                .await
+                .map_err(|e| refusal(&e))?;
+            Ok(())
+        }
+        Command::RemoveHotkey(id) => proxy.call("RemoveHotkey", &(id.as_str(),)).await,
         Command::SetCues(key, value) => {
             proxy.call("SetCues", &(key.as_str(), value.as_str())).await
         }

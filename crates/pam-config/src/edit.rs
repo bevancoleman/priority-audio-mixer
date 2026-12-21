@@ -51,6 +51,9 @@ pub enum EditError {
     /// No app has this id.
     #[error("no app `{0}`")]
     NoApp(String),
+    /// No hotkey has this id.
+    #[error("no hotkey `{0}`")]
+    NoHotkey(String),
     /// The role is not `chat`, `game` or `media`.
     #[error("`{0}` is not a role: use chat, game or media")]
     BadRole(String),
@@ -193,6 +196,132 @@ pub fn set_ignored(text: &str, key: &str, ignore: bool) -> Result<String, EditEr
     }
     let array: toml_edit::Array = list.iter().map(String::as_str).collect();
     replace_value(doc.as_table_mut(), "ignored", value(array));
+    check(doc.to_string())
+}
+
+/// What a hotkey is and does, for adding or changing one.
+#[derive(Debug, Clone, Copy)]
+pub struct HotkeyChange<'a> {
+    /// Display name.
+    pub label: &'a str,
+    /// `hold` or `toggle`.
+    pub mode: &'a str,
+    /// The preferred key, such as `F9` or `Ctrl+Shift+F10`. Empty leaves it unbound.
+    pub trigger: &'a str,
+    /// `talk-to`, `mute-all` or `profile`.
+    pub kind: &'a str,
+    /// A chat id for `talk-to`, a profile id for `profile`, ignored for `mute-all`.
+    pub target: &'a str,
+    /// For `talk-to`: also run the chat's own remote control (Mumble's `rpc`).
+    pub rpc: bool,
+}
+
+fn hotkey_action(change: &HotkeyChange<'_>) -> Result<Item, EditError> {
+    let mut action = toml_edit::InlineTable::new();
+    action.insert("kind", change.kind.into());
+    match change.kind {
+        "talk-to" => {
+            action.insert("chat", change.target.into());
+            action.insert("rpc", change.rpc.into());
+        }
+        "profile" => {
+            action.insert("profile", change.target.into());
+        }
+        "mute-all" => {}
+        other => {
+            return Err(EditError::BadValue {
+                key: "kind".into(),
+                value: other.to_owned(),
+            });
+        }
+    }
+    Ok(value(action))
+}
+
+fn fill_hotkey(table: &mut toml_edit::Table, change: &HotkeyChange<'_>) -> Result<(), EditError> {
+    if !["hold", "toggle"].contains(&change.mode) {
+        return Err(EditError::BadValue {
+            key: "mode".into(),
+            value: change.mode.to_owned(),
+        });
+    }
+    let action = hotkey_action(change)?;
+    replace_value(table, "label", value(blank_label(change.label)?));
+    replace_value(table, "mode", value(change.mode));
+    replace_value(table, "trigger", value(change.trigger.trim()));
+    replace_value(table, "action", action);
+    Ok(())
+}
+
+/// Change a hotkey: its name, hold or toggle, key and what it does.
+///
+/// # Errors
+/// [`EditError::NoHotkey`] if there is none with this id, [`EditError::BadValue`] for a mode or
+/// kind that does not exist, or [`EditError::Invalid`] if the result is not a valid config (for
+/// example it talks to an app that is not there).
+pub fn edit_hotkey(text: &str, id: &str, change: &HotkeyChange<'_>) -> Result<String, EditError> {
+    let mut doc = parse(text)?;
+    let table = doc
+        .get_mut("hotkeys")
+        .and_then(Item::as_array_of_tables_mut)
+        .and_then(|all| {
+            all.iter_mut()
+                .find(|t| t.get("id").and_then(Item::as_str) == Some(id))
+        })
+        .ok_or_else(|| EditError::NoHotkey(id.to_owned()))?;
+    fill_hotkey(table, change)?;
+    check(doc.to_string())
+}
+
+/// Add a hotkey. Returns the new text and the new hotkey's id.
+///
+/// # Errors
+/// As for [`edit_hotkey`], and [`EditError::NoName`] for an empty name.
+pub fn add_hotkey(text: &str, change: &HotkeyChange<'_>) -> Result<(String, String), EditError> {
+    let mut doc = parse(text)?;
+    let taken = |doc: &DocumentMut, id: &str| {
+        doc.get("hotkeys")
+            .and_then(Item::as_array_of_tables)
+            .is_some_and(|all| {
+                all.iter()
+                    .any(|t| t.get("id").and_then(Item::as_str) == Some(id))
+            })
+    };
+    let base = slug(blank_label(change.label)?);
+    let mut id = base.clone();
+    let mut n = 2;
+    while taken(&doc, &id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    let mut table = toml_edit::Table::new();
+    table.insert("id", value(id.as_str()));
+    fill_hotkey(&mut table, change)?;
+    if doc.get("hotkeys").is_none() {
+        doc["hotkeys"] = Item::ArrayOfTables(toml_edit::ArrayOfTables::new());
+    }
+    doc["hotkeys"]
+        .as_array_of_tables_mut()
+        .ok_or_else(|| EditError::Invalid("`hotkeys` is not a list of tables".into()))?
+        .push(table);
+    Ok((check(doc.to_string())?, id))
+}
+
+/// Remove a hotkey.
+///
+/// # Errors
+/// [`EditError::NoHotkey`] if there is none with this id.
+pub fn delete_hotkey(text: &str, id: &str) -> Result<String, EditError> {
+    let mut doc = parse(text)?;
+    let all = doc
+        .get_mut("hotkeys")
+        .and_then(Item::as_array_of_tables_mut)
+        .ok_or_else(|| EditError::NoHotkey(id.to_owned()))?;
+    let at = all
+        .iter()
+        .position(|t| t.get("id").and_then(Item::as_str) == Some(id))
+        .ok_or_else(|| EditError::NoHotkey(id.to_owned()))?;
+    all.remove(at);
     check(doc.to_string())
 }
 
@@ -763,6 +892,129 @@ mod tests {
 
     fn profile<'a>(c: &'a Config, id: &str) -> &'a crate::ProfileConfig {
         c.profiles.iter().find(|p| p.id == id).unwrap()
+    }
+
+    fn talk(label: &str, trigger: &str) -> HotkeyChange<'static> {
+        // Leaked only in tests, to get `'static` strings cheaply.
+        let leak = |s: &str| -> &'static str { Box::leak(s.to_owned().into_boxed_str()) };
+        HotkeyChange {
+            label: leak(label),
+            mode: "hold",
+            trigger: leak(trigger),
+            kind: "talk-to",
+            target: "discord",
+            rpc: false,
+        }
+    }
+
+    #[test]
+    fn a_hotkey_is_edited_in_place_keeping_every_comment() {
+        let change = HotkeyChange {
+            mode: "toggle",
+            ..talk("Talk to Discord", "Ctrl+F9")
+        };
+        let out = edit_hotkey(DEFAULT_TOML, "talk-mumble", &change).unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        let h = c.hotkeys.iter().find(|h| h.id == "talk-mumble").unwrap();
+        assert_eq!(h.label, "Talk to Discord");
+        assert_eq!(h.trigger, "Ctrl+F9");
+        assert_eq!(h.mode, crate::HotkeyMode::Toggle);
+        assert!(
+            matches!(&h.action, crate::Action::TalkTo { chat, rpc: false } if chat == "discord")
+        );
+        for line in DEFAULT_TOML.lines().filter(|l| l.contains('#')) {
+            assert!(out.contains(line), "lost: {line}");
+        }
+        // The others are as they were.
+        assert_eq!(
+            c.hotkeys.iter().find(|h| h.id == "whisper-mumble"),
+            Config::from_toml(DEFAULT_TOML)
+                .unwrap()
+                .hotkeys
+                .iter()
+                .find(|h| h.id == "whisper-mumble")
+        );
+    }
+
+    #[test]
+    fn a_hotkey_can_be_changed_to_a_profile_or_mute_all_and_nonsense_is_refused() {
+        let to_profile = HotkeyChange {
+            kind: "profile",
+            target: "casual",
+            ..talk("Casual", "F8")
+        };
+        let out = edit_hotkey(DEFAULT_TOML, "talk-mumble", &to_profile).unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        assert!(
+            matches!(&c.hotkeys[0].action, crate::Action::Profile { profile } if profile == "casual")
+        );
+        let mute = HotkeyChange {
+            kind: "mute-all",
+            ..talk("Mute", "F7")
+        };
+        assert!(edit_hotkey(DEFAULT_TOML, "talk-mumble", &mute).is_ok());
+
+        assert!(matches!(
+            edit_hotkey(DEFAULT_TOML, "nope", &talk("x", "F9")),
+            Err(EditError::NoHotkey(_))
+        ));
+        assert!(matches!(
+            edit_hotkey(
+                DEFAULT_TOML,
+                "talk-mumble",
+                &HotkeyChange {
+                    mode: "sometimes",
+                    ..talk("x", "F9")
+                }
+            ),
+            Err(EditError::BadValue { .. })
+        ));
+        assert!(matches!(
+            edit_hotkey(
+                DEFAULT_TOML,
+                "talk-mumble",
+                &HotkeyChange {
+                    kind: "dance",
+                    ..talk("x", "F9")
+                }
+            ),
+            Err(EditError::BadValue { .. })
+        ));
+        assert!(matches!(
+            edit_hotkey(
+                DEFAULT_TOML,
+                "talk-mumble",
+                &HotkeyChange {
+                    target: "ghost",
+                    ..talk("x", "F9")
+                }
+            ),
+            Err(EditError::Invalid(_))
+        ));
+        assert!(matches!(
+            edit_hotkey(DEFAULT_TOML, "talk-mumble", &talk("  ", "F9")),
+            Err(EditError::NoName)
+        ));
+    }
+
+    #[test]
+    fn hotkeys_are_added_with_a_free_id_and_deleted() {
+        let (out, id) = add_hotkey(DEFAULT_TOML, &talk("Talk to Discord", "F6")).unwrap();
+        assert_eq!(id, "talk-to-discord");
+        let (out, again) = add_hotkey(&out, &talk("Talk to Discord", "F5")).unwrap();
+        assert_eq!(again, "talk-to-discord-2");
+        let c = Config::from_toml(&out).unwrap();
+        assert_eq!(c.hotkeys.len(), 5);
+
+        let out = delete_hotkey(&out, "talk-to-discord").unwrap();
+        assert_eq!(Config::from_toml(&out).unwrap().hotkeys.len(), 4);
+        assert!(matches!(
+            delete_hotkey(&out, "talk-to-discord"),
+            Err(EditError::NoHotkey(_))
+        ));
+        for line in DEFAULT_TOML.lines().filter(|l| l.contains('#')) {
+            assert!(out.contains(line), "lost: {line}");
+        }
     }
 
     #[test]
