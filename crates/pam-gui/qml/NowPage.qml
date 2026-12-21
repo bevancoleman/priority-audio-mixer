@@ -94,8 +94,59 @@ Kirigami.ScrollablePage {
                 currentIndex: page.status ? page.status.profiles.findIndex(p => p.id === page.status.profile) : -1
                 onActivated: index => page.backend.setProfile(page.status.profiles[index].id)
             }
+            QQC2.ToolButton {
+                text: "Profiles"
+                icon.name: "configure"
+                onClicked: profileMenu.popup()
+                QQC2.Menu {
+                    id: profileMenu
+                    QQC2.MenuItem { text: "New profile…"; onTriggered: page.askName("new") }
+                    QQC2.MenuItem { text: "Copy this profile…"; onTriggered: page.askName("copy") }
+                    QQC2.MenuItem { text: "Rename this profile…"; onTriggered: page.askName("rename") }
+                    QQC2.MenuSeparator {}
+                    QQC2.MenuItem { text: "Delete this profile…"; onTriggered: deleteDialog.open() }
+                }
+            }
             Item { Layout.fillWidth: true }
         }
+    }
+
+    // What the name dialog is for: "new", "copy" or "rename".
+    property string nameFor: "new"
+    readonly property var currentProfile: status ? status.profiles.find(p => p.id === status.profile) : undefined
+
+    function askName(what) {
+        nameFor = what
+        nameField.text = what === "new" ? "" : (what === "copy" ? currentProfile.label + " copy" : currentProfile.label)
+        nameDialog.open()
+        nameField.forceActiveFocus()
+        nameField.selectAll()
+    }
+
+    Kirigami.PromptDialog {
+        id: nameDialog
+        title: page.nameFor === "new" ? "New profile" : page.nameFor === "copy" ? "Copy this profile" : "Rename this profile"
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        onAccepted: {
+            const name = nameField.text.trim()
+            if (name === "") return
+            if (page.nameFor === "new") page.backend.addProfile(name)
+            else if (page.nameFor === "copy") page.backend.cloneProfile(page.status.profile, name)
+            else page.backend.renameProfile(page.status.profile, name)
+        }
+        QQC2.TextField {
+            id: nameField
+            placeholderText: "Name"
+            onAccepted: nameDialog.accept()
+        }
+    }
+
+    Kirigami.PromptDialog {
+        id: deleteDialog
+        title: "Delete this profile?"
+        subtitle: page.currentProfile ? "“" + page.currentProfile.label + "” will be removed. Its priority order and duck levels are lost." : ""
+        standardButtons: Kirigami.Dialog.Yes | Kirigami.Dialog.No
+        onAccepted: page.backend.deleteProfile(page.status.profile)
     }
 
     // A thin bar for a level, with an optional mark (the speech threshold).
