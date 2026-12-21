@@ -318,7 +318,12 @@ impl<G: Graph> Runtime<G> {
                 continue;
             }
             let props = &info.props;
-            let Some(shown) = props.binary.as_ref().or(props.name.as_ref()) else {
+            let Some(shown) = props
+                .flatpak
+                .as_ref()
+                .or(props.binary.as_ref())
+                .or(props.name.as_ref())
+            else {
                 continue;
             };
             let group = groups
@@ -328,6 +333,7 @@ impl<G: Graph> Runtime<G> {
                     label: props.name.clone().unwrap_or_else(|| shown.clone()),
                     binary: props.binary.clone(),
                     name: props.name.clone(),
+                    flatpak: props.flatpak.clone(),
                     icon: None,
                     streams: 0,
                     pids: Vec::new(),

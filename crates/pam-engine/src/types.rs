@@ -26,6 +26,10 @@ pub struct StreamProps {
     pub media: Option<String>,
     /// `application.icon_name`, a name in the icon theme. Not used for matching.
     pub icon: Option<String>,
-    /// `application.process.id`. Not used for matching.
+    /// `application.process.id`. Not used for matching. Inside a Flatpak sandbox this is the id
+    /// in the sandbox, which is not a process on the host.
     pub pid: Option<u32>,
+    /// `pipewire.access.portal.app_id`: the Flatpak app id of a sandboxed program, such as
+    /// `com.mojang.Minecraft`, which says far more than its binary (`java`).
+    pub flatpak: Option<String>,
 }

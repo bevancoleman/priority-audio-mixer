@@ -35,7 +35,7 @@ pub struct Daemon<G: Graph> {
     running_scan_at: Option<u64>,
     /// What the daemon makes of each unclaimed program, by the key `Status` gives it.
     detections: std::collections::HashMap<String, crate::detect::Detected>,
-    steam_dirs: Vec<PathBuf>,
+    sources: crate::detect::Sources,
     log_sent: u64,
     log: crate::logbuf::LogBuffer,
     registration: Registration,
@@ -76,7 +76,7 @@ impl<G: Graph> Daemon<G> {
             running_apps: HashSet::new(),
             running_scan_at: None,
             detections: std::collections::HashMap::new(),
-            steam_dirs: crate::detect::steam_dirs(),
+            sources: crate::detect::Sources::find(),
             log_sent: 0,
             log: crate::logbuf::LogBuffer::default(),
             registration: Registration::default(),
@@ -349,10 +349,13 @@ impl<G: Graph> Daemon<G> {
         }
         for other in &mut status.others {
             if let Some(found) = self.detections.get(&other.key) {
-                other.suggested_role = Some(found.role.to_owned());
-                other.reason = Some(found.reason.clone());
+                other.suggested_role = found.role.map(str::to_owned);
+                other.reason.clone_from(&found.reason);
                 if let Some(label) = &found.label {
                     other.label.clone_from(label);
+                }
+                if other.icon.is_none() {
+                    other.icon.clone_from(&found.icon);
                 }
             }
         }
@@ -368,12 +371,20 @@ impl<G: Graph> Daemon<G> {
             .others
             .iter()
             .filter_map(|o| {
-                let found = o.pids.iter().find_map(|pid| {
-                    crate::detect::detect(proc, Some(*pid), o.binary.as_deref(), &self.steam_dirs)
-                });
-                let found = found.or_else(|| {
-                    crate::detect::detect(proc, None, o.binary.as_deref(), &self.steam_dirs)
-                })?;
+                let look = |pid| {
+                    crate::detect::detect(
+                        proc,
+                        pid,
+                        o.binary.as_deref(),
+                        o.flatpak.as_deref(),
+                        &self.sources,
+                    )
+                };
+                let found = o
+                    .pids
+                    .iter()
+                    .find_map(|pid| look(Some(*pid)))
+                    .or_else(|| look(None))?;
                 Some((o.key.clone(), found))
             })
             .collect();
@@ -438,17 +449,16 @@ impl<G: Graph> Daemon<G> {
                 log_profile_change("retargeted", &profile, &result);
                 let _ = reply.send(result);
             }
-            Request::AddApp(label, role, binary, name, reply) => {
+            Request::AddApp(label, role, binary, name, flatpak, reply) => {
                 let mut id = String::new();
                 let result = self
                     .edit_config(now_ms, |text| {
-                        let (out, new) = pam_config::edit::add_app(
-                            text,
-                            &label,
-                            &role,
-                            Some(&binary),
-                            Some(&name),
-                        )?;
+                        let by = pam_config::edit::Recognise {
+                            flatpak: Some(&flatpak),
+                            binary: Some(&binary),
+                            name: Some(&name),
+                        };
+                        let (out, new) = pam_config::edit::add_app(text, &label, &role, &by)?;
                         id = new;
                         Ok(out)
                     })
@@ -975,6 +985,7 @@ mod tests {
                 "game".into(),
                 "steam".into(),
                 String::new(),
+                String::new(),
                 r,
             )
         })
@@ -990,7 +1001,14 @@ mod tests {
         let before = std::fs::read(&file).unwrap();
         assert!(
             ask(&mut d, |r| {
-                Request::AddApp("X".into(), "boss".into(), "x".into(), String::new(), r)
+                Request::AddApp(
+                    "X".into(),
+                    "boss".into(),
+                    "x".into(),
+                    String::new(),
+                    String::new(),
+                    r,
+                )
             })
             .is_err()
         );
@@ -1015,7 +1033,7 @@ mod tests {
             "\"AppState\"\n{\n\t\"name\"\t\t\"HELLDIVERS 2\"\n}\n",
         )
         .unwrap();
-        d.steam_dirs = vec![root.join("steamapps")];
+        d.sources.steam = vec![root.join("steamapps")];
         d.runtime().graph().add_stream(
             Direction::Playback,
             StreamProps {
@@ -1042,7 +1060,7 @@ mod tests {
         let others = d.status(50).others;
         let game = others.iter().find(|o| o.key == "helldivers2").unwrap();
         assert_eq!(game.suggested_role.as_deref(), Some("game"));
-        assert_eq!(game.reason.as_deref(), Some("Steam game"));
+        assert_eq!(game.reason.as_deref(), Some("launched by Steam"));
         assert_eq!(game.label, "HELLDIVERS 2", "named from Steam's manifest");
         let browser = others.iter().find(|o| o.key == "firefox").unwrap();
         assert_eq!(

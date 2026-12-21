@@ -28,8 +28,8 @@ pub enum Command {
     SetPriority(String, Vec<String>),
     SetDefaultTarget(String, String),
     WatchLog(bool),
-    /// Label, role, binary and stream name (either may be empty).
-    AddApp(String, String, String, String),
+    /// Label, role, binary, stream name and Flatpak id (each may be empty).
+    AddApp(String, String, String, String, String),
     /// A new profile, then switch to it.
     AddProfile(String),
     /// A copy of a profile (id) under a new name, then switch to it.
@@ -221,7 +221,7 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
                 .await
         }
         Command::DeleteProfile(profile) => proxy.call("DeleteProfile", &(profile.as_str(),)).await,
-        Command::AddApp(label, role, binary, name) => {
+        Command::AddApp(label, role, binary, name, flatpak) => {
             proxy
                 .call(
                     "AddApp",
@@ -230,6 +230,7 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
                         role.as_str(),
                         binary.as_str(),
                         name.as_str(),
+                        flatpak.as_str(),
                     ),
                 )
                 .await

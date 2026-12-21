@@ -53,6 +53,7 @@ pub mod qobject {
             role: &QString,
             binary: &QString,
             name: &QString,
+            flatpak: &QString,
         );
 
         /// Make a new profile and switch to it.
@@ -160,12 +161,20 @@ impl qobject::Backend {
         ));
     }
 
-    pub fn add_app(&self, label: &QString, role: &QString, binary: &QString, name: &QString) {
+    pub fn add_app(
+        &self,
+        label: &QString,
+        role: &QString,
+        binary: &QString,
+        name: &QString,
+        flatpak: &QString,
+    ) {
         self.rust().send(Command::AddApp(
             label.to_string(),
             role.to_string(),
             binary.to_string(),
             name.to_string(),
+            flatpak.to_string(),
         ));
     }
 
