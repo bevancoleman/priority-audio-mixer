@@ -79,17 +79,22 @@ QtObject {
         const hearing = status.hearing || []
         const target = status.apps.find(a => a.id === status.talk_target)
         const missing = hearing.indexOf(status.talk_target) < 0 && target
-            ? " (" + target.label + (target.mic === "" ? " is not running" : " has its microphone muted") + ")"
+            ? " (" + target.label + this.micWhy(target) + ")"
             : ""
         if (hearing.length === 0) return "Nobody" + missing
         return hearing.map(name).join(" and ") + missing
     }
 
     // What an app's microphone state means, for a tooltip.
+    // Why an app is not hearing you, when it has no open microphone.
+    function micWhy(app) {
+        if (app.mic !== "") return " has its microphone muted"
+        return app.running ? " is open, but not in a voice channel" : " is not running"
+    }
     function micText(app) {
         if (app.mic === "open") return "Its microphone is open: it hears you"
         if (app.mic === "muted") return "Its microphone is muted by Priority Audio Mixer, because another chat has the microphone"
         if (app.mic === "muted-other") return "Its microphone is muted by something else, so it hears nothing. It may be muted inside the app, or in a volume mixer"
-        return ""
+        return app.running ? "No microphone stream: it is open but not in a voice channel or call" : ""
     }
 }
