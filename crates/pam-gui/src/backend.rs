@@ -82,6 +82,20 @@ pub mod qobject {
         #[cxx_name = "removeApp"]
         fn remove_app(self: &Backend, app: &QString);
 
+        /// Change an app. An empty label or role stays as it is, and so does how it is
+        /// recognised when binary, name and flatpak are all empty.
+        #[qinvokable]
+        #[cxx_name = "editApp"]
+        fn edit_app(
+            self: &Backend,
+            app: &QString,
+            label: &QString,
+            role: &QString,
+            binary: &QString,
+            name: &QString,
+            flatpak: &QString,
+        );
+
         /// Thresholds from two recordings of the levels, as JSON (see `tune.rs`).
         #[qinvokable]
         #[cxx_name = "suggestThresholds"]
@@ -219,6 +233,25 @@ impl qobject::Backend {
             &noise.to_string(),
             &voice.to_string(),
         ))
+    }
+
+    pub fn edit_app(
+        &self,
+        app: &QString,
+        label: &QString,
+        role: &QString,
+        binary: &QString,
+        name: &QString,
+        flatpak: &QString,
+    ) {
+        self.rust().send(Command::EditApp(
+            app.to_string(),
+            label.to_string(),
+            role.to_string(),
+            binary.to_string(),
+            name.to_string(),
+            flatpak.to_string(),
+        ));
     }
 
     pub fn remove_app(&self, app: &QString) {

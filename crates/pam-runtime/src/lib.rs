@@ -395,20 +395,27 @@ impl<G: Graph> Runtime<G> {
             .config
             .apps
             .iter()
-            .map(|a| AppStatus {
-                id: a.id.clone(),
-                label: a.label.clone(),
-                role: a.role,
-                streams: self.streams.values().filter(|m| m.app == a.id).count(),
-                speaking: self.speaking.contains(&a.id),
-                gain: self.faders.get(&a.id).map_or(1.0, |f| f.value(now_ms)),
-                icon: self
-                    .streams
-                    .iter()
-                    .filter(|(_, m)| m.app == a.id)
-                    .filter_map(|(id, _)| self.known.get(id)?.props.icon.clone())
-                    .min(),
-                running: self.streams.values().any(|m| m.app == a.id),
+            .map(|a| {
+                let (match_by, match_value) = a
+                    .simple_rule()
+                    .map_or_else(Default::default, |(by, v)| (by.to_owned(), v));
+                AppStatus {
+                    id: a.id.clone(),
+                    label: a.label.clone(),
+                    role: a.role,
+                    streams: self.streams.values().filter(|m| m.app == a.id).count(),
+                    speaking: self.speaking.contains(&a.id),
+                    gain: self.faders.get(&a.id).map_or(1.0, |f| f.value(now_ms)),
+                    icon: self
+                        .streams
+                        .iter()
+                        .filter(|(_, m)| m.app == a.id)
+                        .filter_map(|(id, _)| self.known.get(id)?.props.icon.clone())
+                        .min(),
+                    running: self.streams.values().any(|m| m.app == a.id),
+                    match_by,
+                    match_value,
+                }
             })
             .collect();
         Status {

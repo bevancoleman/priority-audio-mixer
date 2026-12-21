@@ -176,6 +176,31 @@ pub fn launcher_icon(app: &pam_config::AppConfig, launchers: &[Launcher]) -> Opt
 /// Environment variables Steam sets for a game, and Proton for a Windows one.
 const STEAM_VARIABLES: &[&str] = &["SteamAppId", "SteamGameId", "STEAM_COMPAT_APP_ID"];
 
+/// Steam apps that are tools or runtimes, not games, by Steam app id. Steam sets the same
+/// variables for them, so without this a call app or a wallpaper engine would be suggested as a
+/// game. The name is only for people reading this list. A tool missing here is still just a
+/// suggestion, which can be ignored or filed under another role.
+const NOT_GAMES: &[(&str, &str)] = &[
+    ("2375780", "Beem"),
+    ("431960", "Wallpaper Engine"),
+    ("629520", "Soundpad"),
+    ("1905180", "OBS Studio"),
+    ("365670", "Blender"),
+    ("353380", "Steam Link"),
+    ("250820", "SteamVR"),
+    ("228980", "Steamworks Common Redistributables"),
+    ("1070560", "Steam Linux Runtime 1.0 (scout)"),
+    ("1391110", "Steam Linux Runtime 2.0 (soldier)"),
+    ("1628350", "Steam Linux Runtime 3.0 (sniper)"),
+    ("1493710", "Proton Experimental"),
+    ("2180100", "Proton Hotfix"),
+];
+
+/// Whether the Steam app `app_id` is a known tool rather than a game.
+fn is_steam_tool(app_id: &str) -> bool {
+    NOT_GAMES.iter().any(|(id, _)| *id == app_id)
+}
+
 /// What a program that plays sound has told us about itself.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Program<'a> {
@@ -214,11 +239,15 @@ pub fn detect(proc: &Path, program: &Program<'_>, sources: &Sources) -> Option<D
         .then(|| pid.and_then(|pid| steam_app_id(proc, pid)))
         .flatten();
     if let Some(app_id) = steam_id {
-        found.role = Some("game");
-        found.reason = Some("launched by Steam".to_owned());
+        // Its name and icon are worth having either way; a tool just is not suggested as a game,
+        // whatever else it says about itself.
         found.label = steam_name(&sources.steam, &app_id).or(found.label);
         // Steam installs a game's icon into the icon theme under this name.
         found.icon = Some(format!("steam_icon_{app_id}"));
+        if !is_steam_tool(&app_id) {
+            found.role = Some("game");
+            found.reason = Some("launched by Steam".to_owned());
+        }
     } else if desktop.as_ref().is_some_and(|d| d.game) {
         found.role = Some("game");
         found.reason = Some("a Flatpak app listed as a game".to_owned());
@@ -379,6 +408,43 @@ mod tests {
         let found = r.detect(Some(200), Some("java"), None).unwrap();
         assert_eq!(found.reason.as_deref(), Some("launched by Steam"));
         assert_eq!(found.label, None, "no manifest to name it from");
+    }
+
+    #[test]
+    fn a_steam_tool_is_named_but_not_suggested_as_a_game() {
+        let r = rig("tools");
+        // Beem is on Steam and sets the same variables as a game.
+        r.process(500, "SteamAppId=2375780");
+        let found = r.detect(Some(500), Some("beem"), None);
+        let found = found.expect("its name and icon are still known");
+        assert_eq!(found.role, None);
+        assert_eq!(found.reason, None);
+        assert_eq!(found.icon.as_deref(), Some("steam_icon_2375780"));
+        // Nothing else about it turns it into a game either: not Proton, not what it says.
+        let wine = r.detect(Some(500), Some("wine64-preloader"), None).unwrap();
+        assert_eq!(wine.role, None);
+        let says = r.detect_as(Program {
+            pid: Some(500),
+            binary: Some("beem"),
+            role: Some("game"),
+            ..Program::default()
+        });
+        assert_eq!(says.unwrap().role, None);
+        // A game next to it is unaffected.
+        r.process(501, "SteamAppId=553850");
+        assert_eq!(
+            r.detect(Some(501), Some("x"), None).unwrap().role,
+            Some("game")
+        );
+    }
+
+    #[test]
+    fn the_list_of_steam_tools_has_no_duplicates_and_only_numbers() {
+        let mut ids: Vec<&str> = NOT_GAMES.iter().map(|(id, _)| *id).collect();
+        assert!(ids.iter().all(|id| id.bytes().all(|b| b.is_ascii_digit())));
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), NOT_GAMES.len());
     }
 
     #[test]

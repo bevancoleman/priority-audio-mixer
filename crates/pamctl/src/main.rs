@@ -51,6 +51,28 @@ enum ProfileCommand {
     },
 }
 
+/// What `edit-app` changes.
+#[derive(Debug, clap::Args)]
+struct EditAppArgs {
+    /// The app's id, as `pamctl apps` shows it.
+    app: String,
+    /// A new name to show.
+    #[arg(long)]
+    label: Option<String>,
+    /// A new role: chat, game or media. Refused for a chat the microphone or a hotkey uses.
+    #[arg(long)]
+    role: Option<String>,
+    /// Recognise it by this exact program binary instead.
+    #[arg(long, conflicts_with_all = ["name", "flatpak"])]
+    binary: Option<String>,
+    /// Recognise it by this Flatpak app id instead.
+    #[arg(long)]
+    flatpak: Option<String>,
+    /// Recognise it by this stream name instead.
+    #[arg(long)]
+    name: Option<String>,
+}
+
 #[derive(Debug, Subcommand)]
 #[allow(clippy::doc_markdown)] // these doc comments are the `--help` text, so no backticks
 enum Command {
@@ -107,6 +129,9 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
+    /// Change an app: rename it, move it to another role, or recognise it another way.
+    /// Anything you leave out stays as it is.
+    EditApp(EditAppArgs),
     /// Remove an app from the config. Refused while a profile sends the microphone to it by
     /// default or a hotkey talks to it.
     RemoveApp {
@@ -201,6 +226,7 @@ async fn run(command: Command) -> Result<(), String> {
             name,
             flatpak,
         } => return add_app(&proxy, &label, &role, [binary, name, flatpak]).await,
+        Command::EditApp(args) => return edit_app(&proxy, args).await,
         Command::RemoveApp { app } => return remove_app(&proxy, &app).await,
         Command::Log { level, follow } => return log(&proxy, &level, follow).await,
         Command::Tune { profile, yes } => return tune(&proxy, profile, yes).await,
@@ -253,6 +279,43 @@ async fn remove_app(proxy: &Proxy<'_>, app: &str) -> Result<(), String> {
         .await
         .map_err(explain)?;
     println!("removed `{app}`");
+    Ok(())
+}
+
+async fn edit_app(proxy: &Proxy<'_>, args: EditAppArgs) -> Result<(), String> {
+    let EditAppArgs {
+        app,
+        label,
+        role,
+        binary,
+        flatpak,
+        name,
+    } = args;
+    let nothing = label.is_none()
+        && role.is_none()
+        && binary.is_none()
+        && name.is_none()
+        && flatpak.is_none();
+    if nothing {
+        return Err(
+            "nothing to change: give --label, --role, --binary, --flatpak or --name".into(),
+        );
+    }
+    proxy
+        .call::<_, _, ()>(
+            "EditApp",
+            &(
+                app.as_str(),
+                label.unwrap_or_default().as_str(),
+                role.unwrap_or_default().as_str(),
+                binary.unwrap_or_default().as_str(),
+                name.unwrap_or_default().as_str(),
+                flatpak.unwrap_or_default().as_str(),
+            ),
+        )
+        .await
+        .map_err(explain)?;
+    println!("changed `{app}`");
     Ok(())
 }
 
@@ -751,6 +814,8 @@ mod tests {
             gain,
             icon: None,
             running: streams > 0,
+            match_by: String::new(),
+            match_value: String::new(),
         };
         Status {
             hotkeys: Vec::new(),

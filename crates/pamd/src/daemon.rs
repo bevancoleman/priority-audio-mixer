@@ -546,6 +546,28 @@ impl<G: Graph> Daemon<G> {
                 }
                 let _ = reply.send(result);
             }
+            Request::EditApp(app, label, role, binary, name, flatpak, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    let by = pam_config::edit::Recognise {
+                        flatpak: Some(&flatpak),
+                        binary: Some(&binary),
+                        name: Some(&name),
+                        icon: None,
+                    };
+                    let change = pam_config::edit::AppChange {
+                        label: Some(label.as_str()).filter(|l| !l.is_empty()),
+                        role: Some(role.as_str()).filter(|r| !r.is_empty()),
+                        by: (!(flatpak.is_empty() && binary.is_empty() && name.is_empty()))
+                            .then_some(by),
+                    };
+                    pam_config::edit::edit_app(text, &app, &change)
+                });
+                match &result {
+                    Ok(()) => tracing::info!("app `{app}` changed"),
+                    Err(e) => tracing::warn!("app `{app}` not changed: {e}"),
+                }
+                let _ = reply.send(result);
+            }
             Request::AddProfile(name, reply) => {
                 let mut id = String::new();
                 let result = self
@@ -1079,6 +1101,54 @@ mod tests {
         let err = ask(&mut d, |r| Request::RemoveApp("mumble".into(), r)).unwrap_err();
         assert!(err.contains("hotkey"), "{err}");
         assert!(ask(&mut d, |r| Request::RemoveApp("nope".into(), r)).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn an_app_edited_over_dbus_is_saved_and_live_and_a_refusal_writes_nothing() {
+        let (mut d, file) = saved_rig("edit-app");
+        let edit = |d: &mut Daemon<FakeGraph>, id: &str, label: &str, role: &str, binary: &str| {
+            ask(d, |r| {
+                Request::EditApp(
+                    id.into(),
+                    label.into(),
+                    role.into(),
+                    binary.into(),
+                    String::new(),
+                    String::new(),
+                    r,
+                )
+            })
+        };
+        edit(&mut d, "music", "Tunes", "game", "tunes").unwrap();
+        let c = files::parse_config(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let a = c.apps.iter().find(|a| a.id == "music").unwrap();
+        assert_eq!(a.label, "Tunes");
+        assert_eq!(a.role, pam_config::Role::Game);
+        assert_eq!(a.simple_rule(), Some(("binary", "tunes".to_owned())));
+        let live = d
+            .status(0)
+            .apps
+            .into_iter()
+            .find(|a| a.id == "music")
+            .unwrap();
+        assert_eq!(
+            (
+                live.label.as_str(),
+                live.match_by.as_str(),
+                live.match_value.as_str()
+            ),
+            ("Tunes", "binary", "tunes"),
+            "live, without a restart"
+        );
+
+        // Empty label and role and no rule: nothing to change, nothing breaks.
+        edit(&mut d, "music", "", "", "").unwrap();
+        let before = std::fs::read(&file).unwrap();
+        let err = edit(&mut d, "mumble", "", "media", "").unwrap_err();
+        assert!(err.contains("hotkey"), "{err}");
+        assert!(edit(&mut d, "nope", "X", "", "").is_err());
+        assert!(edit(&mut d, "music", "", "boss", "").is_err());
         assert_eq!(std::fs::read(&file).unwrap(), before);
     }
 

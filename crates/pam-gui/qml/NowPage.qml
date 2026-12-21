@@ -165,6 +165,130 @@ Kirigami.ScrollablePage {
         }
     }
 
+    // Edit an app: its name, its role, and what it is recognised by.
+    property string editId: ""
+    // The app has a rule the window cannot show as one field (several entries, or real regex), so
+    // that rule is left exactly as it is.
+    property bool editCustom: false
+    readonly property var editing: editId !== "" ? appById(editId) : undefined
+
+    function askEditApp(id) {
+        const app = appById(id)
+        if (!app) return
+        editId = id
+        editCustom = app.match_by === ""
+        editLabel.text = app.label
+        editRole.currentIndex = Math.max(0, editRole.indexOfValue(app.role))
+        editBy.currentIndex = Math.max(0, editBy.indexOfValue(app.match_by === "" ? "binary" : app.match_by))
+        editValue.text = app.match_value
+        editDialog.open()
+        editLabel.forceActiveFocus()
+        editLabel.selectAll()
+    }
+
+    Kirigami.PromptDialog {
+        id: editDialog
+        title: "Edit " + (page.editing ? page.editing.label : "app")
+        standardButtons: Kirigami.Dialog.Save | Kirigami.Dialog.Cancel
+        onAccepted: {
+            const app = page.editing
+            if (!app) return
+            const label = editLabel.text.trim()
+            if (label === "") {
+                Kirigami.ApplicationWindow.window.showPassiveNotification("An app needs a name")
+                return
+            }
+            let by = "", value = ""
+            if (!page.editCustom) {
+                by = editBy.currentValue
+                value = editValue.text.trim()
+                if (value === "") {
+                    Kirigami.ApplicationWindow.window.showPassiveNotification("Say what to recognise it by")
+                    return
+                }
+                // Unchanged: send nothing, so the rule is not rewritten for nothing.
+                if (by === app.match_by && value === app.match_value) { by = ""; value = "" }
+            }
+            page.backend.editApp(app.id, label, editRole.currentValue,
+                                 by === "binary" ? value : "", by === "name" ? value : "", by === "flatpak" ? value : "")
+        }
+        Kirigami.FormLayout {
+            QQC2.TextField {
+                id: editLabel
+                Kirigami.FormData.label: "Name:"
+                placeholderText: "Name"
+                Layout.minimumWidth: Kirigami.Units.gridUnit * 16
+            }
+            QQC2.ComboBox {
+                id: editRole
+                Kirigami.FormData.label: "Treat it as:"
+                textRole: "text"
+                valueRole: "value"
+                model: [
+                    { text: "A voice chat", value: "chat" },
+                    { text: "A game", value: "game" },
+                    { text: "Media", value: "media" }
+                ]
+                implicitContentWidthPolicy: QQC2.ComboBox.WidestText
+            }
+            QQC2.ComboBox {
+                id: editBy
+                Kirigami.FormData.label: "Recognise it by:"
+                visible: !page.editCustom
+                textRole: "text"
+                valueRole: "value"
+                model: [
+                    { text: "Its program", value: "binary" },
+                    { text: "Its Flatpak app id", value: "flatpak" },
+                    { text: "Its stream name", value: "name" }
+                ]
+                implicitContentWidthPolicy: QQC2.ComboBox.WidestText
+            }
+            QQC2.TextField {
+                id: editValue
+                visible: !page.editCustom
+                Kirigami.FormData.label: "Exactly:"
+                placeholderText: "For example firefox"
+                onAccepted: editDialog.accept()
+            }
+            QQC2.Label {
+                visible: page.editCustom
+                Kirigami.FormData.label: "Recognised by:"
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 18
+                wrapMode: Text.WordWrap
+                text: "A rule written in the config file. Editing the name or role leaves it as it is."
+            }
+        }
+    }
+
+    // `--selftest-edit g1` drives the edit dialog as a person would: open it on that app, rename it,
+    // move it to Media and save. For the tests, which then read the config file.
+    Timer {
+        readonly property int at: Qt.application.arguments.indexOf("--selftest-edit")
+        running: at >= 0
+        interval: 1500
+        onTriggered: {
+            page.askEditApp(Qt.application.arguments[at + 1])
+            editLabel.text = "Renamed by the test"
+            editRole.currentIndex = editRole.indexOfValue("media")
+            // With --screenshot it stays open, and its picture is saved next to the page's.
+            const shot = Qt.application.arguments.indexOf("--screenshot")
+            if (shot < 0) editDialog.accept()
+            else dialogShot.start()
+        }
+    }
+
+    Timer {
+        id: dialogShot
+        interval: 800
+        onTriggered: {
+            const path = Qt.application.arguments[Qt.application.arguments.indexOf("--screenshot") + 1]
+            editDialog.contentItem.grabToImage(function (r) {
+                console.log("dialog " + (r.saveToFile(path.replace(/\.png$/, "") + "-dialog.png") ? "saved" : "FAILED"))
+            })
+        }
+    }
+
     Kirigami.PromptDialog {
         id: deleteDialog
         title: "Delete this profile?"
@@ -490,6 +614,10 @@ Kirigami.ScrollablePage {
                                     }
                                     QQC2.MenuSeparator { }
                                     QQC2.MenuItem {
+                                        text: "Edit…"
+                                        onTriggered: page.askEditApp(slot.modelData)
+                                    }
+                                    QQC2.MenuItem {
                                         text: "Remove this app"
                                         onTriggered: page.backend.removeApp(slot.modelData)
                                     }
@@ -594,6 +722,10 @@ Kirigami.ScrollablePage {
                             QQC2.Menu {
                                 id: otherMenu
                                 QQC2.MenuItem {
+                                    text: "Edit…"
+                                    onTriggered: page.askEditApp(other.modelData)
+                                }
+                                QQC2.MenuItem {
                                     text: "Remove this app"
                                     onTriggered: page.backend.removeApp(other.modelData)
                                 }
@@ -667,6 +799,10 @@ Kirigami.ScrollablePage {
                                         onClicked: smallMenu.popup()
                                         QQC2.Menu {
                                             id: smallMenu
+                                            QQC2.MenuItem {
+                                                text: "Edit…"
+                                                onTriggered: page.askEditApp(small.modelData)
+                                            }
                                             QQC2.MenuItem {
                                                 text: "Remove this app"
                                                 onTriggered: page.backend.removeApp(small.modelData)
