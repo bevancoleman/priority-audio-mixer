@@ -68,6 +68,10 @@ pub struct AppConfig {
     /// Match entries, any may match.
     #[serde(rename = "match", default)]
     pub matches: Vec<MatchEntry>,
+    /// An icon name from the icon theme, or a path to an image. Without one the program's own
+    /// icon is looked up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// Duck levels, fractions of the base volume.

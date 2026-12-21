@@ -287,6 +287,8 @@ pub struct Recognise<'a> {
     pub binary: Option<&'a str>,
     /// `application.name`.
     pub name: Option<&'a str>,
+    /// An icon to keep with the app, such as a Steam game's, which is only known while it runs.
+    pub icon: Option<&'a str>,
 }
 
 /// Add an app named `label` with `role`, recognised exactly as `by` says. A chat also gets the
@@ -320,6 +322,9 @@ pub fn add_app(
     table.insert("id", value(id.as_str()));
     table.insert("label", value(label));
     table.insert("role", value(role));
+    if let Some(icon) = present(by.icon) {
+        table.insert("icon", value(icon));
+    }
     let mut entry = toml_edit::InlineTable::new();
     entry.insert(kind, format!("^{}$", regex::escape(wanted)).into());
     let mut entries = toml_edit::Array::new();
@@ -750,9 +755,16 @@ mod tests {
             flatpak: Some("com.mojang.Minecraft"),
             binary: Some("java"),
             name: Some("java"),
+            icon: Some("com.mojang.Minecraft"),
         };
         let (out, id) = add_app(DEFAULT_TOML, "Minecraft", "game", &by).unwrap();
         let c = Config::from_toml(&out).unwrap();
+        let added = c.apps.iter().find(|a| a.id == id).unwrap();
+        assert_eq!(
+            added.icon.as_deref(),
+            Some("com.mojang.Minecraft"),
+            "kept for when it is closed"
+        );
         let matcher = crate::Matcher::new(&c);
         let stream = |flatpak: Option<&str>, binary: &str| pam_engine::StreamProps {
             flatpak: flatpak.map(Into::into),
@@ -852,7 +864,8 @@ mod tests {
                 Recognise {
                     binary: Some(""),
                     name: Some(""),
-                    flatpak: Some("")
+                    flatpak: Some(""),
+                    icon: None,
                 }
             )
             .unwrap_err(),

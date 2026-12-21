@@ -708,8 +708,11 @@ fn render_apps(s: &Status) -> String {
             .to_owned()
         } else if a.gain < 0.995 {
             format!("lowered to {}", percent(a.gain))
+        } else if a.role == pam_config::Role::Chat {
+            // A chat has a stream while you are in its channel, talking or not.
+            "connected".to_owned()
         } else {
-            "playing".to_owned()
+            "streaming audio".to_owned()
         };
         let role = format!("{:?}", a.role).to_lowercase();
         let _ = writeln!(
@@ -719,7 +722,7 @@ fn render_apps(s: &Status) -> String {
         );
     }
     if !s.others.is_empty() {
-        out.push_str("\nPlaying, but matching no app (add one with `pamctl add-app`):\n");
+        out.push_str("\nMaking sound, but matching no app (add one with `pamctl add-app`):\n");
         for o in &s.others {
             let how = match (o.match_by.as_str(), &o.flatpak, &o.binary, &o.name) {
                 ("flatpak", Some(app), _, _) => format!("--flatpak {app}"),
@@ -787,7 +790,7 @@ mod tests {
         let line = |id: &str| text.lines().find(|l| l.starts_with(id)).unwrap().to_owned();
         assert!(line("mumble").ends_with("speaking"));
         assert!(line("game").ends_with("lowered to 30%"));
-        assert!(line("music").ends_with("playing"));
+        assert!(line("music").ends_with("streaming audio"));
         assert!(line("discord").ends_with("not running"));
     }
 

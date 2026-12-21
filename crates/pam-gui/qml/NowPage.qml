@@ -21,8 +21,11 @@ Kirigami.ScrollablePage {
     // The rows are keyed by app id and only rebuilt when the set or order changes, so a poll
     // that changes a level just updates the existing cards instead of recreating them.
     property var chatIds: []
-    property var gameIds: []
-    property var mediaIds: []
+    // Games and media that are running get a full card. The rest are listed small below them.
+    property var gameLive: []
+    property var gameIdle: []
+    property var mediaLive: []
+    property var mediaIdle: []
     // Streams nothing claims. A daemon from before this existed does not send them.
     readonly property var others: status && status.others ? status.others : []
     property bool dragging: false
@@ -31,11 +34,15 @@ Kirigami.ScrollablePage {
     onStatusChanged: {
         const apps = Format.orderedApps(status)
         const chats = apps.filter(a => a.role === "chat").map(a => a.id)
-        const games = apps.filter(a => a.role === "game").map(a => a.id)
-        const media = apps.filter(a => a.role === "media").map(a => a.id)
         if (chats.join("|") !== chatIds.join("|")) chatIds = chats
-        if (games.join("|") !== gameIds.join("|")) gameIds = games
-        if (media.join("|") !== mediaIds.join("|")) mediaIds = media
+        const same = (a, b) => a.join("|") === b.join("|")
+        const split = role => apps.filter(a => a.role === role)
+        const live = role => split(role).filter(a => a.running).map(a => a.id)
+        const idle = role => split(role).filter(a => !a.running).map(a => a.id)
+        if (!same(live("game"), gameLive)) gameLive = live("game")
+        if (!same(idle("game"), gameIdle)) gameIdle = idle("game")
+        if (!same(live("media"), mediaLive)) mediaLive = live("media")
+        if (!same(idle("media"), mediaIdle)) mediaIdle = idle("media")
     }
 
     // The frame that shows a section is a place to drop on, while an unclaimed app is dragged.
@@ -491,15 +498,15 @@ Kirigami.ScrollablePage {
         Repeater {
             id: roleAreas
             model: [
-                { role: "game", title: "Games", ids: page.gameIds, hint: "No game yet. Drop one here." },
-                { role: "media", title: "Media", ids: page.mediaIds, hint: "No media app yet. Drop one here." }
+                { role: "game", title: "Games", live: page.gameLive, idle: page.gameIdle, hint: "No game yet. Drop one here." },
+                { role: "media", title: "Media", live: page.mediaLive, idle: page.mediaIdle, hint: "No media app yet. Drop one here." }
             ]
             delegate: Item {
                 id: area
                 required property var modelData
                 Layout.fillWidth: true
                 implicitHeight: areaColumn.implicitHeight
-                visible: modelData.ids.length > 0 || page.others.length > 0
+                visible: modelData.live.length + modelData.idle.length > 0 || page.others.length > 0
                 DropFrame { }
                 ColumnLayout {
                     id: areaColumn
@@ -511,7 +518,7 @@ Kirigami.ScrollablePage {
                         color: Kirigami.Theme.disabledTextColor
                     }
                     QQC2.Label {
-                        visible: area.modelData.ids.length === 0
+                        visible: area.modelData.live.length + area.modelData.idle.length === 0
                         text: area.modelData.hint
                         color: Kirigami.Theme.disabledTextColor
                     }
@@ -519,7 +526,7 @@ Kirigami.ScrollablePage {
                         spacing: page.cardSpacing
                         Layout.fillWidth: true
             Repeater {
-                model: area.modelData.ids
+                model: area.modelData.live
                 delegate: Rectangle {
                     id: other
                     required property string modelData
@@ -568,6 +575,47 @@ Kirigami.ScrollablePage {
                     }
                 }
             }
+                    }
+
+                    // Set up but not running: small, three to a row, out of the way.
+                    Flow {
+                        id: idleFlow
+                        Layout.fillWidth: true
+                        visible: area.modelData.idle.length > 0
+                        spacing: page.cardSpacing
+                        readonly property real cellWidth: Math.floor((width - 2 * spacing) / 3)
+                        Repeater {
+                            model: area.modelData.idle
+                            delegate: Rectangle {
+                                id: small
+                                required property string modelData
+                                readonly property var app: page.appById(modelData)
+                                visible: app !== undefined
+                                width: Math.max(idleFlow.cellWidth, Kirigami.Units.gridUnit * 8)
+                                height: page.cardHeight * 0.45
+                                radius: Kirigami.Units.cornerRadius
+                                color: Kirigami.Theme.backgroundColor
+                                border.width: 1
+                                border.color: Qt.alpha(Kirigami.Theme.textColor, 0.15)
+                                opacity: 0.65
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: Kirigami.Units.smallSpacing * 2
+                                    spacing: Kirigami.Units.smallSpacing * 2
+                                    Kirigami.Icon {
+                                        source: small.app && small.app.icon ? small.app.icon : (small.app ? page.icon(small.app) : "")
+                                        fallback: small.app ? page.icon(small.app) : "audio-card"
+                                        implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                                        implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                                    }
+                                    QQC2.Label {
+                                        text: small.app ? small.app.label : ""
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

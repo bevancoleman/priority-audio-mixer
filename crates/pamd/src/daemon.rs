@@ -349,8 +349,15 @@ impl<G: Graph> Daemon<G> {
         let mut status = self.runtime.status(now_ms);
         for app in &mut status.apps {
             app.running |= self.running_apps.contains(&app.id);
+            // What the stream names, else what the config keeps, else the program's launcher.
             if app.icon.is_none() {
-                app.icon = self.app_icons.get(&app.id).cloned();
+                app.icon = self
+                    .config
+                    .apps
+                    .iter()
+                    .find(|a| a.id == app.id)
+                    .and_then(|a| a.icon.clone())
+                    .or_else(|| self.app_icons.get(&app.id).cloned());
             }
         }
         for other in &mut status.others {
@@ -371,6 +378,13 @@ impl<G: Graph> Daemon<G> {
     /// Decide which of the unclaimed programs look like games, by looking at their processes
     /// under `proc`.
     fn note_detections(&mut self, proc: &Path, now_ms: u64) {
+        for app in &self.config.apps {
+            if !self.app_icons.contains_key(&app.id)
+                && let Some(icon) = crate::detect::launcher_icon(app, &self.sources.launchers)
+            {
+                self.app_icons.insert(app.id.clone(), icon);
+            }
+        }
         // An app's stream may name no icon (a Proton game), so remember the one its program
         // has. Kept after the program closes, so its card does not lose it.
         for (app, props) in self.runtime.app_streams() {
@@ -474,12 +488,29 @@ impl<G: Graph> Daemon<G> {
             }
             Request::AddApp(label, role, binary, name, flatpak, reply) => {
                 let mut id = String::new();
+                // The icon of the program being added, kept so the card has it when closed.
+                let icon = self
+                    .status(now_ms)
+                    .others
+                    .into_iter()
+                    .find(|o| {
+                        let same =
+                            |a: &Option<String>, b: &str| !b.is_empty() && a.as_deref() == Some(b);
+                        match o.match_by.as_str() {
+                            "flatpak" => same(&o.flatpak, &flatpak),
+                            "name" => same(&o.name, &name),
+                            _ => same(&o.binary, &binary),
+                        }
+                    })
+                    .and_then(|o| o.icon)
+                    .unwrap_or_default();
                 let result = self
                     .edit_config(now_ms, |text| {
                         let by = pam_config::edit::Recognise {
                             flatpak: Some(&flatpak),
                             binary: Some(&binary),
                             name: Some(&name),
+                            icon: Some(&icon),
                         };
                         let (out, new) = pam_config::edit::add_app(text, &label, &role, &by)?;
                         id = new;

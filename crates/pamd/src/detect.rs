@@ -28,6 +28,8 @@ pub struct Sources {
     pub steam: Vec<PathBuf>,
     /// Folders of `.desktop` files, where Flatpak exports its apps.
     pub desktop: Vec<PathBuf>,
+    /// Every installed program's launcher, read once, to find a program's icon.
+    pub launchers: Vec<Launcher>,
 }
 
 impl Sources {
@@ -48,8 +50,127 @@ impl Sources {
                 PathBuf::from("/var/lib/flatpak/exports/share/applications"),
                 home.join(".local/share/flatpak/exports/share/applications"),
             ]),
+            launchers: load_launchers(&existing(&[
+                PathBuf::from("/usr/share/applications"),
+                PathBuf::from("/usr/local/share/applications"),
+                home.join(".local/share/applications"),
+                PathBuf::from("/var/lib/flatpak/exports/share/applications"),
+                home.join(".local/share/flatpak/exports/share/applications"),
+            ])),
         }
     }
+}
+
+/// An installed program's `.desktop` file, as far as finding its icon needs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Launcher {
+    /// The file name without `.desktop`, lowercase.
+    pub stem: String,
+    /// `Name=`, lowercase.
+    pub name: String,
+    /// `Icon=`.
+    pub icon: String,
+    /// The program `Exec=` runs, lowercase, without its folder.
+    pub program: String,
+    /// `StartupWMClass=`, lowercase.
+    pub window_class: String,
+}
+
+fn parse_launcher(stem: &str, text: &str) -> Option<Launcher> {
+    let mut l = Launcher {
+        stem: stem.to_lowercase(),
+        ..Launcher::default()
+    };
+    let mut in_main_group = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_main_group = line == "[Desktop Entry]";
+        } else if in_main_group && let Some((key, value)) = line.split_once('=') {
+            match key {
+                "Name" => l.name = value.to_lowercase(),
+                "Icon" => value.clone_into(&mut l.icon),
+                "StartupWMClass" => l.window_class = value.to_lowercase(),
+                "Exec" => {
+                    // `env X=1 /usr/bin/discord %U`: the first word that is not `env` or a setting.
+                    l.program = value
+                        .split_whitespace()
+                        .find(|w| *w != "env" && !w.contains('='))
+                        .and_then(|w| Path::new(w).file_name())
+                        .map(|f| f.to_string_lossy().to_lowercase())
+                        .unwrap_or_default();
+                }
+                _ => {}
+            }
+        }
+    }
+    (!l.icon.is_empty()).then_some(l)
+}
+
+fn load_launchers(dirs: &[PathBuf]) -> Vec<Launcher> {
+    let mut found = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "desktop") {
+                continue;
+            }
+            let (Some(stem), Ok(text)) = (
+                path.file_stem().map(|s| s.to_string_lossy().into_owned()),
+                fs::read_to_string(&path),
+            ) else {
+                continue;
+            };
+            found.extend(parse_launcher(&stem, &text));
+        }
+    }
+    found
+}
+
+/// The words in a match pattern that could be a program's name: `^(discord|vesktop)$` gives
+/// `discord` and `vesktop`.
+fn names_in(pattern: &str) -> Vec<String> {
+    pattern
+        .split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_' || c == '.'))
+        .filter(|w| w.len() > 2)
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// The icon of the installed program an app is, found from what the app is matched by: its
+/// launcher is named for it, runs it, or has its window class. An app matched only by a name
+/// that is not a program (a game's stream name) finds nothing, rather than something wrong.
+#[must_use]
+pub fn launcher_icon(app: &pam_config::AppConfig, launchers: &[Launcher]) -> Option<String> {
+    let wanted: Vec<String> = app
+        .matches
+        .iter()
+        .flat_map(|m| [&m.binary, &m.name])
+        .flatten()
+        .flat_map(|p| names_in(p))
+        .collect();
+    let exact = |w: &str, l: &Launcher| {
+        l.stem == w
+            || l.stem.ends_with(&format!(".{w}"))
+            || l.program == w
+            || l.window_class == w
+            || l.name == w
+    };
+    wanted
+        .iter()
+        .find_map(|w| launchers.iter().find(|l| exact(w, l)))
+        // `vivaldi` runs `vivaldi-stable`.
+        .or_else(|| {
+            wanted.iter().find_map(|w| {
+                launchers
+                    .iter()
+                    .find(|l| l.program.starts_with(&format!("{w}-")))
+            })
+        })
+        .map(|l| l.icon.clone())
 }
 
 /// Environment variables Steam sets for a game, and Proton for a Windows one.
@@ -189,6 +310,7 @@ mod tests {
             sources: Sources {
                 steam: vec![steam],
                 desktop: vec![desktop],
+                launchers: Vec::new(),
             },
         }
     }
@@ -311,5 +433,73 @@ mod tests {
         assert_eq!(found.role, None, "nothing says it is a game");
         assert_eq!(found.label.as_deref(), Some("Minecraft Launcher"));
         assert_eq!(r.detect(None, Some("x"), Some("org.unknown.App")), None);
+    }
+
+    fn app(matches: &[(&str, &str)], label: &str) -> pam_config::AppConfig {
+        let list = matches
+            .iter()
+            .map(|(field, pattern)| format!("{{ {field} = '{pattern}' }}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let toml =
+            format!("[[apps]]\nid = 'x'\nlabel = '{label}'\nrole = 'chat'\nmatch = [{list}]\n");
+        toml::from_str::<Doc>(&toml).unwrap().apps.remove(0)
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Doc {
+        apps: Vec<pam_config::AppConfig>,
+    }
+
+    fn launcher(stem: &str, name: &str, exec: &str, icon: &str) -> Launcher {
+        parse_launcher(
+            stem,
+            &format!("[Desktop Entry]\nName={name}\nExec={exec}\nIcon={icon}\n[Desktop Action a]\nIcon=wrong\n"),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn an_app_finds_its_icon_from_the_installed_launcher_of_the_program_it_matches() {
+        let launchers = vec![
+            launcher("org.mumble.Mumble", "Mumble", "mumble %u", "mumble"),
+            launcher(
+                "discord",
+                "Discord",
+                "env X=1 /usr/bin/discord %U",
+                "discord",
+            ),
+            launcher(
+                "vivaldi-stable",
+                "Vivaldi",
+                "/usr/bin/vivaldi-stable %U",
+                "vivaldi",
+            ),
+            launcher("org.gnome.Music", "Music", "gnome-music", "gnome-music"),
+        ];
+        let icon = |a| launcher_icon(&a, &launchers);
+        assert_eq!(
+            icon(app(&[("name", "^mumble$")], "Mumble")).as_deref(),
+            Some("mumble")
+        );
+        assert_eq!(
+            icon(app(&[("binary", "discord|vesktop")], "Discord")).as_deref(),
+            Some("discord")
+        );
+        assert_eq!(
+            icon(app(
+                &[("binary", "vivaldi"), ("name", "vivaldi|chromium")],
+                "Background music"
+            ))
+            .as_deref(),
+            Some("vivaldi"),
+            "`vivaldi` runs `vivaldi-stable`"
+        );
+        // A label or id that happens to be a word is not enough: only what it matches counts.
+        assert_eq!(icon(app(&[("binary", "your-game-binary")], "Music")), None);
+        assert_eq!(
+            icon(app(&[("name", "^Subnautica 2$")], "Subnautica 2")),
+            None
+        );
     }
 }
