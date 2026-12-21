@@ -15,7 +15,7 @@ Kirigami.ScrollablePage {
 
     title: "Now"
 
-    readonly property real cardHeight: Kirigami.Units.gridUnit * 4
+    readonly property real cardHeight: Kirigami.Units.gridUnit * 4.5
     readonly property real cardSpacing: Kirigami.Units.smallSpacing * 2
 
     // The rows are keyed by app id and only rebuilt when the set or order changes, so a poll
@@ -208,7 +208,9 @@ Kirigami.ScrollablePage {
     }
 
     ColumnLayout {
-        spacing: Kirigami.Units.largeSpacing
+        // More space between sections than inside one, so a heading reads as belonging to the
+        // cards under it.
+        spacing: Kirigami.Units.largeSpacing * 2
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
@@ -247,7 +249,7 @@ Kirigami.ScrollablePage {
             ColumnLayout {
               id: micColumn
               anchors.fill: parent
-              anchors.margins: Kirigami.Units.largeSpacing
+              anchors.margins: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
               spacing: Kirigami.Units.smallSpacing
             RowLayout {
                 Layout.fillWidth: true
@@ -397,7 +399,7 @@ Kirigami.ScrollablePage {
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.margins: Kirigami.Units.largeSpacing
+                            anchors.margins: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
                             spacing: Kirigami.Units.largeSpacing
 
                             // A grip drawn as dots: it needs no icon from the theme.
@@ -555,7 +557,7 @@ Kirigami.ScrollablePage {
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.margins: Kirigami.Units.largeSpacing
+                        anchors.margins: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
                         spacing: Kirigami.Units.largeSpacing
                         Kirigami.Icon {
                             source: other.app && other.app.icon ? other.app.icon : (other.app ? page.icon(other.app) : "")
@@ -736,7 +738,7 @@ Kirigami.ScrollablePage {
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.margins: Kirigami.Units.largeSpacing
+                            anchors.margins: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
                             spacing: Kirigami.Units.largeSpacing
                             Kirigami.Icon {
                                 source: stray.modelData.icon ?? "audio-card"
