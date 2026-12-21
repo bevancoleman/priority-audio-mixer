@@ -310,4 +310,7 @@ pub struct Config {
     /// The sound that says where the microphone went.
     #[serde(default)]
     pub cues: CuesConfig,
+    /// Programs the user asked not to be told about: the keys the daemon lists them under.
+    #[serde(default)]
+    pub ignored: Vec<String>,
 }

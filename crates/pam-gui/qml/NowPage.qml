@@ -969,6 +969,14 @@ Kirigami.ScrollablePage {
                                 onClicked: stray.claim(stray.modelData.suggested_role)
                             }
                             QQC2.ToolButton {
+                                icon.name: "view-hidden"
+                                display: QQC2.AbstractButton.IconOnly
+                                text: "Ignore"
+                                QQC2.ToolTip.visible: hovered
+                                QQC2.ToolTip.text: "Stop listing this program, for example text-to-speech. You can list it again in Settings."
+                                onClicked: page.backend.ignoreProgram(stray.modelData.key, true)
+                            }
+                            QQC2.ToolButton {
                                 text: "Add as…"
                                 onClicked: strayMenu.popup()
                                 QQC2.Menu {

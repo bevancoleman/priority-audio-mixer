@@ -29,6 +29,8 @@ pub enum Command {
     SetDefaultTarget(String, String),
     /// The beep's setting (`enabled` or `volume`) and the new value.
     SetCues(String, String),
+    /// Stop listing a program (true) or list it again (false): its key.
+    Ignore(String, bool),
     WatchLog(bool),
     /// Label, role, binary, stream name and Flatpak id (each may be empty).
     AddApp(String, String, String, String, String),
@@ -208,6 +210,7 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
         Command::SetPriority(profile, order) => {
             proxy.call("SetPriority", &(profile.as_str(), order)).await
         }
+        Command::Ignore(key, ignore) => proxy.call("IgnoreProgram", &(key.as_str(), ignore)).await,
         Command::SetCues(key, value) => {
             proxy.call("SetCues", &(key.as_str(), value.as_str())).await
         }

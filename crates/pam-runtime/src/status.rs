@@ -191,6 +191,9 @@ pub struct Status {
     /// Whether the microphone cue plays, and how loud.
     #[serde(default)]
     pub cues: Cues,
+    /// The keys of the programs the user chose not to be told about.
+    #[serde(default)]
+    pub ignored: Vec<String>,
     /// Playing streams that match no app.
     #[serde(default)]
     pub others: Vec<OtherStream>,

@@ -48,6 +48,11 @@ pub mod qobject {
         #[cxx_name = "setPriority"]
         fn set_priority(self: &Backend, profile: &QString, order_json: &QString);
 
+        /// Stop listing a program among the other apps playing sound, or list it again.
+        #[qinvokable]
+        #[cxx_name = "ignoreProgram"]
+        fn ignore_program(self: &Backend, key: &QString, ignore: bool);
+
         /// Change the beep that says where the microphone went: `enabled` or `volume`.
         #[qinvokable]
         #[cxx_name = "setCues"]
@@ -201,6 +206,10 @@ impl qobject::Backend {
     #[allow(clippy::unused_self)]
     pub fn start_daemon(&self) -> QString {
         QString::from(crate::launch::start_daemon().err().unwrap_or_default())
+    }
+
+    pub fn ignore_program(&self, key: &QString, ignore: bool) {
+        self.rust().send(Command::Ignore(key.to_string(), ignore));
     }
 
     pub fn set_cues(&self, key: &QString, value: &QString) {

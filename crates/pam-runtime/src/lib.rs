@@ -368,6 +368,9 @@ impl<G: Graph> Runtime<G> {
             } else {
                 shown.to_lowercase()
             };
+            if self.config.ignored.contains(&key) {
+                continue;
+            }
             let group = groups.entry(key.clone()).or_insert_with(|| OtherStream {
                 key,
                 label: if speech {
@@ -468,6 +471,7 @@ impl<G: Graph> Runtime<G> {
                 })
                 .collect(),
             others: self.other_streams(),
+            ignored: self.config.ignored.clone(),
             cues: Cues {
                 enabled: self.config.cues.enabled,
                 volume: self.config.cues.volume,

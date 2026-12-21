@@ -70,6 +70,7 @@ The config is one TOML file at `~/.config/priority-audio-mixer/config.toml`. Onl
 ```toml
 version = 1
 active_profile = "ops"
+ignored = []                        # programs not to list as "other apps" (the Ignore button)
 
 [[apps]]
 id = "discord"

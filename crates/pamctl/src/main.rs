@@ -860,6 +860,7 @@ mod tests {
         Status {
             ducking: pam_runtime::Ducking::default(),
             cues: pam_runtime::Cues::default(),
+            ignored: Vec::new(),
             hotkeys: Vec::new(),
             version: Status::VERSION,
             profile: "ops".into(),

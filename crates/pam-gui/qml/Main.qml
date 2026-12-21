@@ -88,7 +88,7 @@ Kirigami.ApplicationWindow {
             Kirigami.Action {
                 text: "Settings"
                 icon.name: "configure"
-                onTriggered: root.show(settingsPage, { prefs: prefs })
+                onTriggered: root.show(settingsPage, { prefs: prefs, backend: backend })
             }
         ]
     }
@@ -123,7 +123,7 @@ Kirigami.ApplicationWindow {
         } else if (wanted === "ducking") {
             show(duckingPage, { backend: backend })
         } else if (wanted === "settings") {
-            show(settingsPage, { prefs: prefs })
+            show(settingsPage, { prefs: prefs, backend: backend })
         } else {
             show(nowPage, { backend: backend })
         }
