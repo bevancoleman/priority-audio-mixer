@@ -351,21 +351,33 @@ impl<G: Graph> Runtime<G> {
             let Some((shown, match_by)) = identity(props) else {
                 continue;
             };
-            let group = groups
-                .entry(shown.to_lowercase())
-                .or_insert_with(|| OtherStream {
-                    key: shown.to_lowercase(),
-                    label: props.name.clone().unwrap_or_else(|| shown.clone()),
-                    binary: props.binary.clone(),
-                    name: props.name.clone(),
-                    flatpak: props.flatpak.clone(),
-                    match_by: match_by.to_owned(),
-                    icon: None,
-                    streams: 0,
-                    pids: Vec::new(),
-                    suggested_role: None,
-                    reason: None,
-                });
+            // The text-to-speech service shows up once per voice engine. Those are one service.
+            let speech = props
+                .name
+                .as_deref()
+                .is_some_and(|n| n.to_lowercase().starts_with("speech-dispatcher"));
+            let key = if speech {
+                "speech-dispatcher".to_owned()
+            } else {
+                shown.to_lowercase()
+            };
+            let group = groups.entry(key.clone()).or_insert_with(|| OtherStream {
+                key,
+                label: if speech {
+                    "Text-to-speech (speech-dispatcher)".to_owned()
+                } else {
+                    props.name.clone().unwrap_or_else(|| shown.clone())
+                },
+                binary: props.binary.clone(),
+                name: props.name.clone(),
+                flatpak: props.flatpak.clone(),
+                match_by: match_by.to_owned(),
+                icon: None,
+                streams: 0,
+                pids: Vec::new(),
+                suggested_role: None,
+                reason: None,
+            });
             group.streams += 1;
             if let Some(pid) = props.pid.filter(|p| !group.pids.contains(p)) {
                 group.pids.push(pid);

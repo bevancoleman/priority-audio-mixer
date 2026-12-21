@@ -996,9 +996,30 @@ mod status_tests {
             1.0,
             false,
         );
+        for engine in ["speech-dispatcher-dummy", "speech-dispatcher-espeak-ng"] {
+            r.rt.graph().add_stream(
+                Direction::Playback,
+                stream("sd_dummy", engine, None),
+                1.0,
+                false,
+            );
+        }
         r.run(200);
 
         let others = r.rt.status(r.now).others;
+        let speech: Vec<_> = others
+            .iter()
+            .filter(|o| o.key.starts_with("speech"))
+            .collect();
+        assert_eq!(
+            speech.len(),
+            1,
+            "one service, not one per voice: {others:?}"
+        );
+        assert_eq!(
+            (speech[0].streams, speech[0].label.as_str()),
+            (2, "Text-to-speech (speech-dispatcher)")
+        );
         let find = |key: &str| {
             others
                 .iter()

@@ -21,23 +21,38 @@ Kirigami.ScrollablePage {
     // The rows are keyed by app id and only rebuilt when the set or order changes, so a poll
     // that changes a level just updates the existing cards instead of recreating them.
     property var chatIds: []
-    property var otherIds: []
+    property var gameIds: []
+    property var mediaIds: []
     // Streams nothing claims. A daemon from before this existed does not send them.
     readonly property var others: status && status.others ? status.others : []
     property bool dragging: false
     // An unclaimed app is being dragged towards a role.
     property bool draggingOther: false
-    readonly property var roleZones: [
-        { role: "chat", text: "Voice chat", icon: "audio-headset" },
-        { role: "game", text: "Game", icon: "applications-games" },
-        { role: "media", text: "Media", icon: "multimedia-player" }
-    ]
     onStatusChanged: {
         const apps = Format.orderedApps(status)
         const chats = apps.filter(a => a.role === "chat").map(a => a.id)
-        const others = apps.filter(a => a.role !== "chat").map(a => a.id)
+        const games = apps.filter(a => a.role === "game").map(a => a.id)
+        const media = apps.filter(a => a.role === "media").map(a => a.id)
         if (chats.join("|") !== chatIds.join("|")) chatIds = chats
-        if (others.join("|") !== otherIds.join("|")) otherIds = others
+        if (games.join("|") !== gameIds.join("|")) gameIds = games
+        if (media.join("|") !== mediaIds.join("|")) mediaIds = media
+    }
+
+    // The frame that shows a section is a place to drop on, while an unclaimed app is dragged.
+    component DropFrame: Rectangle {
+        anchors.fill: parent
+        anchors.margins: -Kirigami.Units.smallSpacing
+        z: -1
+        radius: Kirigami.Units.cornerRadius
+        color: page.draggingOther ? Qt.alpha(Kirigami.Theme.highlightColor, 0.12) : "transparent"
+        border.width: page.draggingOther ? 2 : 0
+        border.color: Kirigami.Theme.highlightColor
+        Behavior on color { ColorAnimation { duration: 120 } }
+    }
+
+    // The three areas an unclaimed app can be dropped on, as items.
+    function areaFor(role) {
+        return role === "chat" ? chatArea : (role === "game" ? roleAreas.itemAt(0) : roleAreas.itemAt(1))
     }
 
     function appById(id) {
@@ -247,8 +262,19 @@ Kirigami.ScrollablePage {
             }
         }
 
+        // Each section is also where an unclaimed app is dropped to add it with that role.
+        Item {
+            id: chatArea
+            Layout.fillWidth: true
+            implicitHeight: chatSection.implicitHeight
+            visible: page.chatIds.length > 0 || page.others.length > 0
+            DropFrame { }
+            ColumnLayout {
+                id: chatSection
+                width: parent.width
+                spacing: Kirigami.Units.smallSpacing
         Kirigami.Heading {
-            visible: page.chatIds.length > 0
+            visible: page.chatIds.length > 0 || page.others.length > 0
             level: 4
             text: "Voice chats, highest priority first"
             color: Kirigami.Theme.disabledTextColor
@@ -411,20 +437,46 @@ Kirigami.ScrollablePage {
                 }
             }
         }
-
-        Kirigami.Heading {
-            visible: page.otherIds.length > 0
-            level: 4
-            text: "Game and media"
-            color: Kirigami.Theme.disabledTextColor
+                QQC2.Label {
+                    visible: page.chatIds.length === 0
+                    text: "No voice chat yet. Drop one here."
+                    color: Kirigami.Theme.disabledTextColor
+                }
+            }
         }
 
-        ColumnLayout {
-            spacing: page.cardSpacing
-            Layout.fillWidth: true
-
+        Repeater {
+            id: roleAreas
+            model: [
+                { role: "game", title: "Games", ids: page.gameIds, hint: "No game yet. Drop one here." },
+                { role: "media", title: "Media", ids: page.mediaIds, hint: "No media app yet. Drop one here." }
+            ]
+            delegate: Item {
+                id: area
+                required property var modelData
+                Layout.fillWidth: true
+                implicitHeight: areaColumn.implicitHeight
+                visible: modelData.ids.length > 0 || page.others.length > 0
+                DropFrame { }
+                ColumnLayout {
+                    id: areaColumn
+                    width: parent.width
+                    spacing: Kirigami.Units.smallSpacing
+                    Kirigami.Heading {
+                        level: 4
+                        text: area.modelData.title
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                    QQC2.Label {
+                        visible: area.modelData.ids.length === 0
+                        text: area.modelData.hint
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                    ColumnLayout {
+                        spacing: page.cardSpacing
+                        Layout.fillWidth: true
             Repeater {
-                model: page.otherIds
+                model: area.modelData.ids
                 delegate: Rectangle {
                     id: other
                     required property string modelData
@@ -473,44 +525,17 @@ Kirigami.ScrollablePage {
                     }
                 }
             }
+                    }
+                }
+            }
         }
 
         // Programs that are playing sound but that no app claims. Drag one onto a role to add it.
         Kirigami.Heading {
             visible: page.others.length > 0
             level: 4
-            text: "Other apps playing sound: drag one onto a role to add it"
+            text: "Other apps playing sound: drag one onto Voice chats, Games or Media"
             color: Kirigami.Theme.disabledTextColor
-        }
-
-        RowLayout {
-            visible: page.others.length > 0
-            Layout.fillWidth: true
-            spacing: page.cardSpacing
-            Repeater {
-                id: zoneRepeater
-                model: page.roleZones
-                delegate: Rectangle {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2.5
-                    radius: Kirigami.Units.cornerRadius
-                    color: page.draggingOther ? Qt.alpha(Kirigami.Theme.highlightColor, 0.18) : Kirigami.Theme.backgroundColor
-                    border.width: page.draggingOther ? 2 : 1
-                    border.color: page.draggingOther ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.2)
-                    Behavior on color { ColorAnimation { duration: 120 } }
-                    RowLayout {
-                        anchors.centerIn: parent
-                        spacing: Kirigami.Units.smallSpacing
-                        Kirigami.Icon {
-                            source: modelData.icon
-                            implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                            implicitHeight: Kirigami.Units.iconSizes.smallMedium
-                        }
-                        QQC2.Label { text: modelData.text }
-                    }
-                }
-            }
         }
 
         ColumnLayout {
@@ -556,12 +581,13 @@ Kirigami.ScrollablePage {
                             onActiveChanged: {
                                 page.draggingOther = active
                                 if (active) return
-                                // Which role's box is the card over?
-                                for (let i = 0; i < page.roleZones.length; i++) {
-                                    const zone = zoneRepeater.itemAt(i)
-                                    const p = strayCard.mapToItem(zone, strayCard.width / 2, strayCard.height / 2)
-                                    if (p.x >= 0 && p.y >= 0 && p.x <= zone.width && p.y <= zone.height) {
-                                        stray.claim(page.roleZones[i].role)
+                                // Which section is the card over?
+                                for (const role of ["chat", "game", "media"]) {
+                                    const area = page.areaFor(role)
+                                    if (!area || !area.visible) continue
+                                    const p = strayCard.mapToItem(area, strayCard.width / 2, strayCard.height / 2)
+                                    if (p.x >= 0 && p.y >= 0 && p.x <= area.width && p.y <= area.height) {
+                                        stray.claim(role)
                                         break
                                     }
                                 }
