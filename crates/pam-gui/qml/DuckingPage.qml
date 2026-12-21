@@ -15,6 +15,7 @@ Kirigami.ScrollablePage {
     readonly property var status: applicationWindow().status
     readonly property string profileId: status ? status.profile : ""
     readonly property var ducking: status ? status.ducking : null
+    readonly property var cues: status ? status.cues : null
 
     function saveLevel(key, value) {
         backend.setField(profileId, key, value.toFixed(2))
@@ -115,6 +116,36 @@ Kirigami.ScrollablePage {
 
         Kirigami.FormLayout {
             Layout.fillWidth: true
+            QQC2.CheckBox {
+                id: cueBox
+                Kirigami.FormData.label: "Microphone beep:"
+                text: "Beep when the microphone moves to another chat"
+                enabled: page.cues !== null
+                onToggled: page.backend.setCues("enabled", checked ? "true" : "false")
+                Binding on checked { value: page.cues ? page.cues.enabled : true; when: !cueBox.pressed }
+            }
+            QQC2.Label {
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+                wrapMode: Text.WordWrap
+                color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
+                text: "A short beep when you press or let go of a talk key. It is higher for the chat first in the priority list and lower for the next, so you can tell which has you without looking. It applies to every profile."
+            }
+            RowLayout {
+                Kirigami.FormData.label: "Beep volume:"
+                enabled: page.cues !== null && page.cues.enabled
+                QQC2.Slider {
+                    id: cueVolume
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+                    from: 0.05
+                    to: 1
+                    stepSize: 0.05
+                    Binding on value { value: page.cues ? page.cues.volume : 0.3; when: !cueVolume.pressed }
+                    onPressedChanged: {
+                        if (!pressed) page.backend.setCues("volume", value.toFixed(2))
+                    }
+                }
+                QQC2.Label { text: Math.round(cueVolume.value * 100) + "%" }
+            }
             QQC2.SpinBox {
                 id: attackBox
                 Kirigami.FormData.label: "Lower over:"

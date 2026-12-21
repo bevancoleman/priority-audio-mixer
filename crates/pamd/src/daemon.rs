@@ -408,6 +408,15 @@ impl<G: Graph> Daemon<G> {
 
     /// Decide which of the unclaimed programs look like games, by looking at their processes
     /// under `proc`.
+    /// Change a setting of the microphone beep, in the file and live.
+    fn set_cues(&mut self, key: &str, value: &str, now_ms: u64) -> Result<(), String> {
+        let result = self.edit_config(now_ms, |text| pam_config::edit::set_cues(text, key, value));
+        if let Err(e) = &result {
+            tracing::warn!("setting cues.{key} refused: {e}");
+        }
+        result
+    }
+
     /// Unmute a chat's microphone, whoever muted it. Returns how many streams it unmuted.
     fn unmute_microphone(&mut self, chat: &str) -> Result<u32, String> {
         if !self.config.apps.iter().any(|a| a.id == chat) {
@@ -551,15 +560,9 @@ impl<G: Graph> Daemon<G> {
 
     /// Answer a client's call.
     #[allow(clippy::too_many_lines)] // one arm per request: a dispatcher, not logic
-    pub fn request(&mut self, request: Request, now_ms: u64) {
+    /// The requests that switch, add, change or remove a profile. Anything else is handed back.
+    fn profile_request(&mut self, request: Request, now_ms: u64) -> Option<Request> {
         match request {
-            Request::GetState(reply) => {
-                let text = serde_json::to_string(&self.status(now_ms)).unwrap_or_default();
-                let _ = reply.send(text);
-            }
-            Request::GetConfig(reply) => {
-                let _ = reply.send(toml::to_string(self.runtime.config()).unwrap_or_default());
-            }
             Request::SetProfile(name, reply) => {
                 let known = self.config.profiles.iter().any(|p| p.id == name);
                 if known {
@@ -586,20 +589,53 @@ impl<G: Graph> Daemon<G> {
                 }
                 let _ = reply.send(result);
             }
-            Request::SetPriority(profile, order, reply) => {
-                let result = self.edit_config(now_ms, |text| {
-                    pam_config::edit::set_priority(text, &profile, &order)
-                });
-                log_profile_change("reordered", &profile, &result);
+            Request::AddProfile(name, reply) => {
+                let mut id = String::new();
+                let result = self
+                    .edit_config(now_ms, |text| {
+                        let (out, new) = pam_config::edit::add_profile(text, &name)?;
+                        id = new;
+                        Ok(out)
+                    })
+                    .map(|()| id);
+                log_profile_change("added", &name, &result);
                 let _ = reply.send(result);
             }
-            Request::SetDefaultTarget(profile, chat, reply) => {
-                let result = self.edit_config(now_ms, |text| {
-                    pam_config::edit::set_default_target(text, &profile, &chat)
-                });
-                log_profile_change("retargeted", &profile, &result);
+            Request::CloneProfile(source, name, reply) => {
+                let mut id = String::new();
+                let result = self
+                    .edit_config(now_ms, |text| {
+                        let (out, new) = pam_config::edit::clone_profile(text, &source, &name)?;
+                        id = new;
+                        Ok(out)
+                    })
+                    .map(|()| id);
+                log_profile_change("cloned", &name, &result);
                 let _ = reply.send(result);
             }
+            Request::RenameProfile(profile, name, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    pam_config::edit::rename_profile(text, &profile, &name)
+                });
+                log_profile_change("renamed", &profile, &result);
+                let _ = reply.send(result);
+            }
+            Request::DeleteProfile(profile, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    pam_config::edit::delete_profile(text, &profile)
+                });
+                log_profile_change("deleted", &profile, &result);
+                let _ = reply.send(result);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// The requests that add, change or remove an app, or act on a chat's microphone. Anything
+    /// else is handed back.
+    fn app_request(&mut self, request: Request, now_ms: u64) -> Option<Request> {
+        match request {
             Request::AddApp(label, role, binary, name, flatpak, reply) => {
                 let mut id = String::new();
                 // The icon of the program being added, kept so the card has it when closed.
@@ -659,44 +695,6 @@ impl<G: Graph> Daemon<G> {
                 }
                 let _ = reply.send(result);
             }
-            Request::AddProfile(name, reply) => {
-                let mut id = String::new();
-                let result = self
-                    .edit_config(now_ms, |text| {
-                        let (out, new) = pam_config::edit::add_profile(text, &name)?;
-                        id = new;
-                        Ok(out)
-                    })
-                    .map(|()| id);
-                log_profile_change("added", &name, &result);
-                let _ = reply.send(result);
-            }
-            Request::CloneProfile(source, name, reply) => {
-                let mut id = String::new();
-                let result = self
-                    .edit_config(now_ms, |text| {
-                        let (out, new) = pam_config::edit::clone_profile(text, &source, &name)?;
-                        id = new;
-                        Ok(out)
-                    })
-                    .map(|()| id);
-                log_profile_change("cloned", &name, &result);
-                let _ = reply.send(result);
-            }
-            Request::RenameProfile(profile, name, reply) => {
-                let result = self.edit_config(now_ms, |text| {
-                    pam_config::edit::rename_profile(text, &profile, &name)
-                });
-                log_profile_change("renamed", &profile, &result);
-                let _ = reply.send(result);
-            }
-            Request::DeleteProfile(profile, reply) => {
-                let result = self.edit_config(now_ms, |text| {
-                    pam_config::edit::delete_profile(text, &profile)
-                });
-                log_profile_change("deleted", &profile, &result);
-                let _ = reply.send(result);
-            }
             Request::UnmuteMicrophone(chat, reply) => {
                 let _ = reply.send(self.unmute_microphone(&chat));
             }
@@ -709,6 +707,79 @@ impl<G: Graph> Daemon<G> {
                 }
                 self.app_icons.remove(&app);
                 let _ = reply.send(result);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// The requests that change one setting in the config file. Anything else is handed back.
+    fn settings_request(&mut self, request: Request, now_ms: u64) -> Option<Request> {
+        match request {
+            Request::SetPriority(profile, order, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    pam_config::edit::set_priority(text, &profile, &order)
+                });
+                log_profile_change("reordered", &profile, &result);
+                let _ = reply.send(result);
+            }
+            Request::Ignore(key, ignore, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    pam_config::edit::set_ignored(text, &key, ignore)
+                });
+                tracing::info!(
+                    "{} `{key}`",
+                    if ignore { "ignoring" } else { "listing again" }
+                );
+                let _ = reply.send(result);
+            }
+            Request::SetCues(key, value, reply) => {
+                let _ = reply.send(self.set_cues(&key, &value, now_ms));
+            }
+            Request::SetDefaultTarget(profile, chat, reply) => {
+                let result = self.edit_config(now_ms, |text| {
+                    pam_config::edit::set_default_target(text, &profile, &chat)
+                });
+                log_profile_change("retargeted", &profile, &result);
+                let _ = reply.send(result);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    pub fn request(&mut self, request: Request, now_ms: u64) {
+        let Some(request) = self.settings_request(request, now_ms) else {
+            return;
+        };
+        let Some(request) = self.app_request(request, now_ms) else {
+            return;
+        };
+        let Some(request) = self.profile_request(request, now_ms) else {
+            return;
+        };
+        match request {
+            // Answered by the three methods above.
+            Request::SetPriority(..)
+            | Request::Ignore(..)
+            | Request::SetCues(..)
+            | Request::SetDefaultTarget(..)
+            | Request::AddApp(..)
+            | Request::EditApp(..)
+            | Request::RemoveApp(..)
+            | Request::UnmuteMicrophone(..)
+            | Request::SetProfile(..)
+            | Request::SetProfileField(..)
+            | Request::AddProfile(..)
+            | Request::CloneProfile(..)
+            | Request::RenameProfile(..)
+            | Request::DeleteProfile(..) => {}
+            Request::GetState(reply) => {
+                let text = serde_json::to_string(&self.status(now_ms)).unwrap_or_default();
+                let _ = reply.send(text);
+            }
+            Request::GetConfig(reply) => {
+                let _ = reply.send(toml::to_string(self.runtime.config()).unwrap_or_default());
             }
             Request::GetFindings(reply) => {
                 let findings = if self.findings.is_empty() {
@@ -1511,6 +1582,61 @@ mod tests {
                 .streams,
             0,
             "running, with nothing playing"
+        );
+    }
+
+    #[test]
+    fn an_ignored_program_leaves_the_other_apps_list_and_comes_back() {
+        let (mut d, file) = saved_rig("ignore");
+        let tts = StreamProps {
+            name: Some("speech-dispatcher-espeak".into()),
+            ..StreamProps::default()
+        };
+        d.runtime()
+            .graph()
+            .add_stream(Direction::Playback, tts, 1.0, false);
+        d.step(50);
+        assert_eq!(d.status(60).others.len(), 1);
+
+        ask(&mut d, |r| {
+            Request::Ignore("speech-dispatcher".into(), true, r)
+        })
+        .unwrap();
+        assert_eq!(d.status(70).others, Vec::new());
+        assert_eq!(d.status(70).ignored, ["speech-dispatcher"]);
+        let c = files::parse_config(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(c.ignored, ["speech-dispatcher"]);
+
+        ask(&mut d, |r| {
+            Request::Ignore("speech-dispatcher".into(), false, r)
+        })
+        .unwrap();
+        assert_eq!(d.status(80).others.len(), 1);
+        assert_eq!(d.status(80).ignored, Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_beep_can_be_turned_down_and_off_and_nonsense_is_refused() {
+        let (mut d, file) = saved_rig("cues");
+        ask(&mut d, |r| {
+            Request::SetCues("volume".into(), "0.6".into(), r)
+        })
+        .unwrap();
+        ask(&mut d, |r| {
+            Request::SetCues("enabled".into(), "false".into(), r)
+        })
+        .unwrap();
+        let c = files::parse_config(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(!c.cues.enabled);
+        assert!((c.cues.volume - 0.6).abs() < f32::EPSILON);
+        assert!(!d.config.cues.enabled, "the running daemon follows");
+
+        let before = std::fs::read(&file).unwrap();
+        assert!(ask(&mut d, |r| Request::SetCues("volume".into(), "0".into(), r)).is_err());
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            before,
+            "a refusal changes nothing"
         );
     }
 

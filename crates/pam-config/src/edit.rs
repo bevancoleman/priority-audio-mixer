@@ -154,10 +154,75 @@ fn replace_value(table: &mut toml_edit::Table, key: &str, new: Item) {
         .get(key)
         .and_then(Item::as_value)
         .map(|v| v.decor().clone());
-    table.insert(key, new);
+    // Assign into the existing slot, so the key keeps the comment written above it.
+    if let Some(slot) = table.get_mut(key) {
+        *slot = new;
+    } else {
+        table.insert(key, new);
+    }
     if let (Some(decor), Some(value)) = (decor, table.get_mut(key).and_then(Item::as_value_mut)) {
         *value.decor_mut() = decor;
     }
+}
+
+/// Add a program to the ignored list, or take it off. Doing either twice changes nothing.
+///
+/// # Errors
+/// The key is empty, or the text is not a valid config.
+pub fn set_ignored(text: &str, key: &str, ignore: bool) -> Result<String, EditError> {
+    let key = key.trim().to_lowercase();
+    if key.is_empty() {
+        return Err(EditError::BadValue {
+            key: "ignored".into(),
+            value: String::new(),
+        });
+    }
+    let mut doc = parse(text)?;
+    let mut list: Vec<String> = doc
+        .get("ignored")
+        .and_then(Item::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    list.retain(|k| k != &key);
+    if ignore {
+        list.push(key);
+    }
+    let array: toml_edit::Array = list.iter().map(String::as_str).collect();
+    replace_value(doc.as_table_mut(), "ignored", value(array));
+    check(doc.to_string())
+}
+
+/// Change a setting of the microphone cue: `enabled` (`true` or `false`) or `volume` (above 0,
+/// at most 1). The `[cues]` table is added if the file has none.
+///
+/// # Errors
+/// The key is not one of those, the value is not of the right kind, or the result would not be
+/// a valid config.
+pub fn set_cues(text: &str, key: &str, new: &str) -> Result<String, EditError> {
+    let item = match key {
+        "enabled" => new.parse::<bool>().ok().map(value),
+        "volume" => new.parse::<f64>().ok().filter(|v| v.is_finite()).map(value),
+        _ => return Err(EditError::UnknownKey(key.to_owned())),
+    };
+    let Some(item) = item else {
+        return Err(EditError::BadValue {
+            key: key.to_owned(),
+            value: new.to_owned(),
+        });
+    };
+    let mut doc = parse(text)?;
+    if !doc.contains_table("cues") {
+        doc["cues"] = toml_edit::table();
+    }
+    let Some(table) = doc["cues"].as_table_mut() else {
+        return Err(EditError::NotToml("`cues` is not a table".into()));
+    };
+    replace_value(table, key, item);
+    check(doc.to_string())
 }
 
 /// Put the chats of `profile` in this order, highest priority first. Every chat must appear
@@ -698,6 +763,55 @@ mod tests {
 
     fn profile<'a>(c: &'a Config, id: &str) -> &'a crate::ProfileConfig {
         c.profiles.iter().find(|p| p.id == id).unwrap()
+    }
+
+    #[test]
+    fn ignoring_a_program_is_remembered_once_and_can_be_undone() {
+        let out = set_ignored(DEFAULT_TOML, "Speech-Dispatcher", true).unwrap();
+        let out = set_ignored(&out, "speech-dispatcher", true).unwrap();
+        let out = set_ignored(&out, "steam", true).unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        assert_eq!(c.ignored, ["speech-dispatcher", "steam"]);
+        for line in DEFAULT_TOML.lines().filter(|l| l.contains('#')) {
+            assert!(out.contains(line), "lost: {line}");
+        }
+        let back = set_ignored(&out, "speech-dispatcher", false).unwrap();
+        assert_eq!(Config::from_toml(&back).unwrap().ignored, ["steam"]);
+        assert!(set_ignored(DEFAULT_TOML, "  ", true).is_err());
+        // A file with no `ignored` line gets one.
+        let bare = DEFAULT_TOML.replace("ignored = []\n", "");
+        assert!(!bare.contains("ignored ="));
+        let c = Config::from_toml(&set_ignored(&bare, "steam", true).unwrap()).unwrap();
+        assert_eq!(c.ignored, ["steam"]);
+    }
+
+    #[test]
+    fn cue_settings_change_keep_comments_and_are_validated() {
+        let out = set_cues(DEFAULT_TOML, "volume", "0.5").unwrap();
+        let out = set_cues(&out, "enabled", "false").unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        assert!(!c.cues.enabled);
+        assert!((c.cues.volume - 0.5).abs() < f32::EPSILON);
+        for line in DEFAULT_TOML.lines().filter(|l| l.contains('#')) {
+            assert!(out.contains(line), "lost: {line}");
+        }
+        // A file with no [cues] gets one.
+        let bare = DEFAULT_TOML.replace("[cues]\nenabled = true\nvolume = 0.3\n", "");
+        assert!(!bare.contains("[cues]"));
+        let c = Config::from_toml(&set_cues(&bare, "enabled", "false").unwrap()).unwrap();
+        assert!(!c.cues.enabled);
+        assert!(matches!(
+            set_cues(DEFAULT_TOML, "volume", "0"),
+            Err(EditError::Invalid(_))
+        ));
+        assert!(matches!(
+            set_cues(DEFAULT_TOML, "volume", "loud"),
+            Err(EditError::BadValue { .. })
+        ));
+        assert!(matches!(
+            set_cues(DEFAULT_TOML, "pitch", "1"),
+            Err(EditError::UnknownKey(_))
+        ));
     }
 
     #[test]

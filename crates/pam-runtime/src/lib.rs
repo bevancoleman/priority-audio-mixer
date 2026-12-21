@@ -11,7 +11,9 @@ pub use state::{State, StateError};
 /// and are never ducked.
 pub const OWN_STREAM_NAME: &str = "Priority Audio Mixer";
 
-pub use status::{AppStatus, Detection, Ducking, HotkeyStatus, OtherStream, ProfileInfo, Status};
+pub use status::{
+    AppStatus, Cues, Detection, Ducking, HotkeyStatus, OtherStream, ProfileInfo, Status,
+};
 
 use std::collections::{HashMap, HashSet};
 
@@ -366,6 +368,9 @@ impl<G: Graph> Runtime<G> {
             } else {
                 shown.to_lowercase()
             };
+            if self.config.ignored.contains(&key) {
+                continue;
+            }
             let group = groups.entry(key.clone()).or_insert_with(|| OtherStream {
                 key,
                 label: if speech {
@@ -466,6 +471,11 @@ impl<G: Graph> Runtime<G> {
                 })
                 .collect(),
             others: self.other_streams(),
+            ignored: self.config.ignored.clone(),
+            cues: Cues {
+                enabled: self.config.cues.enabled,
+                volume: self.config.cues.volume,
+            },
             ducking: Ducking {
                 chat: self.profile.duck.chat,
                 game: self.profile.duck.game,

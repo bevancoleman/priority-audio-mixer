@@ -39,6 +39,10 @@ pub enum Request {
     UnmuteMicrophone(String, oneshot::Sender<Result<u32, String>>),
     /// Put a profile's chats in this order, highest first: profile, chat ids.
     SetPriority(String, Vec<String>, oneshot::Sender<Result<(), String>>),
+    /// Stop listing a program as an "other app" (or list it again): its key, and whether to ignore.
+    Ignore(String, bool, oneshot::Sender<Result<(), String>>),
+    /// Change the microphone cue: `enabled` or `volume`, and the new value as text.
+    SetCues(String, String, oneshot::Sender<Result<(), String>>),
     /// Set the chat a profile talks to by default: profile, chat id.
     SetDefaultTarget(String, String, oneshot::Sender<Result<(), String>>),
     /// Add an app: label, role (`chat`, `game` or `media`), program binary, stream name and
@@ -277,6 +281,21 @@ impl Control {
     /// every chat once.
     async fn set_priority(&self, profile: String, order: Vec<String>) -> fdo::Result<()> {
         self.ask(|r| Request::SetPriority(profile, order, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Stop listing a program among the other apps playing sound (`ignore` true), or list it
+    /// again. `key` is the one the daemon lists it under.
+    async fn ignore_program(&self, key: String, ignore: bool) -> fdo::Result<()> {
+        self.ask(|r| Request::Ignore(key, ignore, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Change a setting of the beep that says where the microphone went: `enabled` or `volume`.
+    async fn set_cues(&self, key: String, value: String) -> fdo::Result<()> {
+        self.ask(|r| Request::SetCues(key, value, r))
             .await?
             .map_err(fdo::Error::InvalidArgs)
     }

@@ -337,10 +337,19 @@ Kirigami.ScrollablePage {
         spacing: Kirigami.Units.largeSpacing * 2
 
         Kirigami.InlineMessage {
+            id: daemonDown
             Layout.fillWidth: true
             visible: !page.backend.connected
             type: Kirigami.MessageType.Warning
-            text: "The Priority Audio Mixer daemon (pamd) is not running. Start it with “systemctl --user start pamd”, or run pamd in a terminal."
+            property string startError: ""
+            text: startError !== "" ? startError : "The Priority Audio Mixer daemon (pamd) is not running."
+            actions: [
+                Kirigami.Action {
+                    text: "Start it"
+                    icon.name: "media-playback-start"
+                    onTriggered: daemonDown.startError = page.backend.startDaemon()
+                }
+            ]
         }
 
         Repeater {
@@ -958,6 +967,14 @@ Kirigami.ScrollablePage {
                                 highlighted: true
                                 icon.name: "applications-games"
                                 onClicked: stray.claim(stray.modelData.suggested_role)
+                            }
+                            QQC2.ToolButton {
+                                icon.name: "view-hidden"
+                                display: QQC2.AbstractButton.IconOnly
+                                text: "Ignore"
+                                QQC2.ToolTip.visible: hovered
+                                QQC2.ToolTip.text: "Stop listing this program, for example text-to-speech. You can list it again in Settings."
+                                onClicked: page.backend.ignoreProgram(stray.modelData.key, true)
                             }
                             QQC2.ToolButton {
                                 text: "Add as…"

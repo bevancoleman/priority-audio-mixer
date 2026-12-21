@@ -7,6 +7,10 @@
 version = 1
 active_profile = "ops"
 
+# Programs that play sound which you do not want listed as "other apps" (text-to-speech, a
+# notification sound). Use the Ignore button in the window, or add the program's key here.
+ignored = []
+
 # A short beep when the microphone goes to another chat (a talk-to hotkey pressed or let go). Its
 # pitch says which chat: highest for the first in the priority list, lower for the next. The
 # volume is 0 to 1 and cannot be 0: turn the sound off with `enabled = false`.

@@ -34,6 +34,11 @@ pub mod qobject {
         #[cxx_name = "setPaused"]
         fn set_paused(self: &Backend, paused: bool);
 
+        /// Start the daemon. Returns what went wrong, or an empty string.
+        #[qinvokable]
+        #[cxx_name = "startDaemon"]
+        fn start_daemon(self: &Backend) -> QString;
+
         #[qinvokable]
         #[cxx_name = "setField"]
         fn set_field(self: &Backend, profile: &QString, key: &QString, value: &QString);
@@ -42,6 +47,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setPriority"]
         fn set_priority(self: &Backend, profile: &QString, order_json: &QString);
+
+        /// Stop listing a program among the other apps playing sound, or list it again.
+        #[qinvokable]
+        #[cxx_name = "ignoreProgram"]
+        fn ignore_program(self: &Backend, key: &QString, ignore: bool);
+
+        /// Change the beep that says where the microphone went: `enabled` or `volume`.
+        #[qinvokable]
+        #[cxx_name = "setCues"]
+        fn set_cues(self: &Backend, key: &QString, value: &QString);
 
         #[qinvokable]
         #[cxx_name = "setDefaultTarget"]
@@ -185,6 +200,21 @@ impl qobject::Backend {
         let order: Vec<String> = serde_json::from_str(&order_json.to_string()).unwrap_or_default();
         self.rust()
             .send(Command::SetPriority(profile.to_string(), order));
+    }
+
+    // An invokable has to take `self`, whether or not it needs it.
+    #[allow(clippy::unused_self)]
+    pub fn start_daemon(&self) -> QString {
+        QString::from(crate::launch::start_daemon().err().unwrap_or_default())
+    }
+
+    pub fn ignore_program(&self, key: &QString, ignore: bool) {
+        self.rust().send(Command::Ignore(key.to_string(), ignore));
+    }
+
+    pub fn set_cues(&self, key: &QString, value: &QString) {
+        self.rust()
+            .send(Command::SetCues(key.to_string(), value.to_string()));
     }
 
     pub fn set_default_target(&self, profile: &QString, chat: &QString) {
