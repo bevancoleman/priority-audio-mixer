@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
 
     Platform.SystemTrayIcon {
         id: tray
-        visible: prefs.closeToTray
+        visible: prefs.closeToTray && tray.available
         icon.name: "audio-volume-high"
         tooltip: root.status
             ? "Priority Audio Mixer: " + (root.status.paused ? "paused" : root.status.profile + " profile")
