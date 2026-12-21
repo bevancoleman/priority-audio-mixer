@@ -84,6 +84,8 @@ pub fn detect(
         found.role = Some("game");
         found.reason = Some("launched by Steam".to_owned());
         found.label = steam_name(&sources.steam, &app_id).or(found.label);
+        // Steam installs a game's icon into the icon theme under this name.
+        found.icon = Some(format!("steam_icon_{app_id}"));
     } else if desktop.as_ref().is_some_and(|d| d.game) {
         found.role = Some("game");
         found.reason = Some("a Flatpak app listed as a game".to_owned());

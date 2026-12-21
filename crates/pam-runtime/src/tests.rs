@@ -996,9 +996,30 @@ mod status_tests {
             1.0,
             false,
         );
+        for engine in ["speech-dispatcher-dummy", "speech-dispatcher-espeak-ng"] {
+            r.rt.graph().add_stream(
+                Direction::Playback,
+                stream("sd_dummy", engine, None),
+                1.0,
+                false,
+            );
+        }
         r.run(200);
 
         let others = r.rt.status(r.now).others;
+        let speech: Vec<_> = others
+            .iter()
+            .filter(|o| o.key.starts_with("speech"))
+            .collect();
+        assert_eq!(
+            speech.len(),
+            1,
+            "one service, not one per voice: {others:?}"
+        );
+        assert_eq!(
+            (speech[0].streams, speech[0].label.as_str()),
+            (2, "Text-to-speech (speech-dispatcher)")
+        );
         let find = |key: &str| {
             others
                 .iter()
@@ -1024,6 +1045,37 @@ mod status_tests {
             "binary",
             "an ordinary program: by its binary"
         );
+    }
+
+    #[test]
+    fn status_lists_the_hotkeys_and_lights_up_the_one_that_is_held() {
+        let mut r = Rig::new();
+        let before = r.rt.status(r.now).hotkeys;
+        let talk = before
+            .iter()
+            .find(|h| h.kind == "talk-to")
+            .expect("a talk hotkey")
+            .clone();
+        assert!(before.iter().all(|h| !h.active));
+        assert_eq!(talk.mode, "hold");
+        assert_ne!(talk.target, "");
+
+        r.rt.hotkey_pressed(&talk.id, r.now);
+        let held = r.rt.status(r.now);
+        assert!(
+            held.hotkeys
+                .iter()
+                .find(|h| h.id == talk.id)
+                .unwrap()
+                .active
+        );
+        assert_eq!(
+            held.talk_target, talk.target,
+            "and the microphone follows it"
+        );
+
+        r.rt.hotkey_released(&talk.id);
+        assert!(r.rt.status(r.now).hotkeys.iter().all(|h| !h.active));
     }
 
     #[test]

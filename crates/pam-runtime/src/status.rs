@@ -84,6 +84,25 @@ pub struct Detection {
     pub hold_ms: u32,
 }
 
+/// One hotkey, what it does and whether it is in effect now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HotkeyStatus {
+    /// The hotkey's id.
+    pub id: String,
+    /// Display name.
+    pub label: String,
+    /// The key it is set to, empty when unbound.
+    pub trigger: String,
+    /// `hold` or `toggle`.
+    pub mode: String,
+    /// `talk-to`, `mute-all` or `profile`.
+    pub kind: String,
+    /// What it switches to: a chat id for `talk-to`, a profile id for `profile`, else empty.
+    pub target: String,
+    /// It is down, or switched on, right now.
+    pub active: bool,
+}
+
 /// Everything a client needs to draw the main page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
@@ -104,6 +123,9 @@ pub struct Status {
     /// Playing streams that match no app.
     #[serde(default)]
     pub others: Vec<OtherStream>,
+    /// Every configured hotkey, in config order.
+    #[serde(default)]
+    pub hotkeys: Vec<HotkeyStatus>,
     /// Every configured app, in config order.
     pub apps: Vec<AppStatus>,
 }

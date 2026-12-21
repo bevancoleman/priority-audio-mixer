@@ -7,7 +7,7 @@ mod state;
 mod status;
 
 pub use state::{State, StateError};
-pub use status::{AppStatus, Detection, OtherStream, ProfileInfo, Status};
+pub use status::{AppStatus, Detection, HotkeyStatus, OtherStream, ProfileInfo, Status};
 
 use std::collections::{HashMap, HashSet};
 
@@ -308,6 +308,15 @@ impl<G: Graph> Runtime<G> {
     }
 
     /// Playing streams no app claims, grouped by program.
+    /// Every stream an app has right now, as `(app id, what it reported)`.
+    #[must_use]
+    pub fn app_streams(&self) -> Vec<(String, pam_engine::StreamProps)> {
+        self.streams
+            .iter()
+            .filter_map(|(id, m)| Some((m.app.clone(), self.known.get(id)?.props.clone())))
+            .collect()
+    }
+
     fn other_streams(&self) -> Vec<OtherStream> {
         /// What tells this program from every other one that plays sound, and the kind of rule
         /// that would pick it out. A binary that is only a runtime many programs share, like
@@ -342,21 +351,33 @@ impl<G: Graph> Runtime<G> {
             let Some((shown, match_by)) = identity(props) else {
                 continue;
             };
-            let group = groups
-                .entry(shown.to_lowercase())
-                .or_insert_with(|| OtherStream {
-                    key: shown.to_lowercase(),
-                    label: props.name.clone().unwrap_or_else(|| shown.clone()),
-                    binary: props.binary.clone(),
-                    name: props.name.clone(),
-                    flatpak: props.flatpak.clone(),
-                    match_by: match_by.to_owned(),
-                    icon: None,
-                    streams: 0,
-                    pids: Vec::new(),
-                    suggested_role: None,
-                    reason: None,
-                });
+            // The text-to-speech service shows up once per voice engine. Those are one service.
+            let speech = props
+                .name
+                .as_deref()
+                .is_some_and(|n| n.to_lowercase().starts_with("speech-dispatcher"));
+            let key = if speech {
+                "speech-dispatcher".to_owned()
+            } else {
+                shown.to_lowercase()
+            };
+            let group = groups.entry(key.clone()).or_insert_with(|| OtherStream {
+                key,
+                label: if speech {
+                    "Text-to-speech (speech-dispatcher)".to_owned()
+                } else {
+                    props.name.clone().unwrap_or_else(|| shown.clone())
+                },
+                binary: props.binary.clone(),
+                name: props.name.clone(),
+                flatpak: props.flatpak.clone(),
+                match_by: match_by.to_owned(),
+                icon: None,
+                streams: 0,
+                pids: Vec::new(),
+                suggested_role: None,
+                reason: None,
+            });
             group.streams += 1;
             if let Some(pid) = props.pid.filter(|p| !group.pids.contains(p)) {
                 group.pids.push(pid);
@@ -404,6 +425,31 @@ impl<G: Graph> Runtime<G> {
                 })
                 .collect(),
             priority: self.profile.priority.clone(),
+            hotkeys: self
+                .config
+                .hotkeys
+                .iter()
+                .map(|h| {
+                    let (kind, target) = match &h.action {
+                        Action::TalkTo { chat, .. } => ("talk-to", chat.clone()),
+                        Action::MuteAll => ("mute-all", String::new()),
+                        Action::Profile { profile } => ("profile", profile.clone()),
+                    };
+                    HotkeyStatus {
+                        id: h.id.clone(),
+                        label: h.label.clone(),
+                        trigger: h.trigger.clone(),
+                        mode: match h.mode {
+                            HotkeyMode::Hold => "hold",
+                            HotkeyMode::Toggle => "toggle",
+                        }
+                        .to_owned(),
+                        kind: kind.to_owned(),
+                        target,
+                        active: self.stack.holds(&h.id),
+                    }
+                })
+                .collect(),
             others: self.other_streams(),
             detection: Detection {
                 start: self.profile.speech_start,

@@ -36,6 +36,8 @@ pub struct Daemon<G: Graph> {
     /// What the daemon makes of each unclaimed program, by the key `Status` gives it.
     detections: std::collections::HashMap<String, crate::detect::Detected>,
     sources: crate::detect::Sources,
+    /// App id to the icon its program has, when its streams name none.
+    app_icons: std::collections::HashMap<String, String>,
     log_sent: u64,
     log: crate::logbuf::LogBuffer,
     registration: Registration,
@@ -77,6 +79,7 @@ impl<G: Graph> Daemon<G> {
             running_scan_at: None,
             detections: std::collections::HashMap::new(),
             sources: crate::detect::Sources::find(),
+            app_icons: std::collections::HashMap::new(),
             log_sent: 0,
             log: crate::logbuf::LogBuffer::default(),
             registration: Registration::default(),
@@ -346,6 +349,9 @@ impl<G: Graph> Daemon<G> {
         let mut status = self.runtime.status(now_ms);
         for app in &mut status.apps {
             app.running |= self.running_apps.contains(&app.id);
+            if app.icon.is_none() {
+                app.icon = self.app_icons.get(&app.id).cloned();
+            }
         }
         for other in &mut status.others {
             if let Some(found) = self.detections.get(&other.key) {
@@ -365,6 +371,23 @@ impl<G: Graph> Daemon<G> {
     /// Decide which of the unclaimed programs look like games, by looking at their processes
     /// under `proc`.
     fn note_detections(&mut self, proc: &Path, now_ms: u64) {
+        // An app's stream may name no icon (a Proton game), so remember the one its program
+        // has. Kept after the program closes, so its card does not lose it.
+        for (app, props) in self.runtime.app_streams() {
+            if props.icon.is_none()
+                && !self.app_icons.contains_key(&app)
+                && let Some(icon) = crate::detect::detect(
+                    proc,
+                    props.pid,
+                    props.binary.as_deref(),
+                    props.flatpak.as_deref(),
+                    &self.sources,
+                )
+                .and_then(|d| d.icon)
+            {
+                self.app_icons.insert(app, icon);
+            }
+        }
         self.detections = self
             .runtime
             .status(now_ms)
