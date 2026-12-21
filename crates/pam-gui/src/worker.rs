@@ -28,6 +28,8 @@ pub enum Command {
     SetPriority(String, Vec<String>),
     SetDefaultTarget(String, String),
     WatchLog(bool),
+    /// Label, role, binary and stream name (either may be empty).
+    AddApp(String, String, String, String),
 }
 
 /// How many log lines the window keeps, like the daemon.
@@ -191,6 +193,19 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
         Command::SetDefaultTarget(profile, chat) => {
             proxy
                 .call("SetDefaultTarget", &(profile.as_str(), chat.as_str()))
+                .await
+        }
+        Command::AddApp(label, role, binary, name) => {
+            proxy
+                .call(
+                    "AddApp",
+                    &(
+                        label.as_str(),
+                        role.as_str(),
+                        binary.as_str(),
+                        name.as_str(),
+                    ),
+                )
                 .await
         }
         Command::WatchLog(_) => Ok(()),

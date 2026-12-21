@@ -44,6 +44,17 @@ pub mod qobject {
         #[cxx_name = "setDefaultTarget"]
         fn set_default_target(self: &Backend, profile: &QString, chat: &QString);
 
+        /// Add an app for a program the daemon found playing sound that no app claims.
+        #[qinvokable]
+        #[cxx_name = "addApp"]
+        fn add_app(
+            self: &Backend,
+            label: &QString,
+            role: &QString,
+            binary: &QString,
+            name: &QString,
+        );
+
         /// Show or stop showing the daemon's log in `logJson`.
         #[qinvokable]
         #[cxx_name = "watchLog"]
@@ -128,6 +139,15 @@ impl qobject::Backend {
         self.rust().send(Command::SetDefaultTarget(
             profile.to_string(),
             chat.to_string(),
+        ));
+    }
+
+    pub fn add_app(&self, label: &QString, role: &QString, binary: &QString, name: &QString) {
+        self.rust().send(Command::AddApp(
+            label.to_string(),
+            role.to_string(),
+            binary.to_string(),
+            name.to_string(),
         ));
     }
 

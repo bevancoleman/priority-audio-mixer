@@ -22,7 +22,16 @@ Kirigami.ScrollablePage {
     // that changes a level just updates the existing cards instead of recreating them.
     property var chatIds: []
     property var otherIds: []
+    // Streams nothing claims. A daemon from before this existed does not send them.
+    readonly property var others: status && status.others ? status.others : []
     property bool dragging: false
+    // An unclaimed app is being dragged towards a role.
+    property bool draggingOther: false
+    readonly property var roleZones: [
+        { role: "chat", text: "Voice chat", icon: "audio-headset" },
+        { role: "game", text: "Game", icon: "applications-games" },
+        { role: "media", text: "Media", icon: "multimedia-player" }
+    ]
     onStatusChanged: {
         const apps = Format.orderedApps(status)
         const chats = apps.filter(a => a.role === "chat").map(a => a.id)
@@ -274,7 +283,8 @@ Kirigami.ScrollablePage {
                                 }
                             }
                             Kirigami.Icon {
-                                source: slot.app ? page.icon(slot.app) : ""
+                                source: slot.app && slot.app.icon ? slot.app.icon : (slot.app ? page.icon(slot.app) : "")
+                                fallback: slot.app ? page.icon(slot.app) : "audio-card"
                                 implicitWidth: Kirigami.Units.iconSizes.large
                                 implicitHeight: Kirigami.Units.iconSizes.large
                             }
@@ -382,7 +392,8 @@ Kirigami.ScrollablePage {
                         anchors.margins: Kirigami.Units.largeSpacing
                         spacing: Kirigami.Units.largeSpacing
                         Kirigami.Icon {
-                            source: other.app ? page.icon(other.app) : ""
+                            source: other.app && other.app.icon ? other.app.icon : (other.app ? page.icon(other.app) : "")
+                            fallback: other.app ? page.icon(other.app) : "audio-card"
                             implicitWidth: Kirigami.Units.iconSizes.large
                             implicitHeight: Kirigami.Units.iconSizes.large
                         }
@@ -407,6 +418,138 @@ Kirigami.ScrollablePage {
                             Layout.fillWidth: true
                             value: other.app && other.app.streams > 0 ? other.app.gain : 0
                             fill: other.app && other.app.gain < 0.995 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
+                        }
+                    }
+                }
+            }
+        }
+
+        // Programs that are playing sound but that no app claims. Drag one onto a role to add it.
+        Kirigami.Heading {
+            visible: page.others.length > 0
+            level: 4
+            text: "Other apps playing sound: drag one onto a role to add it"
+            color: Kirigami.Theme.disabledTextColor
+        }
+
+        RowLayout {
+            visible: page.others.length > 0
+            Layout.fillWidth: true
+            spacing: page.cardSpacing
+            Repeater {
+                id: zoneRepeater
+                model: page.roleZones
+                delegate: Rectangle {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2.5
+                    radius: Kirigami.Units.cornerRadius
+                    color: page.draggingOther ? Qt.alpha(Kirigami.Theme.highlightColor, 0.18) : Kirigami.Theme.backgroundColor
+                    border.width: page.draggingOther ? 2 : 1
+                    border.color: page.draggingOther ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.2)
+                    Behavior on color { ColorAnimation { duration: 120 } }
+                    RowLayout {
+                        anchors.centerIn: parent
+                        spacing: Kirigami.Units.smallSpacing
+                        Kirigami.Icon {
+                            source: modelData.icon
+                            implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                            implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                        }
+                        QQC2.Label { text: modelData.text }
+                    }
+                }
+            }
+        }
+
+        ColumnLayout {
+            spacing: page.cardSpacing
+            Layout.fillWidth: true
+
+            Repeater {
+                model: page.others
+                delegate: Item {
+                    id: stray
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: page.cardHeight * 0.8
+
+                    function claim(role) {
+                        page.backend.addApp(modelData.label, role, modelData.binary ?? "",
+                                            modelData.binary ? "" : (modelData.name ?? ""))
+                    }
+
+                    Rectangle {
+                        id: strayCard
+                        width: stray.width
+                        height: stray.height
+                        radius: Kirigami.Units.cornerRadius
+                        color: Kirigami.Theme.backgroundColor
+                        border.width: strayHandler.active ? 2 : 1
+                        border.color: strayHandler.active ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.2)
+                        z: strayHandler.active ? 10 : 0
+                        scale: strayHandler.active ? 1.02 : 1
+                        Behavior on x { enabled: !strayHandler.active; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Behavior on y { enabled: !strayHandler.active; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Behavior on scale { NumberAnimation { duration: 100 } }
+
+                        DragHandler {
+                            id: strayHandler
+                            target: strayCard
+                            cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                            onActiveChanged: {
+                                page.draggingOther = active
+                                if (active) return
+                                // Which role's box is the card over?
+                                for (let i = 0; i < page.roleZones.length; i++) {
+                                    const zone = zoneRepeater.itemAt(i)
+                                    const p = strayCard.mapToItem(zone, strayCard.width / 2, strayCard.height / 2)
+                                    if (p.x >= 0 && p.y >= 0 && p.x <= zone.width && p.y <= zone.height) {
+                                        stray.claim(page.roleZones[i].role)
+                                        break
+                                    }
+                                }
+                                strayCard.x = 0
+                                strayCard.y = 0
+                            }
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: Kirigami.Units.largeSpacing
+                            spacing: Kirigami.Units.largeSpacing
+                            Kirigami.Icon {
+                                source: stray.modelData.icon ?? "audio-card"
+                                fallback: "audio-card"
+                                implicitWidth: Kirigami.Units.iconSizes.large
+                                implicitHeight: Kirigami.Units.iconSizes.large
+                            }
+                            ColumnLayout {
+                                spacing: 0
+                                Layout.fillWidth: true
+                                QQC2.Label {
+                                    text: stray.modelData.label
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                                QQC2.Label {
+                                    text: stray.modelData.streams + (stray.modelData.streams === 1 ? " stream" : " streams") + " playing, not managed"
+                                    color: Kirigami.Theme.disabledTextColor
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
+                            QQC2.ToolButton {
+                                text: "Add as…"
+                                onClicked: strayMenu.popup()
+                                QQC2.Menu {
+                                    id: strayMenu
+                                    QQC2.MenuItem { text: "Voice chat"; onTriggered: stray.claim("chat") }
+                                    QQC2.MenuItem { text: "Game"; onTriggered: stray.claim("game") }
+                                    QQC2.MenuItem { text: "Media"; onTriggered: stray.claim("media") }
+                                }
+                            }
                         }
                     }
                 }
