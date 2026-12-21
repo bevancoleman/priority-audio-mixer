@@ -1,7 +1,14 @@
 name: CodeQL
 
 on:
+  # On a PR only when something CodeQL reads changed: it analyses Rust and the workflow files, not
+  # the QML, docs or test notes. Main and the weekly run still cover everything.
   pull_request:
+    paths:
+      - "**.rs"
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - ".github/workflows/**"
   push:
     branches: [main]
   schedule:
