@@ -28,6 +28,14 @@ pub enum Command {
     SetPriority(String, Vec<String>),
     SetDefaultTarget(String, String),
     WatchLog(bool),
+    /// Label, role, binary and stream name (either may be empty).
+    AddApp(String, String, String, String),
+    /// A new profile, then switch to it.
+    AddProfile(String),
+    /// A copy of a profile (id) under a new name, then switch to it.
+    CloneProfile(String, String),
+    RenameProfile(String, String),
+    DeleteProfile(String),
 }
 
 /// How many log lines the window keeps, like the daemon.
@@ -191,6 +199,39 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
         Command::SetDefaultTarget(profile, chat) => {
             proxy
                 .call("SetDefaultTarget", &(profile.as_str(), chat.as_str()))
+                .await
+        }
+        Command::AddProfile(name) => {
+            let id: String = proxy
+                .call("AddProfile", &(name.as_str(),))
+                .await
+                .map_err(|e| refusal(&e))?;
+            proxy.call("SetProfile", &(id.as_str(),)).await
+        }
+        Command::CloneProfile(source, name) => {
+            let id: String = proxy
+                .call("CloneProfile", &(source.as_str(), name.as_str()))
+                .await
+                .map_err(|e| refusal(&e))?;
+            proxy.call("SetProfile", &(id.as_str(),)).await
+        }
+        Command::RenameProfile(profile, name) => {
+            proxy
+                .call("RenameProfile", &(profile.as_str(), name.as_str()))
+                .await
+        }
+        Command::DeleteProfile(profile) => proxy.call("DeleteProfile", &(profile.as_str(),)).await,
+        Command::AddApp(label, role, binary, name) => {
+            proxy
+                .call(
+                    "AddApp",
+                    &(
+                        label.as_str(),
+                        role.as_str(),
+                        binary.as_str(),
+                        name.as_str(),
+                    ),
+                )
                 .await
         }
         Command::WatchLog(_) => Ok(()),

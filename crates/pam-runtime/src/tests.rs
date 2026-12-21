@@ -911,6 +911,50 @@ mod status_tests {
     }
 
     #[test]
+    fn streams_no_app_claims_are_listed_by_program_and_apps_report_their_icon() {
+        let mut r = Rig::new();
+        let with_icon = |binary: &str, icon: Option<&str>| StreamProps {
+            binary: Some(binary.into()),
+            icon: icon.map(Into::into),
+            ..StreamProps::default()
+        };
+        r.rt.graph().add_stream(
+            Direction::Playback,
+            with_icon("mumble", Some("mumble")),
+            1.0,
+            false,
+        );
+        // Two streams of one unclaimed program, one of them carrying an icon, and one with
+        // neither binary nor name, which cannot be told apart and is left out.
+        for icon in [None, Some("steam")] {
+            r.rt.graph()
+                .add_stream(Direction::Playback, with_icon("Steam", icon), 1.0, false);
+        }
+        r.rt.graph()
+            .add_stream(Direction::Playback, StreamProps::default(), 1.0, false);
+        // A capture stream is not something to assign a role to.
+        r.rt.graph()
+            .add_stream(Direction::Capture, with_icon("obs", None), 1.0, false);
+        r.run(200);
+
+        let s = r.rt.status(r.now);
+        assert_eq!(s.others.len(), 1, "{:?}", s.others);
+        let steam = &s.others[0];
+        assert_eq!((steam.key.as_str(), steam.streams), ("steam", 2));
+        assert_eq!(steam.binary.as_deref(), Some("Steam"));
+        assert_eq!(
+            steam.icon.as_deref(),
+            Some("steam"),
+            "the icon of whichever stream has one"
+        );
+
+        let mumble = s.apps.iter().find(|a| a.id == "mumble").unwrap();
+        assert_eq!(mumble.icon.as_deref(), Some("mumble"));
+        assert!(mumble.running);
+        assert!(!s.apps.iter().find(|a| a.id == "discord").unwrap().running);
+    }
+
+    #[test]
     fn status_follows_a_profile_switch_and_a_held_talk_key() {
         let mut r = Rig::new();
         r.rt.hotkey_pressed("talk-mumble", 0);

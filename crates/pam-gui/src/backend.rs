@@ -44,6 +44,35 @@ pub mod qobject {
         #[cxx_name = "setDefaultTarget"]
         fn set_default_target(self: &Backend, profile: &QString, chat: &QString);
 
+        /// Add an app for a program the daemon found playing sound that no app claims.
+        #[qinvokable]
+        #[cxx_name = "addApp"]
+        fn add_app(
+            self: &Backend,
+            label: &QString,
+            role: &QString,
+            binary: &QString,
+            name: &QString,
+        );
+
+        /// Make a new profile and switch to it.
+        #[qinvokable]
+        #[cxx_name = "addProfile"]
+        fn add_profile(self: &Backend, name: &QString);
+
+        /// Copy a profile under a new name and switch to the copy.
+        #[qinvokable]
+        #[cxx_name = "cloneProfile"]
+        fn clone_profile(self: &Backend, source: &QString, name: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "renameProfile"]
+        fn rename_profile(self: &Backend, profile: &QString, name: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "deleteProfile"]
+        fn delete_profile(self: &Backend, profile: &QString);
+
         /// Show or stop showing the daemon's log in `logJson`.
         #[qinvokable]
         #[cxx_name = "watchLog"]
@@ -129,6 +158,36 @@ impl qobject::Backend {
             profile.to_string(),
             chat.to_string(),
         ));
+    }
+
+    pub fn add_app(&self, label: &QString, role: &QString, binary: &QString, name: &QString) {
+        self.rust().send(Command::AddApp(
+            label.to_string(),
+            role.to_string(),
+            binary.to_string(),
+            name.to_string(),
+        ));
+    }
+
+    pub fn add_profile(&self, name: &QString) {
+        self.rust().send(Command::AddProfile(name.to_string()));
+    }
+
+    pub fn clone_profile(&self, source: &QString, name: &QString) {
+        self.rust()
+            .send(Command::CloneProfile(source.to_string(), name.to_string()));
+    }
+
+    pub fn rename_profile(&self, profile: &QString, name: &QString) {
+        self.rust().send(Command::RenameProfile(
+            profile.to_string(),
+            name.to_string(),
+        ));
+    }
+
+    pub fn delete_profile(&self, profile: &QString) {
+        self.rust()
+            .send(Command::DeleteProfile(profile.to_string()));
     }
 
     pub fn watch_log(&self, on: bool) {

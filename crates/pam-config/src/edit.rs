@@ -48,6 +48,12 @@ pub enum EditError {
     /// Hotkeys still switch to the profile.
     #[error("hotkeys still switch to this profile: {0}. Change or remove them first")]
     InUse(String),
+    /// The role is not `chat`, `game` or `media`.
+    #[error("`{0}` is not a role: use chat, game or media")]
+    BadRole(String),
+    /// An app needs a binary or a name to be recognised by.
+    #[error("an app needs a program name or a stream name to be recognised by")]
+    NoMatch,
     /// The change would make the config invalid, for example a keep level above the start
     /// level.
     #[error("that would make the config invalid: {0}")]
@@ -244,6 +250,80 @@ fn free_id(profiles: &toml_edit::ArrayOfTables, label: &str) -> String {
         n += 1;
     }
     id
+}
+
+/// An app id based on `label` that no app has yet.
+fn free_app_id(doc: &DocumentMut, label: &str) -> String {
+    let taken = |id: &str| {
+        doc.get("apps")
+            .and_then(Item::as_array_of_tables)
+            .is_some_and(|apps| {
+                apps.iter()
+                    .any(|t| t.get("id").and_then(Item::as_str) == Some(id))
+            })
+    };
+    let base = slug(label);
+    let mut id = base.clone();
+    let mut n = 2;
+    while taken(&id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    id
+}
+
+/// Add an app named `label` with `role`, recognised by the exact program `binary` or, without
+/// one, by the stream `name`. A chat also gets the last place in every profile's priority
+/// list. Returns the new text and the new app's id.
+///
+/// # Errors
+/// [`EditError::NoName`], [`EditError::BadRole`], [`EditError::NoMatch`], or as for
+/// [`set_profile_field`].
+pub fn add_app(
+    text: &str,
+    label: &str,
+    role: &str,
+    binary: Option<&str>,
+    name: Option<&str>,
+) -> Result<(String, String), EditError> {
+    let label = blank_label(label)?;
+    if !["chat", "game", "media"].contains(&role) {
+        return Err(EditError::BadRole(role.to_owned()));
+    }
+    let (kind, wanted) = match (
+        binary.filter(|b| !b.is_empty()),
+        name.filter(|n| !n.is_empty()),
+    ) {
+        (Some(b), _) => ("binary", b),
+        (None, Some(n)) => ("name", n),
+        (None, None) => return Err(EditError::NoMatch),
+    };
+    let mut doc = parse(text)?;
+    let id = free_app_id(&doc, label);
+    let mut table = toml_edit::Table::new();
+    table.insert("id", value(id.as_str()));
+    table.insert("label", value(label));
+    table.insert("role", value(role));
+    let mut entry = toml_edit::InlineTable::new();
+    entry.insert(kind, format!("^{}$", regex::escape(wanted)).into());
+    let mut entries = toml_edit::Array::new();
+    entries.push(entry);
+    table.insert("match", value(entries));
+    if doc.get("apps").is_none() {
+        doc["apps"] = Item::ArrayOfTables(toml_edit::ArrayOfTables::new());
+    }
+    doc["apps"]
+        .as_array_of_tables_mut()
+        .ok_or_else(|| EditError::Invalid("`apps` is not a list of tables".into()))?
+        .push(table);
+    if role == "chat" {
+        for profile in profiles(&mut doc)?.iter_mut() {
+            if let Some(order) = profile.get_mut("priority").and_then(Item::as_array_mut) {
+                order.push(id.as_str());
+            }
+        }
+    }
+    Ok((check(doc.to_string())?, id))
 }
 
 fn blank_label(label: &str) -> Result<&str, EditError> {
@@ -639,5 +719,77 @@ mod tests {
             set_default_target(DEFAULT_TOML, "ops", "spotify"),
             Err(EditError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn a_new_app_is_recognised_by_its_exact_program_and_keeps_every_comment() {
+        let (out, id) = add_app(
+            DEFAULT_TOML,
+            "Star Citizen",
+            "game",
+            Some("StarCitizen.exe"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(id, "star-citizen");
+        let c = Config::from_toml(&out).unwrap();
+        let app = c.apps.iter().find(|a| a.id == id).unwrap();
+        assert_eq!(app.role, crate::Role::Game);
+        assert_eq!(app.label, "Star Citizen");
+        // A dot in a program name must not match any character.
+        let matcher = crate::Matcher::new(&c);
+        let stream = |binary: &str| pam_engine::StreamProps {
+            binary: Some(binary.into()),
+            ..pam_engine::StreamProps::default()
+        };
+        assert_eq!(
+            matcher.classify(&stream("StarCitizen.exe")).app.as_deref(),
+            Some("star-citizen")
+        );
+        assert_eq!(matcher.classify(&stream("StarCitizenXexe")).app, None);
+        assert_eq!(matcher.classify(&stream("MyStarCitizen.exe")).app, None);
+        for line in DEFAULT_TOML.lines().filter(|l| l.contains('#')) {
+            assert!(out.contains(line), "lost: {line}");
+        }
+        let (again, second) = add_app(&out, "Star Citizen", "media", None, Some("sc")).unwrap();
+        assert_eq!(second, "star-citizen-2");
+        assert!(again.contains(r#"name = "^sc$""#));
+    }
+
+    #[test]
+    fn a_new_chat_goes_last_in_every_profiles_priority() {
+        let (out, id) =
+            add_app(DEFAULT_TOML, "TeamSpeak", "chat", Some("ts3client"), None).unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        for p in &c.profiles {
+            assert_eq!(
+                p.priority.last().map(String::as_str),
+                Some(id.as_str()),
+                "{}",
+                p.id
+            );
+            assert_eq!(p.priority.len(), 3);
+        }
+    }
+
+    #[test]
+    fn an_app_needs_a_name_a_real_role_and_something_to_be_recognised_by() {
+        let add = |label, role, binary, name| add_app(DEFAULT_TOML, label, role, binary, name);
+        assert_eq!(
+            add(" ", "game", Some("x"), None).unwrap_err(),
+            EditError::NoName
+        );
+        assert_eq!(
+            add("X", "boss", Some("x"), None).unwrap_err(),
+            EditError::BadRole("boss".into())
+        );
+        assert_eq!(
+            add("X", "game", None, None).unwrap_err(),
+            EditError::NoMatch
+        );
+        assert_eq!(
+            add("X", "game", Some(""), Some("")).unwrap_err(),
+            EditError::NoMatch
+        );
     }
 }

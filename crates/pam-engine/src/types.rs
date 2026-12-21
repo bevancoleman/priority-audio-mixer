@@ -14,7 +14,8 @@ pub enum Direction {
     Capture,
 }
 
-/// The `PipeWire` properties the match rules look at.
+/// The `PipeWire` properties of a stream: the three the match rules look at, and two more
+/// for showing and detecting it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StreamProps {
     /// `application.process.binary`.
@@ -23,4 +24,8 @@ pub struct StreamProps {
     pub name: Option<String>,
     /// `media.name`.
     pub media: Option<String>,
+    /// `application.icon_name`, a name in the icon theme. Not used for matching.
+    pub icon: Option<String>,
+    /// `application.process.id`. Not used for matching.
+    pub pid: Option<u32>,
 }

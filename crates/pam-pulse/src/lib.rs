@@ -133,6 +133,10 @@ fn props_of(list: &Proplist, name: Option<&str>) -> StreamProps {
         media: list
             .get_str(properties::MEDIA_NAME)
             .or_else(|| name.map(str::to_owned)),
+        icon: list.get_str(properties::APPLICATION_ICON_NAME),
+        pid: list
+            .get_str(properties::APPLICATION_PROCESS_ID)
+            .and_then(|p| p.parse().ok()),
     }
 }
 
