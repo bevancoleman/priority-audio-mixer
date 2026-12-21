@@ -15,6 +15,18 @@ Kirigami.ScrollablePage {
 
     Kirigami.FormLayout {
         QQC2.Switch {
+            Kirigami.FormData.label: "Closing the window:"
+            text: "Keep running in the tray"
+            checked: page.prefs.closeToTray
+            onToggled: page.prefs.closeToTray = checked
+        }
+        QQC2.Label {
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+            wrapMode: Text.WordWrap
+            color: Kirigami.Theme.disabledTextColor
+            text: "On: closing the window hides it, and the tray icon brings it back or quits. Off: closing the window quits it. Either way the daemon (pamd) keeps ducking."
+        }
+        QQC2.Switch {
             Kirigami.FormData.label: "Behind the scenes:"
             text: "Show the activity log"
             checked: page.prefs.showLog

@@ -228,6 +228,10 @@ watch for the daemon's own mistakes, and the daemon already logs those.
 | T107 | **Add a hotkey** with no key, then give it one. Then remove it. Try `pamctl hotkey edit ID --key Banana`. | It appears as "No key yet", then registered. Removing it deletes it. The made-up key is refused with a message and nothing changes. |
 | T108 | Click **Plasma's shortcut settings**. | Plasma's Shortcuts page opens, where the key a hotkey really got can be changed. |
 | T109 | Pick another profile and move a chat up or down in the priority list, then restart `pamd` (`systemctl --user restart pamd`) and reopen the window. | The same profile is selected and the chats are in the order you left them. (`cargo test -p pamd restart` covers this without a desktop.) |
+| T110 | Close the window with its close button (Settings → "Keep running in the tray" on, the default). | The window disappears but a tray icon stays; the process is still running. Left click on the icon shows the window again, and clicking it while open hides it. |
+| T111 | Right click the tray icon. | Menu: Show/Hide the window, Pause ducking (ticked while paused), one Profile entry per profile with the active one ticked, Quit. Pausing or switching a profile there is reflected in the window and `pamctl status`. **Quit** ends the window process; `pamd` keeps ducking. |
+| T112 | Turn **Keep running in the tray** off in Settings, then close the window. | The tray icon goes away and closing the window quits it. Turn it on again and the icon returns. |
+| T113 | Run it where there is no tray (a session with no status-notifier host). Close the window. | It quits rather than hiding where it cannot be reached. |
 | T34 | Type, then speak, adjusting `speech_start` and `speech_min_ms` with `pamctl set` until typing is ignored and your voice is not. | Each change takes effect on the next sound. Keep `pamctl levels` open in a second terminal and the markers move as you `set`. |
 
 Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`, `release_ms`,

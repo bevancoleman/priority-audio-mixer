@@ -1,5 +1,6 @@
 import QtCore
 import QtQuick
+import Qt.labs.platform as Platform
 import org.kde.kirigami as Kirigami
 import io.github.bevancoleman.pam
 
@@ -36,6 +37,102 @@ Kirigami.ApplicationWindow {
         id: prefs
         location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/priority-audio-mixer/gui.conf"
         property bool showLog: false
+        // Closing the window leaves the app running in the tray. Off: closing quits.
+        property bool closeToTray: true
+    }
+
+    // The tray icon: left click shows or hides the window; the menu pauses ducking, switches
+    // profile and quits. `--assume-tray` is for the tests, which have no tray to put it in.
+    readonly property bool assumeTray: Qt.application.arguments.indexOf("--assume-tray") >= 0
+    readonly property bool trayUsable: tray.available || assumeTray
+
+    // Quitting asks every window to close, and the close handler below hides the window into the
+    // tray instead. So anything that means to quit says so first.
+    property bool quitting: false
+    function quitApp() {
+        quitting = true
+        Qt.quit()
+    }
+
+    function showWindow() {
+        // Not `show()`: this window has its own function of that name, for pages.
+        root.visible = true
+        root.raise()
+        root.requestActivate()
+    }
+
+    Platform.SystemTrayIcon {
+        id: tray
+        visible: prefs.closeToTray
+        icon.name: "audio-volume-high"
+        tooltip: root.status
+            ? "Priority Audio Mixer: " + (root.status.paused ? "paused" : root.status.profile + " profile")
+            : "Priority Audio Mixer: pamd is not running"
+        onActivated: reason => {
+            if (reason === Platform.SystemTrayIcon.Trigger) {
+                if (root.visible) root.hide()
+                else root.showWindow()
+            }
+        }
+        menu: Platform.Menu {
+            id: trayMenu
+            Platform.MenuItem {
+                text: root.visible ? "Hide the window" : "Show the window"
+                onTriggered: root.visible ? root.hide() : root.showWindow()
+            }
+            Platform.MenuSeparator {}
+            Platform.MenuItem {
+                text: "Pause ducking"
+                checkable: true
+                checked: root.status ? root.status.paused : false
+                enabled: backend.connected
+                onTriggered: backend.setPaused(!(root.status && root.status.paused))
+            }
+            Platform.MenuSeparator {}
+            Platform.MenuItem {
+                text: "Quit"
+                onTriggered: root.quitApp()
+            }
+        }
+    }
+
+    // One entry per profile, after "Pause ducking" and before the last separator.
+    Instantiator {
+        model: root.status && root.status.profiles ? root.status.profiles : []
+        delegate: Platform.MenuItem {
+            required property var modelData
+            text: "Profile: " + modelData.label
+            checkable: true
+            checked: root.status ? root.status.profile === modelData.id : false
+            onTriggered: backend.setProfile(modelData.id)
+        }
+        onObjectAdded: (index, object) => trayMenu.insertItem(3 + index, object)
+        onObjectRemoved: (index, object) => trayMenu.removeItem(object)
+    }
+
+    // Closing hides the window into the tray, unless that is turned off or there is no tray.
+    onClosing: close => {
+        if (prefs.closeToTray && root.trayUsable && !root.quitting) {
+            close.accepted = false
+            root.hide()
+        } else {
+            root.quitApp()
+        }
+    }
+
+    // `--selftest-close` closes the window the way its close button does, then says what happened.
+    Timer {
+        running: Qt.application.arguments.indexOf("--selftest-close") >= 0
+        interval: 1500
+        onTriggered: {
+            root.close()
+            console.log("after close: visible=" + root.visible)
+        }
+    }
+    Timer {
+        running: Qt.application.arguments.indexOf("--selftest-close") >= 0
+        interval: 2500
+        onTriggered: { console.log("still running: visible=" + root.visible); root.showWindow(); console.log("shown again: visible=" + root.visible); root.quitApp() }
     }
 
     // The page on screen. A page is made when it is opened and thrown away when another is,
@@ -147,7 +244,7 @@ Kirigami.ApplicationWindow {
     Timer {
         running: root.quitAfter > 0
         interval: root.quitAfter
-        onTriggered: Qt.quit()
+        onTriggered: root.quitApp()
     }
 
     // `pam-gui --screenshot out.png` saves a picture of the window after 2.5 s and quits. It works
@@ -162,7 +259,7 @@ Kirigami.ApplicationWindow {
         interval: 2500
         onTriggered: root.pageStack.grabToImage(function (result) {
             console.log("screenshot " + (result.saveToFile(root.screenshotPath) ? "saved" : "FAILED"))
-            Qt.quit()
+            root.quitApp()
         })
     }
 }
