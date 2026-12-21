@@ -4,6 +4,13 @@ import QtQuick
 QtObject {
     // Words for what the daemon reports, so the pages stay plain.
 
+    // The profile in effect, in words ("the Ops profile"), or "the profile in use" while the
+    // daemon is not there to say which.
+    function profileName(status) {
+        const p = status && status.profiles ? status.profiles.find(x => x.id === status.profile) : undefined
+        return p ? "the " + p.label + " profile" : "the profile in use"
+    }
+
     function percent(gain) {
         return Math.round(gain * 100) + "%"
     }

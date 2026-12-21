@@ -266,7 +266,7 @@ Kirigami.ScrollablePage {
         QQC2.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: "Ducking starts when a chat's sound rises above the Start line for long enough, and stops once it has fallen below the Keep line. Typing or a chair creaking should stay under the lines; your voice should go over them. These settings belong to the " + page.profileLabel + " profile."
+            text: "Ducking starts when a chat's sound rises above the Start line for long enough, and stops once it has fallen below the Keep line. Typing or a chair creaking should stay under the lines; your voice should go over them. These settings belong to " + Format.profileName(page.status) + "."
         }
 
         Kirigami.InlineMessage {
