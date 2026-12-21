@@ -101,7 +101,7 @@ pub enum ValidationError {
     BadPattern {
         /// App id.
         app: String,
-        /// `binary`, `name` or `media`.
+        /// `binary`, `name`, `media` or `flatpak`.
         field: &'static str,
         /// The regex error.
         message: String,
@@ -210,6 +210,7 @@ fn validate_matches(app: &AppConfig, errs: &mut Vec<ValidationError>) {
             ("binary", &entry.binary),
             ("name", &entry.name),
             ("media", &entry.media),
+            ("flatpak", &entry.flatpak),
         ];
         if fields.iter().all(|(_, v)| v.is_none()) {
             errs.push(ValidationError::EmptyMatchEntry {

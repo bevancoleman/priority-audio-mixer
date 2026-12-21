@@ -137,6 +137,7 @@ fn props_of(list: &Proplist, name: Option<&str>) -> StreamProps {
         pid: list
             .get_str(properties::APPLICATION_PROCESS_ID)
             .and_then(|p| p.parse().ok()),
+        flatpak: list.get_str("pipewire.access.portal.app_id"),
     }
 }
 

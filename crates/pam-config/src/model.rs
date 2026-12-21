@@ -47,6 +47,9 @@ pub struct MatchEntry {
     /// `media.name`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub media: Option<String>,
+    /// The Flatpak app id of a sandboxed program, for example `^com\.mojang\.Minecraft$`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flatpak: Option<String>,
 }
 
 /// A user-named group of streams.

@@ -309,6 +309,27 @@ impl<G: Graph> Runtime<G> {
 
     /// Playing streams no app claims, grouped by program.
     fn other_streams(&self) -> Vec<OtherStream> {
+        /// What tells this program from every other one that plays sound, and the kind of rule
+        /// that would pick it out. A binary that is only a runtime many programs share, like
+        /// `java` or `wine64-preloader`, says nothing; the stream's name does.
+        fn identity(props: &pam_engine::StreamProps) -> Option<(&String, &'static str)> {
+            let shared_runtime = props.binary.as_deref().is_some_and(|b| {
+                let b = b.to_lowercase();
+                (b.contains("wine") && b.contains("preloader"))
+                    || ["java", "node", "dotnet", "mono", "electron"].contains(&b.as_str())
+                    || b.starts_with("python")
+            });
+            if let Some(f) = &props.flatpak {
+                Some((f, "flatpak"))
+            } else if let (Some(b), false) = (&props.binary, shared_runtime) {
+                Some((b, "binary"))
+            } else if let Some(n) = &props.name {
+                Some((n, "name"))
+            } else {
+                props.binary.as_ref().map(|b| (b, "binary"))
+            }
+        }
+
         let mut groups: std::collections::BTreeMap<String, OtherStream> =
             std::collections::BTreeMap::new();
         for info in self.known.values() {
@@ -318,7 +339,7 @@ impl<G: Graph> Runtime<G> {
                 continue;
             }
             let props = &info.props;
-            let Some(shown) = props.binary.as_ref().or(props.name.as_ref()) else {
+            let Some((shown, match_by)) = identity(props) else {
                 continue;
             };
             let group = groups
@@ -328,6 +349,8 @@ impl<G: Graph> Runtime<G> {
                     label: props.name.clone().unwrap_or_else(|| shown.clone()),
                     binary: props.binary.clone(),
                     name: props.name.clone(),
+                    flatpak: props.flatpak.clone(),
+                    match_by: match_by.to_owned(),
                     icon: None,
                     streams: 0,
                     pids: Vec::new(),

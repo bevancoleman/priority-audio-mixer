@@ -267,6 +267,8 @@ A game does not announce itself to PipeWire, so detection uses several signals, 
 4. **Gamescope**, or a desktop file with `Categories=Game`.
 5. **Named rules** for the rest (Minecraft runs as `java`, so it needs a rule on the stream name or the window class, and a launcher such as Prism sets its own).
 
+Real streams showed two things the list above did not cover, now handled. **Flatpak apps** (Minecraft is `com.mojang.Minecraft`) report the app id in `pipewire.access.portal.app_id` and a process id from *inside* the sandbox, which is not a host process. So a sandboxed program is recognised by its Flatpak id (an app made from one is matched by that, never by `java`), its name, icon and `Categories=Game` come from the exported `.desktop` file, and the stream's process id is not looked up. **GeForce NOW** is a Flatpak listed as a game, so it is suggested the same way once it has audio. A Steam app that is not a game (Beem) is still suggested, because Steam launched it, which is why the card says "launched by Steam" and only suggests.
+
 Detection only suggests: a found game appears as a "New game found: Star Citizen. Treat as Game?" card, so a launcher or a browser is never ducked by mistake. What each of these games really reports is checked with the M0.7 spike before the rules are written.
 
 ### Window structure

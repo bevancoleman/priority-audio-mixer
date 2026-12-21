@@ -31,7 +31,7 @@ pub struct AppStatus {
 /// be assigned a role.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OtherStream {
-    /// What identifies the program: its binary if the stream has one, else its name, lowercase.
+    /// What identifies the program: its Flatpak app id, else its binary, else its name, lowercase.
     pub key: String,
     /// What to call it.
     pub label: String,
@@ -39,6 +39,13 @@ pub struct OtherStream {
     pub binary: Option<String>,
     /// `application.name`.
     pub name: Option<String>,
+    /// The Flatpak app id, for a sandboxed program.
+    #[serde(default)]
+    pub flatpak: Option<String>,
+    /// What to recognise it by when adding it: `flatpak`, `binary` or `name`. A runtime that many
+    /// programs share (`java`, `wine64-preloader`) is not an identity, so those use the name.
+    #[serde(default)]
+    pub match_by: String,
     /// The icon name it reported, if any.
     pub icon: Option<String>,
     /// How many of its streams are playing.

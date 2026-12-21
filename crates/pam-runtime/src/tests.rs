@@ -955,6 +955,78 @@ mod status_tests {
     }
 
     #[test]
+    fn programs_that_share_a_runtime_are_told_apart_by_name_and_sandboxed_ones_by_id() {
+        let mut r = Rig::new();
+        let stream = |binary: &str, name: &str, flatpak: Option<&str>| StreamProps {
+            binary: Some(binary.into()),
+            name: Some(name.into()),
+            flatpak: flatpak.map(Into::into),
+            ..StreamProps::default()
+        };
+        // Two Windows games under Proton share one binary, and three streams for one of them.
+        for _ in 0..3 {
+            r.rt.graph().add_stream(
+                Direction::Playback,
+                stream("wine64-preloader", "Subnautica 2", None),
+                1.0,
+                false,
+            );
+        }
+        r.rt.graph().add_stream(
+            Direction::Playback,
+            stream("wine64-preloader", "Star Citizen", None),
+            1.0,
+            false,
+        );
+        r.rt.graph().add_stream(
+            Direction::Playback,
+            stream("java", "java", Some("com.mojang.Minecraft")),
+            1.0,
+            false,
+        );
+        r.rt.graph().add_stream(
+            Direction::Playback,
+            stream("java", "java", None),
+            1.0,
+            false,
+        );
+        r.rt.graph().add_stream(
+            Direction::Playback,
+            stream("steamwebhelper", "Steam", None),
+            1.0,
+            false,
+        );
+        r.run(200);
+
+        let others = r.rt.status(r.now).others;
+        let find = |key: &str| {
+            others
+                .iter()
+                .find(|o| o.key == key)
+                .unwrap_or_else(|| panic!("{key} in {others:?}"))
+        };
+        assert_eq!(
+            (
+                find("subnautica 2").match_by.as_str(),
+                find("subnautica 2").streams
+            ),
+            ("name", 3)
+        );
+        assert_eq!(find("star citizen").match_by, "name");
+        assert_eq!(find("com.mojang.minecraft").match_by, "flatpak");
+        assert_eq!(
+            find("java").match_by,
+            "name",
+            "a Java program with no sandbox id: by its name"
+        );
+        assert_eq!(
+            find("steamwebhelper").match_by,
+            "binary",
+            "an ordinary program: by its binary"
+        );
+    }
+
+    #[test]
     fn status_follows_a_profile_switch_and_a_held_talk_key() {
         let mut r = Rig::new();
         r.rt.hotkey_pressed("talk-mumble", 0);

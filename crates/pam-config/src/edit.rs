@@ -272,9 +272,25 @@ fn free_app_id(doc: &DocumentMut, label: &str) -> String {
     id
 }
 
-/// Add an app named `label` with `role`, recognised by the exact program `binary` or, without
-/// one, by the stream `name`. A chat also gets the last place in every profile's priority
-/// list. Returns the new text and the new app's id.
+/// The text if there is any.
+fn present(v: Option<&str>) -> Option<&str> {
+    v.filter(|s| !s.is_empty())
+}
+
+/// How a new app is recognised: by the Flatpak app id of a sandboxed program, else by the
+/// exact program binary, else by the stream name. Empty text counts as absent.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Recognise<'a> {
+    /// `pipewire.access.portal.app_id`, such as `com.mojang.Minecraft`.
+    pub flatpak: Option<&'a str>,
+    /// `application.process.binary`.
+    pub binary: Option<&'a str>,
+    /// `application.name`.
+    pub name: Option<&'a str>,
+}
+
+/// Add an app named `label` with `role`, recognised exactly as `by` says. A chat also gets the
+/// last place in every profile's priority list. Returns the new text and the new app's id.
 ///
 /// # Errors
 /// [`EditError::NoName`], [`EditError::BadRole`], [`EditError::NoMatch`], or as for
@@ -283,20 +299,20 @@ pub fn add_app(
     text: &str,
     label: &str,
     role: &str,
-    binary: Option<&str>,
-    name: Option<&str>,
+    by: &Recognise<'_>,
 ) -> Result<(String, String), EditError> {
     let label = blank_label(label)?;
     if !["chat", "game", "media"].contains(&role) {
         return Err(EditError::BadRole(role.to_owned()));
     }
-    let (kind, wanted) = match (
-        binary.filter(|b| !b.is_empty()),
-        name.filter(|n| !n.is_empty()),
-    ) {
-        (Some(b), _) => ("binary", b),
-        (None, Some(n)) => ("name", n),
-        (None, None) => return Err(EditError::NoMatch),
+    let (kind, wanted) = if let Some(f) = present(by.flatpak) {
+        ("flatpak", f)
+    } else if let Some(b) = present(by.binary) {
+        ("binary", b)
+    } else if let Some(n) = present(by.name) {
+        ("name", n)
+    } else {
+        return Err(EditError::NoMatch);
     };
     let mut doc = parse(text)?;
     let id = free_app_id(&doc, label);
@@ -721,14 +737,50 @@ mod tests {
         ));
     }
 
+    fn binary(b: &str) -> Recognise<'_> {
+        Recognise {
+            binary: Some(b),
+            ..Recognise::default()
+        }
+    }
+
+    #[test]
+    fn a_sandboxed_app_is_recognised_by_its_flatpak_id_before_its_binary() {
+        let by = Recognise {
+            flatpak: Some("com.mojang.Minecraft"),
+            binary: Some("java"),
+            name: Some("java"),
+        };
+        let (out, id) = add_app(DEFAULT_TOML, "Minecraft", "game", &by).unwrap();
+        let c = Config::from_toml(&out).unwrap();
+        let matcher = crate::Matcher::new(&c);
+        let stream = |flatpak: Option<&str>, binary: &str| pam_engine::StreamProps {
+            flatpak: flatpak.map(Into::into),
+            binary: Some(binary.into()),
+            ..pam_engine::StreamProps::default()
+        };
+        assert_eq!(
+            matcher
+                .classify(&stream(Some("com.mojang.Minecraft"), "java"))
+                .app
+                .as_deref(),
+            Some(id.as_str())
+        );
+        // Any other Java program is left alone, which `binary = java` would not do.
+        assert_eq!(
+            matcher.classify(&stream(Some("org.other.App"), "java")).app,
+            None
+        );
+        assert_eq!(matcher.classify(&stream(None, "java")).app, None);
+    }
+
     #[test]
     fn a_new_app_is_recognised_by_its_exact_program_and_keeps_every_comment() {
         let (out, id) = add_app(
             DEFAULT_TOML,
             "Star Citizen",
             "game",
-            Some("StarCitizen.exe"),
-            None,
+            &binary("StarCitizen.exe"),
         )
         .unwrap();
         assert_eq!(id, "star-citizen");
@@ -751,15 +803,23 @@ mod tests {
         for line in DEFAULT_TOML.lines().filter(|l| l.contains('#')) {
             assert!(out.contains(line), "lost: {line}");
         }
-        let (again, second) = add_app(&out, "Star Citizen", "media", None, Some("sc")).unwrap();
+        let (again, second) = add_app(
+            &out,
+            "Star Citizen",
+            "media",
+            &Recognise {
+                name: Some("sc"),
+                ..Recognise::default()
+            },
+        )
+        .unwrap();
         assert_eq!(second, "star-citizen-2");
         assert!(again.contains(r#"name = "^sc$""#));
     }
 
     #[test]
     fn a_new_chat_goes_last_in_every_profiles_priority() {
-        let (out, id) =
-            add_app(DEFAULT_TOML, "TeamSpeak", "chat", Some("ts3client"), None).unwrap();
+        let (out, id) = add_app(DEFAULT_TOML, "TeamSpeak", "chat", &binary("ts3client")).unwrap();
         let c = Config::from_toml(&out).unwrap();
         for p in &c.profiles {
             assert_eq!(
@@ -774,21 +834,28 @@ mod tests {
 
     #[test]
     fn an_app_needs_a_name_a_real_role_and_something_to_be_recognised_by() {
-        let add = |label, role, binary, name| add_app(DEFAULT_TOML, label, role, binary, name);
+        let add = |label, role, by: Recognise<'_>| add_app(DEFAULT_TOML, label, role, &by);
+        let none = Recognise::default();
         assert_eq!(
-            add(" ", "game", Some("x"), None).unwrap_err(),
+            add(" ", "game", binary("x")).unwrap_err(),
             EditError::NoName
         );
         assert_eq!(
-            add("X", "boss", Some("x"), None).unwrap_err(),
+            add("X", "boss", binary("x")).unwrap_err(),
             EditError::BadRole("boss".into())
         );
+        assert_eq!(add("X", "game", none).unwrap_err(), EditError::NoMatch);
         assert_eq!(
-            add("X", "game", None, None).unwrap_err(),
-            EditError::NoMatch
-        );
-        assert_eq!(
-            add("X", "game", Some(""), Some("")).unwrap_err(),
+            add(
+                "X",
+                "game",
+                Recognise {
+                    binary: Some(""),
+                    name: Some(""),
+                    flatpak: Some("")
+                }
+            )
+            .unwrap_err(),
             EditError::NoMatch
         );
     }

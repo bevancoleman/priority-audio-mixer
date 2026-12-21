@@ -97,8 +97,12 @@ enum Command {
         /// chat, game or media.
         role: String,
         /// The program's exact binary name, as `pamctl apps` or the GUI's "other apps" shows it.
-        #[arg(long, conflicts_with = "name")]
+        #[arg(long, conflicts_with_all = ["name", "flatpak"])]
         binary: Option<String>,
+        /// The Flatpak app id of a sandboxed program, such as `com.mojang.Minecraft`. Better than
+        /// `--binary` for those, which only say `java`.
+        #[arg(long)]
+        flatpak: Option<String>,
         /// The stream's name, for programs that have no binary.
         #[arg(long)]
         name: Option<String>,
@@ -189,7 +193,8 @@ async fn run(command: Command) -> Result<(), String> {
             role,
             binary,
             name,
-        } => return add_app(&proxy, &label, &role, binary, name).await,
+            flatpak,
+        } => return add_app(&proxy, &label, &role, [binary, name, flatpak]).await,
         Command::Log { level, follow } => return log(&proxy, &level, follow).await,
         Command::Tune { profile, yes } => return tune(&proxy, profile, yes).await,
         Command::Check => {
@@ -239,8 +244,7 @@ async fn add_app(
     proxy: &Proxy<'_>,
     label: &str,
     role: &str,
-    binary: Option<String>,
-    name: Option<String>,
+    [binary, name, flatpak]: [Option<String>; 3],
 ) -> Result<(), String> {
     let id: String = proxy
         .call(
@@ -250,6 +254,7 @@ async fn add_app(
                 role,
                 binary.unwrap_or_default().as_str(),
                 name.unwrap_or_default().as_str(),
+                flatpak.unwrap_or_default().as_str(),
             ),
         )
         .await
@@ -716,10 +721,11 @@ fn render_apps(s: &Status) -> String {
     if !s.others.is_empty() {
         out.push_str("\nPlaying, but matching no app (add one with `pamctl add-app`):\n");
         for o in &s.others {
-            let how = match (&o.binary, &o.name) {
-                (Some(binary), _) => format!("--binary {binary}"),
-                (None, Some(name)) => format!("--name {name}"),
-                (None, None) => String::new(),
+            let how = match (o.match_by.as_str(), &o.flatpak, &o.binary, &o.name) {
+                ("flatpak", Some(app), _, _) => format!("--flatpak {app}"),
+                ("name", _, _, Some(name)) => format!("--name \"{name}\""),
+                (_, _, Some(binary), _) => format!("--binary {binary}"),
+                _ => String::new(),
             };
             let _ = writeln!(out, "  {:<24} {} stream(s)   {how}", o.label, o.streams);
             if let (Some(role), Some(reason)) = (&o.suggested_role, &o.reason) {
@@ -797,11 +803,13 @@ mod tests {
             label: "StarCitizen.exe".into(),
             binary: Some("StarCitizen.exe".into()),
             name: None,
+            flatpak: None,
+            match_by: "binary".into(),
             icon: None,
             streams: 2,
             pids: vec![],
             suggested_role: Some("game".into()),
-            reason: Some("Steam game".into()),
+            reason: Some("launched by Steam".into()),
         });
         let text = render_apps(&s);
         let line = |id: &str| text.lines().find(|l| l.starts_with(id)).unwrap().to_owned();
@@ -811,7 +819,10 @@ mod tests {
             text.contains("2 stream(s)   --binary StarCitizen.exe"),
             "{text}"
         );
-        assert!(text.contains("looks like a game (Steam game)"), "{text}");
+        assert!(
+            text.contains("looks like a game (launched by Steam)"),
+            "{text}"
+        );
         assert!(
             !render_apps(&status()).contains("add-app"),
             "nothing unclaimed, nothing said"

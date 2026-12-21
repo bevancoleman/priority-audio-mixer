@@ -10,6 +10,7 @@ struct Entry {
     binary: Option<Regex>,
     name: Option<Regex>,
     media: Option<Regex>,
+    flatpak: Option<Regex>,
 }
 
 fn compile(pattern: Option<&String>) -> Result<Option<Regex>, regex::Error> {
@@ -25,6 +26,7 @@ impl Entry {
             binary: compile(e.binary.as_ref()).ok()?,
             name: compile(e.name.as_ref()).ok()?,
             media: compile(e.media.as_ref()).ok()?,
+            flatpak: compile(e.flatpak.as_ref()).ok()?,
         })
     }
 
@@ -35,11 +37,15 @@ impl Entry {
             (Some(re), Some(v)) => re.is_match(v),
             (Some(_), None) => false,
         };
-        let listed = self.binary.is_some() || self.name.is_some() || self.media.is_some();
+        let listed = self.binary.is_some()
+            || self.name.is_some()
+            || self.media.is_some()
+            || self.flatpak.is_some();
         listed
             && field(&self.binary, &props.binary)
             && field(&self.name, &props.name)
             && field(&self.media, &props.media)
+            && field(&self.flatpak, &props.flatpak)
     }
 }
 
@@ -50,6 +56,7 @@ impl Entry {
     fn matches_program(&self, program: &str) -> bool {
         self.name.is_none()
             && self.media.is_none()
+            && self.flatpak.is_none()
             && self.binary.as_ref().is_some_and(|b| b.is_match(program))
     }
 }
