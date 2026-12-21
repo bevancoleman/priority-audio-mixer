@@ -1098,6 +1098,9 @@ impl<G: Graph> Runtime<G> {
 }
 
 #[cfg(test)]
+mod proptests;
+
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

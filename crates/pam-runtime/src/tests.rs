@@ -6,7 +6,7 @@ use pam_graph::fake::{FakeGraph, Write};
 
 use super::{Command, Finding, Runtime, State};
 
-const CONFIG: &str = r#"
+pub(crate) const CONFIG: &str = r#"
 version = 1
 active_profile = "ops"
 
