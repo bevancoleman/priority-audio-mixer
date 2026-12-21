@@ -66,7 +66,7 @@ Kirigami.ScrollablePage {
         return status ? status.apps.find(a => a.id === id) : undefined
     }
 
-    function icon(app) {
+    function roleIcon(app) {
         return { chat: "audio-headset", game: "applications-games", media: "multimedia-player" }[app.role]
             || "audio-card"
     }
@@ -418,8 +418,8 @@ Kirigami.ScrollablePage {
                                 }
                             }
                             Kirigami.Icon {
-                                source: slot.app && slot.app.icon ? slot.app.icon : (slot.app ? page.icon(slot.app) : "")
-                                fallback: slot.app ? page.icon(slot.app) : "audio-card"
+                                source: slot.app && slot.app.icon ? slot.app.icon : (slot.app ? page.roleIcon(slot.app) : "")
+                                fallback: slot.app ? page.roleIcon(slot.app) : "audio-card"
                                 implicitWidth: Kirigami.Units.iconSizes.large
                                 implicitHeight: Kirigami.Units.iconSizes.large
                             }
@@ -560,8 +560,8 @@ Kirigami.ScrollablePage {
                         anchors.margins: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
                         spacing: Kirigami.Units.largeSpacing
                         Kirigami.Icon {
-                            source: other.app && other.app.icon ? other.app.icon : (other.app ? page.icon(other.app) : "")
-                            fallback: other.app ? page.icon(other.app) : "audio-card"
+                            source: other.app && other.app.icon ? other.app.icon : (other.app ? page.roleIcon(other.app) : "")
+                            fallback: other.app ? page.roleIcon(other.app) : "audio-card"
                             implicitWidth: Kirigami.Units.iconSizes.large
                             implicitHeight: Kirigami.Units.iconSizes.large
                         }
@@ -641,8 +641,8 @@ Kirigami.ScrollablePage {
                                     spacing: Kirigami.Units.smallSpacing * 2
                                     Kirigami.Icon {
                                         Layout.alignment: Qt.AlignVCenter
-                                        source: small.app && small.app.icon ? small.app.icon : (small.app ? page.icon(small.app) : "")
-                                        fallback: small.app ? page.icon(small.app) : "audio-card"
+                                        source: small.app && small.app.icon ? small.app.icon : (small.app ? page.roleIcon(small.app) : "")
+                                        fallback: small.app ? page.roleIcon(small.app) : "audio-card"
                                         implicitWidth: Kirigami.Units.iconSizes.smallMedium
                                         implicitHeight: Kirigami.Units.iconSizes.smallMedium
                                     }

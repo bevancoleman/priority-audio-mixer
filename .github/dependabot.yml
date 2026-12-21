@@ -8,6 +8,9 @@ updates:
       time: "06:00"
       timezone: Australia/Sydney
     open-pull-requests-limit: 10
+    # Not only what Cargo.toml names: the lock file's other crates get their own updates too.
+    allow:
+      - dependency-type: all
     commit-message:
       prefix: "chore(deps)"
     labels: [dependencies, rust]
@@ -25,6 +28,8 @@ updates:
   # The GUI is its own workspace (it needs Qt to build), so it has its own lock file.
   - package-ecosystem: cargo
     directory: /crates/pam-gui
+    allow:
+      - dependency-type: all
     schedule:
       interval: weekly
       day: monday

@@ -1,0 +1,10 @@
+{
+  "format": ["rust", "javascript", "bash"],
+  "formatsExts": { "javascript": ["qml"] },
+  "minLines": 8,
+  "minTokens": 70,
+  "threshold": 5,
+  "ignore": ["**/target/**", "**/Cargo.lock"],
+  "reporters": ["console"],
+  "gitignore": true
+}

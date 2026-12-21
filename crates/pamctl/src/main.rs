@@ -574,7 +574,7 @@ fn explain_text(text: &str) -> String {
     }
 }
 
-fn mark(s: Severity) -> &'static str {
+const fn mark(s: Severity) -> &'static str {
     match s {
         Severity::Ok => "ok   ",
         Severity::Info => "info ",
