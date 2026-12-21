@@ -609,7 +609,8 @@ Kirigami.ScrollablePage {
                                 readonly property var app: page.appById(modelData)
                                 visible: app !== undefined
                                 width: Math.max(idleFlow.cellWidth, Kirigami.Units.gridUnit * 8)
-                                height: page.cardHeight * 0.45
+                                height: Math.max(page.cardHeight * 0.5, Kirigami.Units.gridUnit * 2.6)
+                                clip: true
                                 radius: Kirigami.Units.cornerRadius
                                 color: Kirigami.Theme.backgroundColor
                                 border.width: 1
@@ -632,6 +633,9 @@ Kirigami.ScrollablePage {
                                     }
                                     QQC2.ToolButton {
                                         text: "⋮"
+                                        padding: 0
+                                        Layout.preferredHeight: small.height - Kirigami.Units.smallSpacing * 4
+                                        Layout.preferredWidth: Layout.preferredHeight
                                         onClicked: smallMenu.popup()
                                         QQC2.Menu {
                                             id: smallMenu
