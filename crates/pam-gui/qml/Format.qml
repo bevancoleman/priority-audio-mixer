@@ -56,12 +56,6 @@ QtObject {
         return how + ": talk to " + (a ? a.label : h.target)
     }
 
-    // "Voice 1" for the highest-priority chat, and so on.
-    function roleLabel(app, status) {
-        if (app.role !== "chat") return roleName(app.role)
-        return "Voice " + (status.priority.indexOf(app.id) + 1)
-    }
-
     function worstSeverity(findings) {
         const order = { ok: 0, info: 1, warn: 2, error: 3 }
         let worst = "ok"
@@ -143,24 +137,22 @@ QtObject {
         return ""
     }
 
-    function micDestination(status) {
+    // A line about the microphone, only when it is not simply going where it should: the mixer is
+    // paused, or the chat that should hear you cannot.
+    function micNote(status) {
         if (!status) return ""
         const name = id => {
             const app = status.apps.find(a => a.id === id)
             return app ? app.label : id
         }
         const hearing = status.hearing || []
+        const who = hearing.length === 0 ? "nobody hears you"
+            : hearing.map(name).join(" and ") + (hearing.length === 1 ? " hears" : " hear") + " you"
         // Paused, nothing is switched: every chat with an open microphone hears you.
-        if (status.paused) {
-            return hearing.length === 0 ? "Nobody has an open microphone"
-                : hearing.map(name).join(" and ") + " (the mixer is paused)"
-        }
+        if (status.paused) return "The mixer is paused: " + who
         const target = status.apps.find(a => a.id === status.talk_target)
-        const missing = hearing.indexOf(status.talk_target) < 0 && target
-            ? " (" + target.label + this.micWhy(target) + ")"
-            : ""
-        if (hearing.length === 0) return "Nobody" + missing
-        return hearing.map(name).join(" and ") + missing
+        if (!target || hearing.indexOf(status.talk_target) >= 0) return ""
+        return target.label + this.micWhy(target) + ", so " + who
     }
 
     // What an app's microphone state means, for a tooltip.

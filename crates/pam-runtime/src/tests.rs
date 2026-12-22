@@ -1281,6 +1281,11 @@ mod status_tests {
         let mut r = Rig::new();
         r.rt.hotkey_pressed("talk-mumble", 0);
         assert_eq!(r.rt.status(0).talk_target, "mumble");
+        assert_eq!(
+            r.rt.status(0).default_target,
+            "discord",
+            "holding a key moves the microphone, not the default"
+        );
         r.rt.hotkey_released("talk-mumble");
         assert!(r.rt.set_profile("casual"));
         assert_eq!(r.rt.status(0).profile, "casual");

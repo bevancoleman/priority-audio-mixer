@@ -458,6 +458,7 @@ impl<G: Graph> Runtime<G> {
             version: Status::VERSION,
             profile: self.profile.id.clone(),
             talk_target: self.stack.target(&self.profile.default_target).to_owned(),
+            default_target: self.profile.default_target.clone(),
             hearing: self.hearing(),
             paused: self.paused,
             profiles: self
