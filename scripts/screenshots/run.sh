@@ -79,7 +79,7 @@ kill "$pamd_pid"; sleep 1
 
 # Everything else, with a real Mumble or Discord (if running) kept out of the "other apps" list.
 # Programs are listed by their lowercase name, and Discord's voice stream is "webrtc voiceengine".
-sed 's/^ignored = \[\]/ignored = ["mumble", "discord", "webrtc voiceengine"]/' "$here/demo.toml" >"$work/demo.toml"
+sed 's/^ignored = \[\]/ignored = ["mumble", "discord", "webrtc voiceengine", "speech-dispatcher", "text-to-speech (speech-dispatcher)"]/' "$here/demo.toml" >"$work/demo.toml"
 daemon "$work/demo.toml"
 
 play music 0.25 music

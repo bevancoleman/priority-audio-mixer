@@ -115,4 +115,20 @@ PageTestCase {
         page = open(Fixtures.status({ paused: true, hearing: ["mumble", "discord"] }))
         verify(Tree.findText(page, "The mixer is paused: Mumble and Discord hear you"))
     }
+
+    // One row for your own voice, with no heading of its own, and the keys in the footer.
+    function test_your_voice_is_one_row_and_the_keys_are_in_the_footer() {
+        const page = open(Fixtures.status({ hotkeys: [Fixtures.hotkey("talk-mumble")] }))
+        verify(Tree.findText(page, "Your voice"), "the row says whose voice the bar is")
+        compare(Tree.findText(page, "Your microphone"), null, "no heading of its own")
+        const keys = Tree.findText(page, "talk to Mumble")
+        verify(keys, "the key is listed")
+        const status = Tree.findText(page, "Status: ")
+        verify(status, "and so is the status")
+        const keysY = keys.mapToItem(page, 0, 0).y
+        const statusY = status.mapToItem(page, 0, 0).y
+        const voice = Tree.findText(page, "Your voice").mapToItem(page, 0, 0).y
+        verify(keysY > voice, "the keys are below your voice, not in its card")
+        verify(keysY < statusY, "and above the status line")
+    }
 }
