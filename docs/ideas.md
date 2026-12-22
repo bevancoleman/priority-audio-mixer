@@ -78,9 +78,20 @@ Today the daemon talks to PipeWire through its PulseAudio compatibility layer (`
 - *Costs:* moving a stream to another sink can click or glitch. The loopback adds some latency, about a quantum. Apps that pick their own output device, Wine and Proton games, and Bluetooth headsets all need testing. The extra devices show up in every other volume control.
 - *Biggest risk:* leftover devices after a crash, one of PipeDuck's known failures. Nodes created by the daemon's own connection should be removed by PipeWire when it disconnects, which would make a crash safe, but this must be proven in a spike before anything is built. This is why design decision 5 and the non-goals keep it as a possible later feature.
 
-**Ducking inside the graph.** A filter-chain with a sidechain could duck at audio rate, with smooth ramps and no polling at all. It crosses into the non-goal of effects, and it takes ducking out of the daemon, so the engine's rules and tests would no longer describe what happens. Probably not worth it.
+**Smooth ducking in the graph.** The wish is smooth fades without polling. The risk is losing features, so this has a list of things it must keep:
 
-My order would be: event-driven graph first, then native samples when a better speech detector is wanted, then virtual sinks only if the "app volume gets disturbed" problems turn out to matter in real use.
+- the speech settings per profile (`speech_start`, `speech_keep`, `speech_min_ms`), tunable live. A plain sidechain compressor only has attack and release times;
+- ducking from your own talk key (`duck_while_talking`), which no audio level can trigger;
+- strict ranking across any number of chats, the deepest active depth winning, `leave_alone` and live profile switching;
+- "kill anything and nothing stays lowered";
+- the engine's property tests and fake graph, and the gains the window and the log report;
+- a Windows port that does not have to rebuild all of this.
+
+The design that keeps them is a split. The engine stays the only place that decides: it detects speech, ranks the chats and works out each role's target gain. The graph only smooths: a gain stage per role ramps toward the target the daemon sets, at audio rate. Run each gain stage as a node owned by the daemon's own connection, so that if the daemon dies the node goes away and WirePlumber should reroute its streams to the default output at full volume. That has to be proven in a spike. The engine keeps its tests, and the gain stage gets its own small test for the ramp shape and for failing open.
+
+It needs the virtual sinks above, so it carries the same costs: an app that picks its own output device, or a Wine or Proton game, would not be ducked.
+
+My order would be: event-driven graph first, then native samples when a better speech detector is wanted, then virtual sinks, with the graph-side gain stage on top, if the "app volume gets disturbed" problems turn out to matter in real use.
 
 ## Also parked
 
