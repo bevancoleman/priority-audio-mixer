@@ -301,7 +301,7 @@ What is left is code that only does something against a real machine:
 | `pamd/main.rs` | The event loop: signals, timers, the real graph, the bus name | The `--ignored` end-to-end test, extended to start the real binary, pause it over D-Bus, restart it and check it stays paused, and to check a shutdown signal restores volumes |
 | `pamctl` command handlers | Each one calls the daemon over D-Bus | A test that starts `pamd` on a private bus and runs the `pamctl` binary against it (`pause`, `resume`, `status`, `profile`, `hotkeys`, `check`) |
 | Hotkey backends (`portal.rs`, `evdev_backend.rs`) | The desktop portal and `/dev/input` | Not automatable in CI. The portal needs a Plasma session and a person pressing keys (T106, T108); evdev needs a virtual device (`uinput`), which is possible on a developer machine only |
-| `pam-gui` | A separate workspace with no coverage run, so its Rust (`worker.rs`, `backend.rs`, `tune.rs`, `launch.rs`, `instance.rs`) and its QML are unmeasured | Add `cargo llvm-cov` to the GUI's CI job; a worker test against a fake daemon on a private bus; the offscreen page gate already catches QML load errors |
+| `pam-gui` | Measured by its own CI job (`gui-coverage`, shown in the job summary). `backend.rs` (the Qt properties) and `main.rs` have no tests | The Qt properties need a Qt event loop; the offscreen page gate covers them indirectly |
 | Tray, raising the window, warning sound on speakers | Needs a real desktop and ears | T110–T113, T116, T121, T123 above |
 | `pamd/detect.rs` live tests | Need `gamemoderun` and `gamescope` | Already written and `--ignored`; run them by hand before a release |
 
