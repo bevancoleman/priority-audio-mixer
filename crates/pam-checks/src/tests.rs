@@ -36,6 +36,7 @@ fn healthy() -> Inputs {
         other_tools: vec![],
         muted_microphones: vec![],
         unreachable_microphone: None,
+        key_conflicts: vec![],
     }
 }
 
@@ -273,4 +274,52 @@ fn s15_a_chat_whose_microphone_someone_else_muted_gets_a_warning_with_an_unmute_
     assert_eq!(f.title, "Mumble's microphone is muted");
     assert_eq!(f.fix, Some(Fix::Unmute("mumble".into())));
     assert_eq!(f.subject.as_deref(), Some("mumble"));
+}
+
+fn conflict() -> KeyConflict {
+    KeyConflict {
+        hotkey: "talk".into(),
+        label: "Talk".into(),
+        key: "F9".into(),
+        app: "Discord".into(),
+        action: "Toggle Mute".into(),
+    }
+}
+
+#[test]
+fn s17_a_key_another_app_has_in_plasma_is_named_with_the_app() {
+    let mut i = healthy();
+    assert!(find(&evaluate(&i), "S17").is_empty());
+    i.key_conflicts = vec![conflict()];
+    let findings = evaluate(&i);
+    let f = only(&findings, "S17");
+    assert_eq!(f.severity, Severity::Warn);
+    assert_eq!(f.title, "Discord also has F9 in Plasma");
+    assert!(f.cause.contains("may never arrive"), "{}", f.cause);
+    assert_eq!(f.fix, Some(Fix::Open("portal-shortcuts".into())));
+    assert_eq!(f.subject.as_deref(), Some("talk"));
+}
+
+#[test]
+fn s17_a_key_read_from_the_keyboard_says_both_apps_act_on_it() {
+    let mut i = healthy();
+    i.hotkeys = vec![hotkey("talk", Backend::Evdev, true)];
+    i.key_conflicts = vec![conflict()];
+    let findings = evaluate(&i);
+    let f = only(&findings, "S17");
+    assert!(
+        f.cause.contains("also does \"Toggle Mute\" in Discord"),
+        "{}",
+        f.cause
+    );
+}
+
+#[test]
+fn s17_shows_before_the_keys_have_registered() {
+    let mut i = healthy();
+    i.hotkeys = vec![];
+    i.key_conflicts = vec![conflict()];
+    let findings = evaluate(&i);
+    let f = only(&findings, "S17");
+    assert!(f.cause.contains("Talk may never arrive"), "{}", f.cause);
 }

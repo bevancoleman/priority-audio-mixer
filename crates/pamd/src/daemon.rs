@@ -192,7 +192,12 @@ impl<G: Graph> Daemon<G> {
     }
 
     /// The snapshot the setup checks run on.
-    fn inputs(&self, programs: &HashSet<String>, keyboards_readable: usize) -> Inputs {
+    fn inputs(
+        &self,
+        programs: &HashSet<String>,
+        keyboards_readable: usize,
+        plasma: &[system::PlasmaBinding],
+    ) -> Inputs {
         let started = self
             .registration
             .lock()
@@ -271,6 +276,7 @@ impl<G: Graph> Daemon<G> {
             config_error: self.config_error.clone(),
             default_microphone: self.microphone,
             other_tools: system::other_tools(programs),
+            key_conflicts: self.key_conflicts(plasma),
             unreachable_microphone: self.unreachable.as_ref().and_then(|id| {
                 let app = self.config.apps.iter().find(|a| &a.id == id)?;
                 Some(pam_checks::MutedMicrophone {
@@ -292,11 +298,37 @@ impl<G: Graph> Daemon<G> {
         }
     }
 
+    /// The hotkeys whose key `plasma` (what other apps hold) also has.
+    fn key_conflicts(&self, plasma: &[system::PlasmaBinding]) -> Vec<pam_checks::KeyConflict> {
+        let mut found = Vec::new();
+        for h in &self.config.hotkeys {
+            let Ok(mine) = pam_hotkeys::Chord::parse(&h.trigger) else {
+                continue;
+            };
+            for b in plasma {
+                for key in &b.keys {
+                    if pam_hotkeys::Chord::parse(key).is_ok_and(|theirs| theirs == mine) {
+                        found.push(pam_checks::KeyConflict {
+                            hotkey: h.id.clone(),
+                            label: h.label.clone(),
+                            key: key.clone(),
+                            app: b.app.clone(),
+                            action: b.action.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        found
+    }
+
     /// Run the setup checks against the machine as it is now.
     pub fn check_now(&self) -> Vec<pam_checks::Finding> {
+        let own = self.config.hotkeys.iter().map(|h| h.id.clone()).collect();
         let inputs = self.inputs(
             &system::running_programs(),
             pam_hotkeys::evdev_backend::readable_keyboards(),
+            &system::plasma_bindings(&own),
         );
         pam_checks::evaluate(&inputs)
     }
@@ -1356,7 +1388,7 @@ mod tests {
         assert!(d.runtime().graph().stream(mumble).unwrap().muted);
         assert_eq!(d.take_warning(), None);
         let found = |d: &Daemon<FakeGraph>| {
-            pam_checks::evaluate(&d.inputs(&HashSet::new(), 0))
+            pam_checks::evaluate(&d.inputs(&HashSet::new(), 0, &[]))
                 .into_iter()
                 .any(|f| f.id == "S16")
         };
@@ -1447,7 +1479,7 @@ mod tests {
         let discord = graph.add_stream(Direction::Capture, props("discord"), 1.0, false);
         let mut d = Daemon::new(graph, config(), None);
         d.step(50);
-        let reported = |d: &Daemon<FakeGraph>| d.inputs(&HashSet::new(), 0).muted_microphones;
+        let reported = |d: &Daemon<FakeGraph>| d.inputs(&HashSet::new(), 0, &[]).muted_microphones;
 
         // Discord is the default target, so it should hear. Something else mutes it.
         d.runtime().graph().external_mute(discord, true);
@@ -1494,7 +1526,7 @@ mod tests {
             "the checks are asked to run when the mute becomes news"
         );
         assert!(!d.take_checks_due(), "once");
-        let findings = pam_checks::evaluate(&d.inputs(&HashSet::new(), 0));
+        let findings = pam_checks::evaluate(&d.inputs(&HashSet::new(), 0, &[]));
         assert!(
             findings
                 .iter()
@@ -1524,7 +1556,7 @@ mod tests {
         for t in (7_000..8_000).step_by(100) {
             d.step(t);
         }
-        let reported = |d: &Daemon<FakeGraph>| d.inputs(&HashSet::new(), 0).muted_microphones;
+        let reported = |d: &Daemon<FakeGraph>| d.inputs(&HashSet::new(), 0, &[]).muted_microphones;
         assert_eq!(reported(&d).len(), 1);
 
         let n = ask(&mut d, |r| Request::UnmuteMicrophone("discord".into(), r)).unwrap();
@@ -2265,12 +2297,12 @@ mod tests {
         let mut d = Daemon::new(FakeGraph::new(), config(), None);
         d.runtime().graph().behavior.microphone = Some(false);
         d.step(5_000);
-        let findings = pam_checks::evaluate(&d.inputs(&HashSet::new(), 0));
+        let findings = pam_checks::evaluate(&d.inputs(&HashSet::new(), 0, &[]));
         assert!(findings.iter().any(|f| f.id == "S13"), "{findings:?}");
 
         d.runtime().graph().behavior.microphone = Some(true);
         d.step(10_000);
-        let findings = pam_checks::evaluate(&d.inputs(&HashSet::new(), 0));
+        let findings = pam_checks::evaluate(&d.inputs(&HashSet::new(), 0, &[]));
         assert!(
             !findings
                 .iter()
@@ -2499,7 +2531,7 @@ mod tests {
 
     fn findings_of(d: &Daemon<FakeGraph>, programs: &[&str]) -> Vec<pam_checks::Finding> {
         let programs = programs.iter().map(|p| (*p).to_owned()).collect();
-        pam_checks::evaluate(&d.inputs(&programs, 2))
+        pam_checks::evaluate(&d.inputs(&programs, 2, &[]))
     }
 
     fn one<'a>(
@@ -2563,6 +2595,28 @@ mod tests {
     }
 
     #[test]
+    fn a_key_another_app_has_in_plasma_is_a_finding_whatever_the_spelling() {
+        let d = Daemon::new(FakeGraph::new(), config(), None);
+        let theirs = |keys: &[&str]| {
+            vec![system::PlasmaBinding {
+                app: "Discord".into(),
+                action: "Toggle Mute".into(),
+                keys: keys.iter().map(|k| (*k).to_owned()).collect(),
+            }]
+        };
+        // The default config's talk-mumble is on F9.
+        let conflicts = |keys: &[&str]| d.key_conflicts(&theirs(keys));
+        let found = conflicts(&["Ctrl+F1", "F9"]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].hotkey, "talk-mumble");
+        assert_eq!(found[0].app, "Discord");
+        assert_eq!(found[0].key, "F9");
+        assert_eq!(conflicts(&["f9"]).len(), 1, "case does not matter");
+        assert!(conflicts(&["Shift+F9"]).is_empty(), "another chord");
+        assert!(conflicts(&["Launch (C)"]).is_empty(), "not a key we know");
+    }
+
+    #[test]
     fn nothing_is_judged_before_the_hotkeys_have_registered() {
         let d = Daemon::new(FakeGraph::new(), config(), None);
         let f = findings_of(&d, &["wireplumber"]);
@@ -2621,7 +2675,7 @@ mod tests {
         // keyboards, which change from one run to the next.
         let mut d = Daemon::new(FakeGraph::new(), config(), None);
         let programs = HashSet::new();
-        let check = |d: &Daemon<FakeGraph>| pam_checks::evaluate(&d.inputs(&programs, 1));
+        let check = |d: &Daemon<FakeGraph>| pam_checks::evaluate(&d.inputs(&programs, 1, &[]));
         let first = check(&d);
         assert!(d.record_findings(first).is_some(), "the first run is news");
         let same = check(&d);

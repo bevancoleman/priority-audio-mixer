@@ -124,7 +124,7 @@ For these, connect Mumble to the local server. The default config has **F9 = tal
 | T20 | Hold F9 and stop the daemon (Ctrl-C) while held. | Discord's microphone is unmuted on exit (C3). |
 | T22 | While the daemon runs and music is ducked, edit the config (for example change a duck depth) and save. | Log: `config reloaded`. The music returns to its volume, then ducks again at the new depth if you are still talking. |
 | T23 | Save the config with a typo. | Log: `config not reloaded, still using the old one` with the line number. Ducking keeps working on the old settings. Fix the typo and save: `config reloaded`. |
-| T21 | Bind F9 in another app (or leave your old Discord binding on F9), start the daemon, press F9. | Nothing happens, and the daemon cannot tell yet. This is the known conflict from M0.1; the GUI Test button will catch it. |
+| T21 | Bind F9 in another app (or leave your old Discord binding on F9), start the daemon, press F9. | Nothing happens, because Plasma gave the key to the other app. The setup check (Now page status, or `pamctl check`) warns "Discord also has F9 in Plasma", naming the app, within 30 s. Remove the binding there and the warning goes within 30 s, and F9 works. A key that only differs by a modifier (`Ctrl+F9`) is not flagged. |
 
 ### Control from the command line
 

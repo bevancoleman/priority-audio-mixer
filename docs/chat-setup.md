@@ -33,6 +33,8 @@ This app takes Discord off the air by muting its microphone stream, the way you 
 **2. Remove Discord's keybinds from the keys you give this app.** *User Settings → Keybinds.*
 On Plasma, the first app to register a global key gets it. If Discord registered F9 (for toggle mute, say) before this app did, the desktop reports the key as registered for this app but never delivers it. This showed up in testing: Discord held F9 and not one press arrived, until the Discord binding was removed. If a talk key does nothing, check Discord's keybinds and Plasma's *System Settings → Keyboard → Shortcuts* first.
 
+The setup check looks for this for you. It reads Plasma's list of global shortcuts, and if another app has the same key as one of your hotkeys it warns, for example "Discord also has F9 in Plasma". It only sees what is in Plasma's list. It does not read Mumble's own shortcut settings, so check those yourself (see [Hotkeys that share a key with the chat app](#hotkeys-that-share-a-key-with-the-chat-app)).
+
 **3. Do not mute yourself inside Discord.** To mute everything, add a hotkey of kind **Mute everything** instead. A mute this app makes (because you are talking to Mumble, say) is one it expects. A mute from Discord's own button, or from a volume mixer, is not. If you speak while Discord's microphone is muted by something else, the setup check warns "Discord's microphone is muted" and offers an **Unmute** button.
 
 **4. Expect Discord's notification sounds to duck too.** Discord's notification and soundboard sounds come from a second playback stream that matches the same rule, so they are turned down with the voices when a higher chat speaks.
