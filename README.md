@@ -39,9 +39,9 @@ The rules are short:
 | Situation | Discord | Mumble | Game | Media | Your microphone |
 | --- | --- | --- | --- | --- | --- |
 | Nobody speaking | normal | normal | normal | normal | Discord (the default) |
-| Someone speaks in Discord | normal | normal | 30% | 20% | unchanged |
-| Someone speaks in Mumble | 35% | normal | 30% | 20% | unchanged |
-| You hold the Mumble key | 35% | normal | 30% | 20% | Mumble, Discord muted |
+| Someone speaks in Discord | normal | normal | 90% | 20% | unchanged |
+| Someone speaks in Mumble | 75% | normal | 90% | 20% | unchanged |
+| You hold the Mumble key | 75% | normal | 90% | 20% | Mumble, Discord muted |
 | You let go | normal | normal | normal | normal | back to Discord |
 
 The percentages are of your own volume for that app, and are the defaults of the `ops` profile (Mumble above Discord). Each one is a slider. [The design document](docs/design.md) has the full rules.
