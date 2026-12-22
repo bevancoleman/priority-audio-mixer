@@ -18,6 +18,25 @@ Only build any of the options below if false triggers turn out to matter in real
 | Silero VAD (ONNX) | A modern neural detector, the most accurate here. | Needs an ONNX runtime, a heavy dependency for a small daemon. |
 | Ask the chat app | Discord and Mumble already know who is speaking (Mumble through its RPC, Discord through its local RPC). | Exact, no audio analysis. Discord's RPC needs an app registration and sign-in, and each chat is its own integration. |
 
+### How a neural detector would fit with native PipeWire
+
+The detectors that need samples depend on the PipeWire-native work below. The flow would be:
+
+1. **Tap each chat's audio.** For every chat, the daemon opens a passive capture stream on that chat's playback stream. A second client can listen to an app's output without changing where it goes (`pw-record --target <node>` appears to do this, to be confirmed in a spike). The stream asks for 48 kHz mono float and PipeWire resamples and downmixes. It exists only while the chat has a stream playing, so an idle Discord costs nothing.
+2. **Detect on a worker thread.** `nnnoiseless` takes 10 ms frames of 480 samples and returns a voice probability for each. The stream callback only hands frames over and never blocks.
+3. **Turn probability into "speaking".** The existing hysteresis keeps its shape but runs on the probability instead of the peak. `speech_start` and `speech_keep` become probability thresholds, and `speech_min_ms` works as it does now. A per-profile setting chooses the detector, and the level-based one stays as the fallback.
+4. **Leave the engine alone.** It still receives "chat X is speaking, yes or no" each tick. The fake graph supplies that in tests, so its property tests do not change.
+5. **Your own microphone** could use the same tap (see below).
+
+Things to watch:
+
+- **Ducking feeding back into detection.** Per-stream volume is applied at the app's own node. A tap there hears a ducked chat as quieter, and at 20% the detector could flap. Dividing by the gain we applied fixes it. With virtual role sinks the ducking happens after the tap point and the problem goes away, which is another reason to build the sinks first.
+- **Cost.** RNNoise is light, but one detector runs per active chat. Measure it in the spike.
+- **Latency.** One 10 ms frame plus the hysteresis delay, about what the minimum duration already adds.
+- **Privacy.** The audio is processed in memory, never stored or sent anywhere. The docs should say so plainly, since the app would be listening to call audio.
+
+A good first spike: tap Discord's playback stream and print the voice probability during a call. Real speech should score high and pings and music low.
+
 The same detectors could also watch **your own microphone**, so that speaking would send you to a chat without holding a key. Decision 7 keeps that out of 1.0: the talk hotkey is the only trigger, partly because speaker bleed into the microphone would re-trigger it (one of PipeDuck's known failures).
 
 Whichever is chosen should stay behind the same "is this chat speaking" decision in `pam-engine`, with the thresholds still per profile, and should get a property test like the existing hysteresis ones.
