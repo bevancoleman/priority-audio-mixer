@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.2](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.1...v0.1.2) (2026-12-22)
+
+
+### Features
+
+* **gui:** start and stop the daemon from the window, through its systemd unit only ([#97](https://github.com/bevancoleman/priority-audio-mixer/issues/97)) ([62ad275](https://github.com/bevancoleman/priority-audio-mixer/commit/62ad275c5347f25116366de2876c1efbaf63d1be))
+
+
+### Bug Fixes
+
+* **packaging:** tell people how to enable the daemon after installing ([#99](https://github.com/bevancoleman/priority-audio-mixer/issues/99)) ([b4b5b60](https://github.com/bevancoleman/priority-audio-mixer/commit/b4b5b60ae63e15fc3382ca800fbcb03a14084ae4))
+
 ## [0.1.1](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.0...v0.1.1) (2026-12-22)
 
 
