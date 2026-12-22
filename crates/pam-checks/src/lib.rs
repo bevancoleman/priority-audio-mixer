@@ -140,6 +140,21 @@ pub struct MutedMicrophone {
     pub label: String,
 }
 
+/// A key one of our hotkeys wants that another app already has in Plasma.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyConflict {
+    /// Config id of our hotkey.
+    pub hotkey: String,
+    /// Its display name.
+    pub label: String,
+    /// The key, as the other app has it.
+    pub key: String,
+    /// The other app, as Plasma names it.
+    pub app: String,
+    /// What the key does there.
+    pub action: String,
+}
+
 /// Mumble's remote control, which talk-to hotkeys use.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MumbleState {
@@ -193,6 +208,8 @@ pub struct Inputs {
     /// The chat the microphone is meant to go to when it is not in a voice channel, once the
     /// user has been heard speaking with nobody to hear them (S16).
     pub unreachable_microphone: Option<MutedMicrophone>,
+    /// Hotkeys whose key another app also has in Plasma (S17).
+    pub key_conflicts: Vec<KeyConflict>,
 }
 
 const EVDEV_STEPS: &str = "Add yourself to the `input` group with `sudo usermod -aG input $USER`, then log out and back in.";
@@ -213,6 +230,7 @@ pub fn evaluate(inputs: &Inputs) -> Vec<Finding> {
     s14_other_tools(inputs, &mut out);
     s15_muted_microphones(inputs, &mut out);
     s16_unreachable_microphone(inputs, &mut out);
+    s17_key_conflicts(inputs, &mut out);
     out
 }
 
@@ -519,6 +537,38 @@ fn s16_unreachable_microphone(i: &Inputs, out: &mut Vec<Finding>) {
                 ),
             )
             .about(&chat.id),
+        );
+    }
+}
+
+fn s17_key_conflicts(i: &Inputs, out: &mut Vec<Finding>) {
+    for c in &i.key_conflicts {
+        // Judged from the config and Plasma's file alone, so it shows before the keys have
+        // registered. Once they have, how this key is delivered changes what the clash means.
+        let evdev = i
+            .hotkeys
+            .iter()
+            .any(|h| h.id == c.hotkey && matches!(h.backend, Backend::Evdev));
+        let cause = if evdev {
+            format!(
+                "{} is read from the keyboard, so pressing {} also does \"{}\" in {}. Remove the key there, or choose another one here.",
+                c.label, c.key, c.action, c.app
+            )
+        } else {
+            format!(
+                "Plasma gives a key to one app, and it kept it for {}, so {} may never arrive. Remove the key in {} (its own keybinds, or Plasma's shortcut settings), or choose another one here.",
+                c.app, c.label, c.app
+            )
+        };
+        out.push(
+            Finding::new(
+                "S17",
+                Severity::Warn,
+                format!("{} also has {} in Plasma", c.app, c.key),
+                cause,
+            )
+            .fix(Fix::Open("portal-shortcuts".into()))
+            .about(&c.hotkey),
         );
     }
 }
