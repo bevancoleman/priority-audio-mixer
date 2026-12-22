@@ -121,6 +121,7 @@ The setup check tells you if this is needed. It is covered in more detail in [Se
 
 ![The Settings page](images/settings.png)
 
+- **Background service.** Says whether the daemon (`pamd`) is running, with **Start** and **Stop** buttons. The daemon runs as a systemd user service, and these buttons are `systemctl --user start` and `stop` on it, so no administrator password is asked for. Stopping it puts every volume and microphone back, and nothing is ducked until you start it again. The window never runs a copy of `pamd` of its own: if the service is not installed, it says so. If the daemon starts and then stops at once (usually a mistake in the config file), the page says so and where to read why.
 - **Run the setup again.**
 - **Keep running in the tray.** On (the default): closing the window hides it, and the tray icon brings it back. Off: closing the window quits it. Either way, the daemon keeps ducking.
 - **Show the activity log.** Adds a **Log** page that lists what the daemon detects and decides: who started speaking, what was ducked. It is the first place to look when something does not behave as you expect.
@@ -128,13 +129,13 @@ The setup check tells you if this is needed. It is covered in more detail in [Se
 
 ### The tray icon
 
-Left click shows or hides the window. Right click gives a menu with **Show the window**, **Pause the mixer**, one entry per profile (the active one ticked) and **Quit**. Quit closes the window only. `pamd` carries on. Launching the app a second time raises the window that is already open instead of opening another.
+Left click shows or hides the window. Right click gives a menu with **Show the window**, **Pause the mixer**, one entry per profile (the active one ticked), **Stop the background service** (or **Start**, while it is stopped) and **Quit**. Quit closes the window only. `pamd` carries on. Launching the app a second time raises the window that is already open instead of opening another.
 
 ### Pause
 
 ![The Now page while paused](images/now-paused.png)
 
-**Pause the mixer** (the toolbar, the tray, or `pamctl pause`) switches everything off and puts every volume and microphone back, so every chat can hear you and nothing is turned down. It is saved: it stays paused after a restart until you resume. It is for the moments you want the system to leave your audio alone, such as when a call goes wrong.
+**Pause the mixer** (the toolbar, the tray, or `pamctl pause`) switches everything off and puts every volume and microphone back, so every chat can hear you and nothing is turned down. It is saved: it stays paused after a restart until you resume. It is for the moments you want the system to leave your audio alone, such as when a call goes wrong. Pausing is quicker and gentler than stopping the service (Settings → Background service), because the daemon keeps running and **Resume** is instant.
 
 ## Everyday use
 

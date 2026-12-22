@@ -41,10 +41,22 @@ pub mod qobject {
         #[cxx_name = "setPaused"]
         fn set_paused(self: &Backend, paused: bool);
 
-        /// Start the daemon. Returns what went wrong, or an empty string.
+        /// Start the daemon through its systemd user unit. Returns what went wrong, or an
+        /// empty string.
         #[qinvokable]
         #[cxx_name = "startDaemon"]
         fn start_daemon(self: &Backend) -> QString;
+
+        /// Why the daemon started and then stopped, or an empty string.
+        #[qinvokable]
+        #[cxx_name = "serviceProblem"]
+        fn service_problem(self: &Backend) -> QString;
+
+        /// Stop the daemon through its systemd user unit. Returns what went wrong, or an empty
+        /// string.
+        #[qinvokable]
+        #[cxx_name = "stopDaemon"]
+        fn stop_daemon(self: &Backend) -> QString;
 
         #[qinvokable]
         #[cxx_name = "setField"]
@@ -249,6 +261,18 @@ impl qobject::Backend {
     #[allow(clippy::unused_self)]
     pub fn start_daemon(&self) -> QString {
         QString::from(crate::launch::start_daemon().err().unwrap_or_default())
+    }
+
+    // An invokable has to take `self`, whether or not it needs it.
+    #[allow(clippy::unused_self)]
+    pub fn stop_daemon(&self) -> QString {
+        QString::from(crate::launch::stop_daemon().err().unwrap_or_default())
+    }
+
+    // An invokable has to take `self`, whether or not it needs it.
+    #[allow(clippy::unused_self)]
+    pub fn service_problem(&self) -> QString {
+        QString::from(crate::launch::service_problem().unwrap_or_default())
     }
 
     pub fn edit_hotkey(&self, id: &QString, form_json: &QString) {

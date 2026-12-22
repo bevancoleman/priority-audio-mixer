@@ -14,6 +14,8 @@ QtObject {
 
     // What the calls that answer give back.
     property string shortcutSettingsError: ""
+    property string serviceError: ""
+    property string problemAfterStart: ""
     property bool saveFileWorks: true
     property string suggestion: "{}"
 
@@ -37,7 +39,9 @@ QtObject {
     function watchLevels() { record("watchLevels", arguments) }
     function watchLog() { record("watchLog", arguments) }
     function runChecks() { record("runChecks", arguments) }
-    function startDaemon() { record("startDaemon", arguments) }
+    function startDaemon() { record("startDaemon", arguments); return serviceError }
+    function serviceProblem() { record("serviceProblem", arguments); return problemAfterStart }
+    function stopDaemon() { record("stopDaemon", arguments); return serviceError }
     function addApp() { record("addApp", arguments) }
     function editApp() { record("editApp", arguments) }
     function removeApp() { record("removeApp", arguments) }

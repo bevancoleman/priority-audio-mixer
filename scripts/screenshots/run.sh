@@ -74,7 +74,7 @@ daemon() {
 
 # The settings page lists ignored programs, so it is photographed with none ignored.
 daemon "$here/demo.toml"
-shoot settings settings 880x300
+shoot settings settings 880x480
 kill "$pamd_pid"; sleep 1
 
 # Everything else, with the real Mumble (if it is running) kept out of the "other apps" list.

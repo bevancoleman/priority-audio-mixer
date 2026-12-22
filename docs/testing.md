@@ -213,7 +213,7 @@ watch for the daemon's own mistakes, and the daemon already logs those.
 | T92 | Edit `[cues]` in the config file by hand (`enabled = false`, or a lower `volume`) and save. | The beeps stop, or get quieter, without restarting the daemon. |
 | T93 | While a beep plays, look at the **Add an app** list and the "Other sound" list. | The beep is not offered as a program to add, and is not ducked. |
 | T94 | On the Ducking page, untick **Beep when the microphone moves to another chat**, then press F9. Tick it again and set **Beep volume** lower, then press F9. | No beep while it is unticked, and the volume slider is greyed out. After ticking it again the beep returns, quieter. The change is in `[cues]` in the config file and needs no restart. |
-| T95 | Stop the daemon (`systemctl --user stop pamd`, or close the terminal running it) and look at the Now page. Press **Start it**. | A warning says the daemon is not running, with a **Start it** button. After pressing it the warning goes away within a couple of seconds and the cards fill in. With no `pamd` installed anywhere, the warning says it could not start it and why. |
+| T95 | Stop the daemon (`systemctl --user stop pamd`) and look at the Now page. Press **Start it**. | A warning says the daemon is not running, with a **Start it** button. After pressing it the warning goes away within a couple of seconds and the cards fill in. The window starts it only through the systemd unit and never runs a `pamd` itself. With the unit not installed, the warning says the service is not installed and points at the package, or `scripts/dev-systemd-unit.sh` for a source build. |
 | T96 | Play a sound from a program you do not want listed (for example `spd-say hello` for text-to-speech). On the Now page, press the eye icon (**Ignore**) on its card under "Other apps playing sound". | The card disappears and stays gone, also after restarting the daemon. The program's key is in `ignored = [...]` at the top of the config file. |
 | T97 | Open **Settings**, find **Ignored programs**, and press **List again** beside it. | It is listed under "Other apps playing sound" again the next time it plays. With nothing ignored the page says so. |
 | T98 | Play a Steam game installed on a drive other than your home drive (for example under `/mnt/games/SteamLibrary`). Look at its card under "Other apps playing sound". | It is named after the game (from that library's `appmanifest`), not shown as a bare program name, and suggested as a game. |
@@ -229,7 +229,7 @@ watch for the daemon's own mistakes, and the daemon already logs those.
 | T108 | Click **Plasma's shortcut settings**. | Plasma's Shortcuts page opens, where the key a hotkey really got can be changed. |
 | T109 | Pick another profile and move a chat up or down in the priority list, then restart `pamd` (`systemctl --user restart pamd`) and reopen the window. | The same profile is selected and the chats are in the order you left them. (`cargo test -p pamd restart` covers this without a desktop.) |
 | T110 | Close the window with its close button (Settings → "Keep running in the tray" on, the default). | The window disappears but a tray icon stays; the process is still running. Left click on the icon shows the window again, and clicking it while open hides it. |
-| T111 | Right click the tray icon. | Menu: Show/Hide the window, Pause the mixer (ticked while paused), one Profile entry per profile with the active one ticked, Quit. Pausing or switching a profile there is reflected in the window and `pamctl status`. **Quit** ends the window process; `pamd` keeps ducking. |
+| T111 | Right click the tray icon. | Menu: Show/Hide the window, Pause the mixer (ticked while paused), one Profile entry per profile with the active one ticked, Stop the background service (Start the background service while it is stopped), Quit. Pausing or switching a profile there is reflected in the window and `pamctl status`. **Quit** ends the window process; `pamd` keeps ducking. |
 | T112 | Turn **Keep running in the tray** off in Settings, then close the window. | The tray icon goes away and closing the window quits it. Turn it on again and the icon returns. |
 | T113 | Run it where there is no tray (a session with no status-notifier host). Close the window. | It quits rather than hiding where it cannot be reached. |
 | T114 | Delete `firstRunDone` from `~/.config/priority-audio-mixer/gui.conf` (or set it to false) and start the window with `pamd` running. | The three-step **Set up Priority Audio Mixer** page opens first: your chats in priority order (move, "I do not use this", add another), the key you hold to talk (the existing one is filled in; **Press a key** captures it), then the speech tuning offer. **Skip setup** or **Finish** goes on to the Now page (or Speech detection if "Tune it for me" is ticked) and it does not appear again. |
@@ -242,6 +242,10 @@ watch for the daemon's own mistakes, and the daemon already logs those.
 | T121 | In that state, speak for a couple of seconds. | A low falling buzz ("bluut, buuur"), clearly not the clean beep that names a chat. A warning "Nobody can hear you" appears. Keep talking: the buzz repeats about every 15 s. Join Discord's channel: the warning goes and Discord hears you. |
 | T122 | Turn the sounds off in Settings and repeat T121. | The warning still appears, with no buzz. |
 | T123 | Press Pause the mixer (window or tray). Quit and restart `pamd` and the window. | A banner says it is paused; every chat's microphone is open; nothing ducks. After the restart it is still paused until you press Resume. |
+| T124 | Settings, **Background service**. With the daemon running press **Stop**. | No password or authentication prompt appears (it is a user service). Within about ten seconds the text says the daemon is not running, **Stop** greys out and **Start** is enabled. `systemctl --user is-active pamd` says `inactive`, and every volume and microphone is back as it was. |
+| T125 | Press **Start**. | No prompt. Within a few seconds the text says it is running and the Now page fills in. |
+| T126 | With the daemon stopped, use the tray item **Start the background service**, then **Stop the background service**. | Each does the same as the buttons, and the item's text follows the state. |
+| T127 | Put a typo in the config (as in T40), then press **Start**. | After about four seconds the Settings page (and the Now page's banner, if you used **Start it** there) says the daemon started and then stopped with status 1, that the config probably has a mistake, and the `journalctl` command to read. It does not keep retrying. Fix the file and press **Start** again. |
 | T34 | Type, then speak, adjusting `speech_start` and `speech_min_ms` with `pamctl set` until typing is ignored and your voice is not. | Each change takes effect on the next sound. Keep `pamctl levels` open in a second terminal and the markers move as you `set`. |
 
 Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`, `release_ms`,
@@ -255,6 +259,12 @@ Build a release (`cargo build --release`), stop any `pamd` you started by hand, 
 scripts/dev-systemd-unit.sh          # installs a user service that runs this build, and starts it
 journalctl --user -u pamd -f         # its log
 scripts/dev-systemd-unit.sh --remove # undo all of it
+```
+
+With it installed, the window's start and stop buttons can be tested against the real unit, with no terminal and no password agent, as the window uses it:
+
+```
+cd crates/pam-gui && cargo test --locked -- --ignored the_real_user_unit
 ```
 
 | # | Do | Expected |
