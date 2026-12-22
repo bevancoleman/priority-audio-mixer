@@ -186,6 +186,10 @@ pub struct Status {
     pub profile: String,
     /// The chat that has the microphone now.
     pub talk_target: String,
+    /// The chat that has the microphone when no key is held, in the profile in effect. It differs
+    /// from `talk_target` while a key is held. Older daemons do not send it.
+    #[serde(default)]
+    pub default_target: String,
     /// The chats whose microphone stream is open right now, highest priority first. This is where
     /// the sound really goes, which differs from `talk_target` when that chat is not running (then
     /// nobody is muted, so whatever is capturing hears you).

@@ -29,7 +29,6 @@ Kirigami.ScrollablePage {
     property var mediaIdle: []
     // Streams nothing claims. A daemon from before this existed does not send them.
     readonly property var others: status && status.others ? status.others : []
-    property bool dragging: false
     // An unclaimed app is being dragged towards a role.
     property bool draggingOther: false
     onStatusChanged: {
@@ -431,21 +430,19 @@ Kirigami.ScrollablePage {
             }
         }
 
-        // Where the microphone goes. A voice chat card dropped here becomes the default.
+        // Your own microphone: how loud it is, and the keys that move it. Which chat hears it is
+        // shown on the chat cards below, where it is also chosen.
         Rectangle {
-            id: targetCard
+            id: micCard
             visible: page.status !== null
             Layout.fillWidth: true
             Layout.preferredHeight: micColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
             radius: Kirigami.Units.cornerRadius
             Kirigami.Theme.colorSet: Kirigami.Theme.View
             Kirigami.Theme.inherit: false
-            color: page.dragging ? Qt.alpha(Kirigami.Theme.highlightColor, 0.18) : Kirigami.Theme.backgroundColor
-            border.width: page.dragging ? 2 : 1
-            border.color: page.dragging ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.2)
-            Behavior on color { ColorAnimation { duration: 120 } }
-
-            readonly property var target: page.status ? page.appById(page.status.talk_target) : undefined
+            color: Kirigami.Theme.backgroundColor
+            border.width: 1
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
 
             ColumnLayout {
               id: micColumn
@@ -457,26 +454,26 @@ Kirigami.ScrollablePage {
                 spacing: Kirigami.Units.largeSpacing
                 Kirigami.Icon {
                     source: "audio-input-microphone"
-                    implicitWidth: Kirigami.Units.iconSizes.medium
-                    implicitHeight: Kirigami.Units.iconSizes.medium
+                    implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                    implicitHeight: Kirigami.Units.iconSizes.smallMedium
                 }
-                ColumnLayout {
-                    spacing: 0
-                    QQC2.Label {
-                        text: "Your microphone is going to"
-                        color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
-                    }
-                    Kirigami.Heading {
-                        level: 3
-                        text: Format.micDestination(page.status)
-                    }
+                Kirigami.Heading {
+                    level: 4
+                    text: "Your microphone"
                 }
-                Item { Layout.fillWidth: true }
+                // Only said when the chat that should hear you cannot, or the mixer is paused.
                 QQC2.Label {
-                    visible: page.dragging
-                    text: "Drop here to talk to this by default"
-                    color: Kirigami.Theme.highlightColor
+                    id: micNote
+                    Layout.fillWidth: true
+                    text: Format.micNote(page.status)
+                    visible: text !== ""
+                    elide: Text.ElideRight
+                    color: Kirigami.Theme.neutralTextColor
+                    QQC2.ToolTip.visible: noteHover.hovered && truncated
+                    QQC2.ToolTip.text: text
+                    HoverHandler { id: noteHover }
                 }
+                Item { Layout.fillWidth: true; visible: !micNote.visible }
             }
 
             // Your own voice. The bars on the chat cards are what each chat plays to you, which
@@ -560,7 +557,14 @@ Kirigami.ScrollablePage {
         Kirigami.Heading {
             visible: page.chatIds.length > 0 || page.others.length > 0
             level: 4
-            text: "Voice chats, highest priority first"
+            text: "Voice chats"
+        }
+        QQC2.Label {
+            visible: page.chatIds.length > 0
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: "Priority 1 is on top. When a chat speaks, everything below it is turned down. Drag a card to change the order. The chat marked Default mic hears you when no key is held."
+            font.pointSize: Kirigami.Theme.smallFont.pointSize
             color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
         }
 
@@ -611,21 +615,12 @@ Kirigami.ScrollablePage {
                             target: card
                             cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                             onActiveChanged: {
-                                page.dragging = active
                                 if (active) return
-                                // Where did the card end up? On the microphone card, or at a
-                                // new place in the list.
-                                const centre = card.mapToItem(targetCard, card.width / 2, card.height / 2)
-                                const onTarget = centre.x >= 0 && centre.y >= 0
-                                    && centre.x <= targetCard.width && centre.y <= targetCard.height
-                                if (onTarget) {
-                                    page.backend.setDefaultTarget(page.status.profile, slot.modelData)
-                                } else {
-                                    const step = slot.height + page.cardSpacing
-                                    const to = Math.max(0, Math.min(page.chatIds.length - 1,
-                                                                    Math.round(slot.index + card.y / step)))
-                                    page.moveChat(slot.modelData, to)
-                                }
+                                // Where did the card end up in the list?
+                                const step = slot.height + page.cardSpacing
+                                const to = Math.max(0, Math.min(page.chatIds.length - 1,
+                                                                Math.round(slot.index + card.y / step)))
+                                page.moveChat(slot.modelData, to)
                                 card.x = 0
                                 card.y = 0
                             }
@@ -674,7 +669,8 @@ Kirigami.ScrollablePage {
                                     // Whether this chat's microphone is open, muted by us, or muted by
                                     // something else (which is a problem and is coloured as one).
                                     Kirigami.Icon {
-                                        visible: slot.app && slot.app.mic !== ""
+                                        // The button says whether it hears you. This is for the problem.
+                                        visible: slot.app && slot.app.mic === "muted-other"
                                         source: slot.app && slot.app.mic === "open" ? "audio-input-microphone" : "audio-input-microphone-muted"
                                         isMask: true
                                         color: slot.app && slot.app.mic === "muted-other" ? Kirigami.Theme.negativeTextColor
@@ -690,7 +686,7 @@ Kirigami.ScrollablePage {
                                     Item { Layout.fillWidth: true }
                                 }
                                 QQC2.Label {
-                                    text: slot.app ? "Voice " + (slot.index + 1) + "  ·  " + Format.stateText(slot.app, page.status.paused) + (card.hasMic ? "  ·  microphone" : "") + (page.isAlone(slot.modelData) ? "  ·  left alone" : "") : ""
+                                    text: slot.app ? "Priority " + (slot.index + 1) + "  ·  " + Format.stateText(slot.app, page.status.paused) + (card.hasMic ? "  ·  hears you" : "") + (page.isAlone(slot.modelData) ? "  ·  left alone" : "") : ""
                                     color: slot.app && slot.app.speaking ? Kirigami.Theme.positiveTextColor
                                          : slot.app && slot.app.gain < 0.995 && slot.app.streams > 0 ? Kirigami.Theme.neutralTextColor
                                          : Qt.alpha(Kirigami.Theme.textColor, 0.7)
@@ -733,6 +729,31 @@ Kirigami.ScrollablePage {
                                     fill: slot.app && slot.app.gain < 0.995 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
                                 }
                             }
+                            // Which chat hears you when no key is held. The checked one is the default.
+                            QQC2.ToolButton {
+                                id: defaultMic
+                                readonly property bool isDefault: page.status !== null && page.status.default_target === slot.modelData
+                                text: isDefault ? "Default mic" : "Make default"
+                                icon.name: card.hasMic ? "audio-input-microphone" : "audio-input-microphone-muted"
+                                display: QQC2.AbstractButton.TextBesideIcon
+                                // The same width on every card, so the bars line up.
+                                Layout.preferredWidth: Kirigami.Units.gridUnit * 8
+                                icon.color: slot.app && slot.app.mic === "muted-other" ? Kirigami.Theme.negativeTextColor
+                                          : card.hasMic ? Kirigami.Theme.positiveTextColor
+                                          : Kirigami.Theme.textColor
+                                checkable: true
+                                checked: isDefault
+                                // A click on the default one would only un-tick it, and there is always one.
+                                onClicked: {
+                                    if (!isDefault) page.backend.setDefaultTarget(page.status.profile, slot.modelData)
+                                    checked = Qt.binding(() => defaultMic.isDefault)
+                                }
+                                QQC2.ToolTip.visible: hovered
+                                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                QQC2.ToolTip.text: isDefault
+                                    ? "Your microphone goes to this chat when no key is held."
+                                    : "Send your microphone to this chat when no key is held."
+                            }
                             QQC2.ToolButton {
                                 text: "⋮"
                                 font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.4
@@ -748,10 +769,6 @@ Kirigami.ScrollablePage {
                                         text: "Move down"
                                         enabled: slot.index < page.chatIds.length - 1
                                         onTriggered: page.moveChat(slot.modelData, slot.index + 1)
-                                    }
-                                    QQC2.MenuItem {
-                                        text: "Talk to this by default"
-                                        onTriggered: page.backend.setDefaultTarget(page.status.profile, slot.modelData)
                                     }
                                     QQC2.MenuItem {
                                         text: "Leave alone in this profile"

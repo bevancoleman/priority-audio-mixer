@@ -52,8 +52,8 @@ The menu (the gear at the top left) has the pages: **Now**, **Speech detection**
 This is the page to leave open. From top to bottom:
 
 - **The toolbar.** The profile picker, a **Profiles** menu (new, copy, rename and delete a profile), and **Pause the mixer**.
-- **Your microphone is going to…** says which chat can hear you, a meter for your own voice, and your hotkeys as little labels. If the chat is open but not in a voice channel, it says so, because then nobody can hear you.
-- **Voice chats, highest priority first.** One card per chat. The top one outranks the ones below it. *Incoming voice* is the level of what the chat plays to you, with a tick marking the speech threshold. *Volume* is the app's volume right now. The status line says what it is doing: *connected*, *speaking*, or *ducked 35%*.
+- **Your microphone** shows a meter for your own voice and your hotkeys as little labels. It says nothing more while all is well. If the chat that should hear you is open but not in a voice channel, or the mixer is paused, it says who can hear you instead, because then it may not be who you expect.
+- **Voice chats.** One card per chat. *Priority 1* is on top: when it speaks, everything below it is turned down. *Incoming voice* is the level of what the chat plays to you, with a tick marking the speech threshold. *Volume* is the app's volume right now. The status line says what it is doing: *connected*, *speaking*, or *ducked 35%*. The button on each card is its microphone: the card marked **Default mic** hears you when no key is held, and a card that says *hears you* has your microphone open right now (holding a talk key moves that, not the default).
 - **Games** and **Media.** Their volume, and how far they are ducked.
 - **Other apps playing sound.** Anything playing that has no role yet. Drag it onto Voice chats, Games or Media, or use **Add as…**. The eye hides a program for good (text-to-speech, say). **Settings** lists what you have hidden and brings it back.
 - **Status.** "all good", or the number of problems the setup check found.
@@ -65,7 +65,7 @@ When Mumble speaks, its card turns green and says *speaking*. Discord, the game 
 **Things you can do on a card:**
 
 - **Drag a chat card** up or down to change the priority order, or use the **⋮** menu's *Move up* and *Move down*.
-- **Drag a chat onto the microphone card**, or choose *Talk to this by default* in its menu, to change which chat has the microphone when no key is held.
+- **Click Make default** on a chat's card to change which chat has the microphone when no key is held. Priority (who turns whom down) and the default microphone are separate: Mumble can be priority 1 while Discord is the default microphone.
 - **Leave alone in this profile** makes a profile never turn the app down. For a chat, it also stops this app muting that chat's microphone. Use it for a game with its own voice chat, or a chat you never want touched.
 - **Edit…** renames an app, changes its role or changes how it is recognised. **Remove this app** deletes it. The app refuses to remove a chat that a profile or a hotkey still points at.
 
