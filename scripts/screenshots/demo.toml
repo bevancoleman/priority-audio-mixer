@@ -1,0 +1,69 @@
+version = 1
+active_profile = "ops"
+ignored = []
+
+[cues]
+enabled = false
+volume = 0.3
+
+[[apps]]
+id = "mumble"
+label = "Mumble"
+role = "chat"
+talk_control = ["capture-mute", "mumble-rpc"]
+match = [{ binary = "^pam-demo-mumble$" }]
+
+[[apps]]
+id = "discord"
+label = "Discord"
+role = "chat"
+talk_control = ["capture-mute"]
+match = [{ binary = "^pam-demo-discord$" }]
+
+[[apps]]
+id = "starfall"
+label = "Starfall"
+role = "game"
+match = [{ binary = "^pam-demo-game$" }]
+
+[[apps]]
+id = "music"
+label = "Background music"
+role = "media"
+match = [{ binary = "^pam-demo-music$" }]
+
+[[profiles]]
+id = "ops"
+label = "Command and control"
+default_target = "discord"
+priority = ["mumble", "discord"]
+duck_while_talking = true
+duck = { chat = 0.35, game = 0.30, media = 0.20 }
+
+[[profiles]]
+id = "casual"
+label = "Casual"
+default_target = "discord"
+priority = ["discord", "mumble"]
+duck = { chat = 0.50, game = 0.50, media = 0.35 }
+
+[[hotkeys]]
+id = "talk-mumble"
+label = "Talk to Mumble"
+mode = "hold"
+trigger = "F9"
+action = { kind = "talk-to", chat = "mumble", rpc = true }
+
+[[hotkeys]]
+id = "talk-discord"
+label = "Talk to Discord"
+mode = "hold"
+trigger = "F8"
+action = { kind = "talk-to", chat = "discord", rpc = false }
+
+[[hotkeys]]
+id = "casual-mode"
+label = "Casual mode"
+mode = "toggle"
+trigger = ""
+action = { kind = "profile", profile = "casual" }

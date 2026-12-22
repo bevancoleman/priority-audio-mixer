@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Retake the screenshots in docs/images, on a private session bus, with no screen and no sound.
+#
+#   scripts/screenshots/run.sh
+#
+# It builds nothing: build `pamd` and `pamctl` (cargo build) and the window (cd crates/pam-gui &&
+# cargo build) first. It starts the daemon on demo.toml, plays stand-in apps (tone.py piped into
+# renamed copies of pacat, so each has the program name the rules match) into a silent null sink,
+# and photographs the window page by page with `pam-gui --screenshot`.
+#
+# Needs: pipewire-pulse (pactl, pacat), python3, and the Qt and Kirigami the window needs. The
+# real Mumble or Discord on your machine is left out of the pictures by the demo config.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+
+if [ -z "${PAM_SHOTS_INSIDE:-}" ]; then
+    # Re-run inside a private session bus, so the daemon and window never touch yours.
+    export PAM_SHOTS_INSIDE=1
+    exec dbus-run-session -- "$0" "$@"
+fi
+
+out="$repo/docs/images"
+work="$(mktemp -d "${TMPDIR:-/tmp}/pam-shots-XXXXXX")"
+pamd="$repo/target/debug/pamd"
+pamctl="$repo/target/debug/pamctl"
+gui="$repo/crates/pam-gui/target/debug/pam-gui"
+for f in "$pamd" "$pamctl" "$gui"; do
+    [ -x "$f" ] || { echo "missing $f: build it first" >&2; exit 1; }
+done
+mkdir -p "$out" "$work/bin" "$work/xdg"
+
+export QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME='' QT_NO_XDG_DESKTOP_PORTAL=1
+export QT_QUICK_BACKEND=software QT_LOGGING_RULES="kf.iconthemes.warning=false"
+export XDG_CONFIG_HOME="$work/xdg"
+
+for who in mumble discord game music; do cp "$(command -v pacat)" "$work/bin/pam-demo-$who"; done
+
+pids=()
+sink="$(pactl load-module module-null-sink sink_name=pam_demo sink_properties=device.description=Demo)"
+mic="$(pactl load-module module-remap-source master=pam_demo.monitor source_name=pam_demo_mic)"
+cleanup() {
+    for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
+    pactl unload-module "$mic" 2>/dev/null || true
+    pactl unload-module "$sink" 2>/dev/null || true
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+# play KIND LEVEL WHO: a stand-in app that plays a tone, loud as LEVEL (0 to 1)
+play() {
+    python3 "$here/tone.py" "$1" "$2" |
+        PULSE_SINK=pam_demo "$work/bin/pam-demo-$3" --raw --format=s16le --rate=48000 --channels=1 >/dev/null 2>&1 &
+    pids+=("$!")
+}
+# record WHO: a microphone stream for that chat (it records the silent sink, never a real microphone)
+record() {
+    "$work/bin/pam-demo-$1" --record -d pam_demo_mic --raw >/dev/null 2>&1 &
+    pids+=("$!")
+}
+# shoot NAME PAGE SIZE [EXTRA OPTIONS]
+shoot() {
+    local name=$1 page=$2 size=$3
+    shift 3
+    timeout 60 "$gui" --page "$page" --size "$size" --screenshot "$out/$name.png" "$@" 2>&1 | grep -i "^screenshot\|failed" || true
+}
+daemon() {
+    "$pamd" --config "$1" --state "$work/state.json" >"$work/pamd.log" 2>&1 &
+    pamd_pid=$!
+    pids+=("$pamd_pid")
+    sleep 1.5
+}
+
+# The settings page lists ignored programs, so it is photographed with none ignored.
+daemon "$here/demo.toml"
+shoot settings settings 880x300
+kill "$pamd_pid"; sleep 1
+
+# Everything else, with the real Mumble (if it is running) kept out of the "other apps" list.
+sed 's/^ignored = \[\]/ignored = ["mumble"]/' "$here/demo.toml" >"$work/demo.toml"
+daemon "$work/demo.toml"
+
+play music 0.25 music
+play game 0.30 game
+play speech 0 mumble
+quiet_mumble=$!
+play speech 0 discord
+record mumble
+record discord
+sleep 3
+
+shoot now-quiet now 880x1080
+shoot hotkeys hotkeys 880x560
+shoot ducking ducking 880x800
+shoot setup-1 setup 880x700 --setup-step 0
+shoot setup-2 setup 880x520 --setup-step 1
+shoot setup-3 setup 880x460 --setup-step 2
+
+"$pamctl" pause >/dev/null
+sleep 1
+shoot now-paused now 880x1080
+"$pamctl" resume >/dev/null
+
+# Mumble starts talking: swap its silent stream for a voice.
+kill "$quiet_mumble" 2>/dev/null || true
+play speech 0.38 mumble
+sleep 4
+shoot now-talking now 880x1080
+shoot speech speech 880x980
+
+echo "pictures are in $out"
