@@ -25,7 +25,7 @@ Another chat app needs a rule of its own. In the window, drag it from **Other ap
 
 ## Discord
 
-Discord **opens no audio streams until you join a voice channel**. Signed in and idle, it is invisible to PipeWire. So its card says it has no audio yet, and the Now page says your microphone is going to "Nobody (Discord is open, but not in a voice channel)". That is correct, not a fault. Join a channel and it appears.
+Discord **opens no audio streams until you join a voice channel**. Signed in and idle, it is invisible to PipeWire. So its card says it has no audio yet, and the "Your voice" row on the Now page says "Discord is open, but not in a voice channel, so nobody hears you" (when Discord is the chat that should hear you). That is correct, not a fault. Join a channel and it appears.
 
 **1. Set the input mode to Voice Activity.** *User Settings → Voice & Video → Input Mode → Voice Activity.*
 This app takes Discord off the air by muting its microphone stream, the way you would mute a microphone in a mixer. With Voice Activity, that stream is the only thing deciding whether Discord hears you, so the Now page shows exactly what is happening. With Push to Talk, Discord's own key would be a second switch that this app cannot see. It also means that with Discord as the default chat you can just talk, with no key.
