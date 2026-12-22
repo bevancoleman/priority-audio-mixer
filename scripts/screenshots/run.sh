@@ -31,9 +31,24 @@ for f in "$pamd" "$pamctl" "$gui"; do
 done
 mkdir -p "$out" "$work/bin" "$work/xdg"
 
-export QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME='' QT_NO_XDG_DESKTOP_PORTAL=1
+# Plasma's own platform theme, so the pictures have Plasma's fonts (a normal size and a smaller one)
+# and icons, not Qt's bare fallback. It reads a fixed kdeglobals written here, so the pictures
+# do not depend on whose desktop took them.
+export QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=KDE QT_NO_XDG_DESKTOP_PORTAL=1
 export QT_QUICK_BACKEND=software QT_LOGGING_RULES="kf.iconthemes.warning=false"
 export XDG_CONFIG_HOME="$work/xdg"
+cat >"$work/xdg/kdeglobals" <<'EOF'
+[General]
+ColorScheme=BreezeLight
+font=Noto Sans,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+menuFont=Noto Sans,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+smallestReadableFont=Noto Sans,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+toolBarFont=Noto Sans,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+fixed=Hack,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+
+[Icons]
+Theme=breeze
+EOF
 
 for who in mumble discord game music; do cp "$(command -v pacat)" "$work/bin/pam-demo-$who"; done
 

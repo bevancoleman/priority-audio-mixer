@@ -32,7 +32,7 @@ The window has its own workspace and checks, in `crates/pam-gui` (`cargo clippy 
 
 ## Screenshots
 
-The pictures in `docs/images` are taken by `scripts/screenshots/run.sh`, not by hand. It runs the daemon and the window on a private session bus with stand-in apps, so nothing real is touched and no screen is needed. Build `pamd`, `pamctl` and `pam-gui` first, run it after changing a page, and commit the new pictures with the change.
+The pictures in `docs/images` are taken by `scripts/screenshots/run.sh`, not by hand. It runs the daemon and the window on a private session bus with stand-in apps, so nothing real is touched and no screen is needed. It uses Plasma's Qt theme (`plasma-integration`) with a fixed Breeze light setup (Noto Sans 10 pt, with an 8 pt small size), so the pictures look like the real app and not the same on every machine. Build `pamd`, `pamctl` and `pam-gui` first, run it after changing a page, and commit the new pictures with the change.
 
 ## Dependencies
 
