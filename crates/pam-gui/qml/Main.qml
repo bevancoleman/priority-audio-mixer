@@ -66,7 +66,8 @@ Kirigami.ApplicationWindow {
     Platform.SystemTrayIcon {
         id: tray
         visible: prefs.closeToTray && tray.available
-        icon.name: "audio-volume-high"
+        icon.name: "priority-audio-mixer"
+        icon.source: "qrc:/icons/priority-audio-mixer.svg"
         tooltip: root.status
             ? "Priority Audio Mixer: " + (root.status.paused ? "paused" : root.status.profile + " profile")
             : "Priority Audio Mixer: pamd is not running"

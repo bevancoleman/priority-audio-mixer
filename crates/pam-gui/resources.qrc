@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/">
+    <!-- The packaged icon, built in so the window and tray have it from a source build too. -->
+    <file alias="icons/priority-audio-mixer.svg">../../packaging/desktop/priority-audio-mixer.svg</file>
+  </qresource>
+</RCC>
