@@ -105,6 +105,50 @@ PageTestCase {
         compare(backend.called("setDefaultTarget"), [["setDefaultTarget", "ops", "mumble"]])
     }
 
+    function leaveAloneButtons(page) {
+        return Tree.findAll(page, (it) => String(it.objectName).indexOf("leaveAlone-") === 0)
+    }
+
+    function test_a_game_or_music_card_has_a_visible_leave_alone_button() {
+        const page = open(Fixtures.status({
+            apps: [
+                Fixtures.app("mumble", "chat", { label: "Mumble" }),
+                Fixtures.app("game", "game", { label: "Game" }),
+                Fixtures.app("music", "media", { label: "Music" })
+            ]
+        }))
+        const ids = leaveAloneButtons(page).map((b) => b.objectName).sort()
+        compare(ids, ["leaveAlone-game", "leaveAlone-music"], "one on each, none on the chat")
+    }
+
+    function test_the_leave_alone_button_sets_and_clears_it_for_the_profile() {
+        let page = open(Fixtures.status({
+            apps: [Fixtures.app("game", "game", { label: "Game" })]
+        }))
+        const button = leaveAloneButtons(page)[0]
+        verify(!button.checked, "ducked by default")
+        mouseClick(button)
+        compare(backend.called("leaveAlone"), [["leaveAlone", "ops", "game", true]])
+
+        backend.calls = []
+        page = open(Fixtures.status({
+            leave_alone: ["game"],
+            apps: [Fixtures.app("game", "game", { label: "Game" })]
+        }))
+        const left = leaveAloneButtons(page)[0]
+        verify(left.checked, "ticked while the profile leaves it alone")
+        mouseClick(left)
+        compare(backend.called("leaveAlone"), [["leaveAlone", "ops", "game", false]])
+        verify(left.checked, "and it follows the daemon, not the click")
+    }
+
+    function test_a_game_that_is_not_running_has_the_button_too() {
+        const page = open(Fixtures.status({
+            apps: [Fixtures.app("game", "game", { label: "Game", streams: 0, running: false })]
+        }))
+        compare(leaveAloneButtons(page).length, 1)
+    }
+
     function test_the_microphone_row_speaks_only_when_something_is_wrong() {
         let page = open(Fixtures.status())
         compare(Tree.findText(page, "so nobody hears you"), null, "quiet when it is going where it should")

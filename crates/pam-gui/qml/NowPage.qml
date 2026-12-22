@@ -331,6 +331,31 @@ Kirigami.ScrollablePage {
         onAccepted: page.backend.deleteProfile(page.status.profile)
     }
 
+    // Ticked means the profile in effect never turns this app down. The same setting as "Leave alone
+    // in this profile" in the card's menu, but where it can be seen.
+    component LeaveAloneButton: QQC2.ToolButton {
+        id: alone
+        required property string appId
+        property bool compact: false
+        readonly property bool isAlone: page.isAlone(appId)
+        objectName: "leaveAlone-" + appId
+        text: compact ? "" : "Leave alone"
+        icon.name: "object-locked"
+        display: compact ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
+        checkable: true
+        checked: isAlone
+        onClicked: {
+            page.backend.leaveAlone(page.status.profile, appId, checked)
+            // Follow the daemon's answer, not the click, so the button cannot disagree with the card.
+            checked = Qt.binding(() => alone.isAlone)
+        }
+        QQC2.ToolTip.visible: hovered
+        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        QQC2.ToolTip.text: isAlone
+            ? "This app is never turned down in this profile. Click to let it be turned down."
+            : "Never turn this app down in this profile."
+    }
+
     // A thin bar for a level, with an optional mark (the speech threshold).
     component LevelBar: Item {
         id: bar
@@ -821,6 +846,7 @@ Kirigami.ScrollablePage {
                             value: other.app && other.app.streams > 0 ? other.app.gain : 0
                             fill: other.app && other.app.gain < 0.995 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
                         }
+                        LeaveAloneButton { appId: other.modelData }
                         QQC2.ToolButton {
                             text: "⋮"
                             font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.4
@@ -896,6 +922,13 @@ Kirigami.ScrollablePage {
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
                                         verticalAlignment: Text.AlignVCenter
+                                    }
+                                    LeaveAloneButton {
+                                        appId: small.modelData
+                                        compact: true
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: Kirigami.Units.gridUnit * 2
+                                        Layout.preferredWidth: Layout.preferredHeight
                                     }
                                     QQC2.ToolButton {
                                         Layout.alignment: Qt.AlignVCenter
