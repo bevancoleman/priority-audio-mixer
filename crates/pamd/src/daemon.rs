@@ -1288,6 +1288,12 @@ mod tests {
         files::parse_config(pam_config::DEFAULT_TOML).unwrap()
     }
 
+    /// The default config with the whisper key given F10, which is how someone who uses it has it.
+    fn config_with_f10() -> Config {
+        let toml = pam_config::DEFAULT_TOML.replacen("trigger = \"\"", "trigger = \"F10\"", 1);
+        files::parse_config(&toml).unwrap()
+    }
+
     #[test]
     fn ducking_writes_a_state_file_and_shutdown_empties_it() {
         let path = temp_state("duck");
@@ -2270,7 +2276,7 @@ mod tests {
 
     #[test]
     fn the_status_says_how_each_hotkey_is_registered() {
-        let (mut d, _file) = saved_rig("hotkey-status");
+        let mut d = Daemon::new(FakeGraph::new(), config_with_f10(), None);
         let backends = |d: &Daemon<FakeGraph>| -> Vec<(String, String, String)> {
             d.status(0)
                 .hotkeys
@@ -2514,8 +2520,8 @@ mod tests {
         assert!(d.levels_to_send(40_200).is_none(), "stopped on request");
     }
 
-    /// The default config's hotkeys: `talk-mumble` (F9, portal) and `whisper-mumble` (F10,
-    /// evdev).
+    /// The default config's hotkeys: `talk-mumble` (F9, portal) and, with a key given,
+    /// `whisper-mumble` (F10, evdev).
     fn registered(d: &Daemon<FakeGraph>, portal: &[(&str, &str)], evdev: &[&str]) {
         let mut started = pam_hotkeys::Started::default();
         started.portal = portal
@@ -2578,7 +2584,7 @@ mod tests {
 
     #[test]
     fn a_hotkey_nothing_delivers_and_a_moved_one_are_reported() {
-        let d = Daemon::new(FakeGraph::new(), config(), None);
+        let d = Daemon::new(FakeGraph::new(), config_with_f10(), None);
         registered(&d, &[("talk-mumble", "Shift+F9")], &[]);
         let f = findings_of(&d, &["wireplumber"]);
         assert!(

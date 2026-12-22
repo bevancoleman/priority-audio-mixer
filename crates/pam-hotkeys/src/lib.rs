@@ -245,8 +245,11 @@ action = { kind = "mute-all" }
     fn the_shipped_default_config_plans_cleanly() {
         let c = Config::from_toml(pam_config::DEFAULT_TOML).unwrap();
         let p = plan(&c);
-        assert_eq!(p.hotkeys.len(), 2);
-        assert_eq!(p.unbound, vec!["casual-mode".to_owned()]);
+        assert_eq!(p.hotkeys.len(), 1, "only F9 is bound out of the box");
+        assert_eq!(
+            p.unbound,
+            vec!["whisper-mumble".to_owned(), "casual-mode".to_owned()]
+        );
         assert!(p.invalid.is_empty());
     }
 }

@@ -61,7 +61,7 @@ This app listens to what each chat plays to you, which is other people talking. 
 
 Mumble has its own global shortcuts: Mute Self, Whisper, Shout and the like. Plasma lets only one app own a key, so if this app also took that key through Plasma, Mumble would stop seeing it. When tested, Mumble's Mute Self on F10 stopped working the moment this app registered F10 with Plasma.
 
-So a key that Mumble also uses is read **straight from the keyboard** instead. Both apps see it, and neither takes it from the other. The default config does this for F10 ("Mumble whisper/shout"): the app switches your microphone to Mumble, and Mumble does its own whisper. That route needs your user in the `input` group:
+So a key that Mumble also uses is read **straight from the keyboard** instead. Both apps see it, and neither takes it from the other. To use it, give the hotkey called "Talk to Mumble, with Mumble's own whisper key" (it ships with no key) the same key as a whisper or shout in Mumble, for example F10. Then the app switches your microphone to Mumble, and Mumble does its own whisper. That route needs your user in the `input` group:
 
 ```sh
 sudo usermod -aG input $USER     # then log out and in
