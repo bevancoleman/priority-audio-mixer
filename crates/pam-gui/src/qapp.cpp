@@ -5,6 +5,7 @@
 // QApplication ("QWidget: Cannot create a QWidget without QApplication", then an abort). So the
 // window starts a QApplication through this small C interface instead.
 
+#include <QtGui/QIcon>
 #include <QtWidgets/QApplication>
 
 #include <memory>
@@ -32,6 +33,12 @@ pam_app_new(int argc, const char* const* argv)
   g_argv.push_back(nullptr);
   g_argc = argc;
   g_app = std::make_unique<QApplication>(g_argc, g_argv.data());
+  // The installed icon if the theme has it, else the copy built into the program. The desktop
+  // file name is how Wayland ties the window to its launcher entry and icon.
+  QApplication::setWindowIcon(QIcon::fromTheme(
+    QStringLiteral("priority-audio-mixer"),
+    QIcon(QStringLiteral(":/icons/priority-audio-mixer.svg"))));
+  QApplication::setDesktopFileName(QStringLiteral("pam-gui"));
 }
 
 int

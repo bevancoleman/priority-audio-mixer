@@ -1,8 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <title>Priority Audio Mixer</title>
-  <rect width="128" height="128" rx="26" fill="#232629"/>
-  <!-- Three levels, the first at full height and the others ducked beneath it. -->
-  <rect x="22" y="24" width="24" height="80" rx="8" fill="#3daee9"/>
-  <rect x="52" y="58" width="24" height="46" rx="8" fill="#1d99f3" opacity="0.75"/>
-  <rect x="82" y="76" width="24" height="28" rx="8" fill="#1d99f3" opacity="0.5"/>
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#31363b"/>
+      <stop offset="1" stop-color="#1b1e20"/>
+    </linearGradient>
+    <linearGradient id="first" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6cd0ff"/>
+      <stop offset="1" stop-color="#1d99f3"/>
+    </linearGradient>
+    <linearGradient id="ducked" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7b955"/>
+      <stop offset="1" stop-color="#f67400"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#plate)"/>
+  <!-- Where the two lower bars were before the first one spoke: the same height as the first. -->
+  <rect x="53" y="22" width="22" height="86" rx="8" fill="none" stroke="#fcfcfc" stroke-opacity="0.22" stroke-width="2.5"/>
+  <rect x="83" y="22" width="22" height="86" rx="8" fill="none" stroke="#fcfcfc" stroke-opacity="0.22" stroke-width="2.5"/>
+  <!-- The chat that has priority stays at full height. The others are turned down beneath it. -->
+  <rect x="23" y="22" width="22" height="86" rx="8" fill="url(#first)"/>
+  <rect x="53" y="64" width="22" height="44" rx="8" fill="url(#ducked)"/>
+  <rect x="83" y="82" width="22" height="26" rx="8" fill="url(#ducked)"/>
 </svg>

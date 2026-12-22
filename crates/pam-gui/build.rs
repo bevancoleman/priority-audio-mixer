@@ -16,6 +16,7 @@ fn main() {
             .qml_file(QmlFile::from("qml/Format.qml").singleton(true)),
     )
     .files(["src/backend.rs"])
+    .qrc("resources.qrc")
     // The tray icon and its menu need widgets (see src/qapp.cpp).
     .qt_module("Widgets");
     // SAFETY: this only adds one source file to the C++ build; no flag or setting is changed.
