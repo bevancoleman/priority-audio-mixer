@@ -509,14 +509,6 @@ Kirigami.ScrollablePage {
             level: 4
             text: "Voice chats"
         }
-        QQC2.Label {
-            visible: page.chatIds.length > 0
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            text: "Priority 1 is on top. When a chat speaks, everything below it is turned down. Drag a card to change the order. The chat marked Default mic hears you when no key is held."
-            font.pointSize: Kirigami.Theme.smallFont.pointSize
-            color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
-        }
 
         // One card per voice chat. Drag a card up or down to change the order.
         ColumnLayout {
