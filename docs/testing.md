@@ -111,11 +111,13 @@ speech_min_ms = 150    # raise (for example 300) to ignore longer noises such as
 ### Hotkeys
 
 For these, connect Mumble to the local server. The default config has **F9 = talk to Mumble**
-(portal), **F10 = Mumble shout, daemon does not call rpc** (evdev, so Mumble keeps the key).
+(portal). It also has "Talk to Mumble, with Mumble's own whisper key" with no key: for T14 and
+T18 to T19 and T46, give it **F10** on the Hotkeys page first (evdev, so Mumble keeps the key, and
+the daemon does not call rpc).
 
 | # | Do | Expected |
 | --- | --- | --- |
-| T14 | Start the daemon and watch for `hotkeys registered`. Plasma may show a shortcut dialog the first time: accept it. | `portal=[...F9...]` and `evdev=[...F10...]`, and `keyboards=` is 1 or more. |
+| T14 | Start the daemon and watch for `hotkeys registered`. Plasma may show a shortcut dialog the first time: accept it. | `portal=[...F9...]`, and `evdev=[...F10...]` once the whisper hotkey has F10, and `keyboards=` is 1 or more. |
 | T15 | Hold F9 (Mumble in Push To Talk). | Log: `talk target is now mumble`. Mumble shows you transmitting (the talk icon lights, and a second client or the server log sees you). Release: it stops. |
 | T16 | Hold F9 with a Discord call active (this needs the Discord microphone stream to match the rule, see M0.7: if it does not match, nothing is muted). | Discord's **microphone** is muted while held (check in Discord, or `pactl list source-outputs`) and unmuted on release. The log shows both. |
 | T17 | Hold F9 with Mumble **not** running. | Log: `mumble is not running`. Discord is **not** muted (you keep a working microphone) (D2). |

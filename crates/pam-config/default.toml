@@ -69,9 +69,12 @@ action = { kind = "talk-to", chat = "mumble", rpc = true }
 
 [[hotkeys]]
 id = "whisper-mumble"
-label = "Mumble whisper/shout"
+label = "Talk to Mumble, with Mumble's own whisper key"
 mode = "hold"
-trigger = "F10"
+# Unbound until you pick a key. Give it the same key as a whisper or shout in Mumble: this app
+# then moves your microphone to Mumble while Mumble does the whisper itself. It reads the key
+# straight from the keyboard, which needs your user in the `input` group.
+trigger = ""
 action = { kind = "talk-to", chat = "mumble", rpc = false }
 
 [[hotkeys]]
