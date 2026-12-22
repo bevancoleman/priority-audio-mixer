@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.3...v0.1.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **config:** ship gentler Command and control duck levels (chat 75%, game 90%) ([#111](https://github.com/bevancoleman/priority-audio-mixer/issues/111)) ([0bdf887](https://github.com/bevancoleman/priority-audio-mixer/commit/0bdf887b6fe1663956463ce6faf1027ae19c8a2d))
+
 ## [0.1.3](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.2...v0.1.3) (2026-12-22)
 
 
