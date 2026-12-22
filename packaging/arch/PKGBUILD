@@ -9,7 +9,9 @@ url='https://github.com/bevancoleman/priority-audio-mixer'
 license=('MIT OR Apache-2.0')
 # makepkg's default LTO flags make the C++ that cxx-qt compiles unreadable to the linker Rust uses.
 options=('!lto' '!debug')
-makedepends=('cargo' 'clang' 'libpulse' 'pipewire-pulse' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'kirigami' 'qqc2-desktop-style')
+makedepends=('cargo' 'clang' 'libpulse' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'kirigami' 'qqc2-desktop-style')
+# The window's tests start a private session bus.
+checkdepends=('dbus')
 source=("$pkgbase-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP') # filled in by `updpkgsums` in the release workflow
 
@@ -39,7 +41,8 @@ check() {
 package_priority-audio-mixer() {
 	pkgdesc='Automatic priority-based audio ducking and talk-target switching for PipeWire (KDE Plasma): the daemon and command line'
 	depends=('libpulse' 'pipewire-pulse')
-	optdepends=('mumble: talk-target control through mumble rpc'
+	optdepends=('xdg-desktop-portal-kde: global hotkeys on Plasma (otherwise keys are read from the keyboard, which needs the input group)'
+	            'mumble: talk-target control through mumble rpc'
 	            'discord: supported voice chat app'
 	            'priority-audio-mixer-gui: the window to set it up and watch it')
 	cd "$pkgbase-$pkgver"

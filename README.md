@@ -24,7 +24,7 @@ sudo pacman -U priority-audio-mixer-*.pkg.tar.zst
 systemctl --user enable --now pamd.service
 ```
 
-An AUR package is planned.
+An AUR package is planned (how it gets there: [docs/packaging.md](docs/packaging.md)).
 
 ## Quick start
 
