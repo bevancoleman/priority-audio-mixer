@@ -22,8 +22,7 @@
           "jsonpath": "$.package.version"
         },
         "packaging/arch/PKGBUILD"
-      ],
-      "release-as": "0.1.0"
+      ]
     }
   }
 }
