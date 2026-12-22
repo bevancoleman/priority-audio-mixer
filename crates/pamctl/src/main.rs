@@ -1097,6 +1097,7 @@ mod tests {
             version: Status::VERSION,
             profile: "ops".into(),
             talk_target: "discord".into(),
+            default_target: "discord".into(),
             hearing: vec!["discord".into()],
             paused: false,
             profiles: vec![],

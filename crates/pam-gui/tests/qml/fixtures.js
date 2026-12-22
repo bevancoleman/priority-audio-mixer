@@ -17,7 +17,7 @@ function hotkey(id, over) {
 
 function status(over) {
     return Object.assign({
-        version: 1, profile: "ops", paused: false, talk_target: "mumble", hearing: ["mumble"],
+        version: 1, profile: "ops", paused: false, talk_target: "mumble", default_target: "mumble", hearing: ["mumble"],
         priority: ["mumble", "discord"], leave_alone: [], hotkeys: [], ignored: [], others: [],
         detection: { start: 0.2, keep: 0.1, min_ms: 300, hold_ms: 800 },
         ducking: { chat: 0.5, game: 0.3, media: 0.2, attack_ms: 100, release_ms: 500 },

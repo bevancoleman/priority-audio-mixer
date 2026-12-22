@@ -86,4 +86,33 @@ PageTestCase {
             verify(bottom <= card.height, "the volume bar ends at " + bottom + ", the card at " + card.height)
         }
     }
+
+    // The default is a setting and who hears you is what is happening: holding Mumble's key moves
+    // the second and leaves the first.
+    function test_the_default_mic_is_shown_apart_from_who_hears_you_now() {
+        const page = open(Fixtures.status({ talk_target: "mumble", default_target: "discord", hearing: ["mumble"] }))
+        verify(Tree.findButton(page, "Default mic"), "one chat is the default")
+        verify(Tree.findButton(page, "Make default"), "the other can be made it")
+        verify(Tree.findText(page, "hears you"), "and one is hearing you now")
+        compare(Tree.findText(page, "Your microphone is going to"), null, "the separate destination row is gone")
+    }
+
+    function test_make_default_sets_that_chat_and_the_default_one_does_nothing() {
+        const page = open(Fixtures.status({ default_target: "discord", talk_target: "discord", hearing: ["discord"] }))
+        mouseClick(Tree.findButton(page, "Default mic"))
+        compare(backend.called("setDefaultTarget").length, 0, "it is already the default")
+        mouseClick(Tree.findButton(page, "Make default"))
+        compare(backend.called("setDefaultTarget"), [["setDefaultTarget", "ops", "mumble"]])
+    }
+
+    function test_the_microphone_row_speaks_only_when_something_is_wrong() {
+        let page = open(Fixtures.status())
+        compare(Tree.findText(page, "so nobody hears you"), null, "quiet when it is going where it should")
+        page = open(Fixtures.status({ talk_target: "discord", hearing: [],
+            apps: [Fixtures.app("mumble", "chat", { label: "Mumble" }),
+                   Fixtures.app("discord", "chat", { label: "Discord", running: true, streams: 0 })] }))
+        verify(Tree.findText(page, "Discord is open, but not in a voice channel, so nobody hears you"))
+        page = open(Fixtures.status({ paused: true, hearing: ["mumble", "discord"] }))
+        verify(Tree.findText(page, "The mixer is paused: Mumble and Discord hear you"))
+    }
 }
