@@ -22,6 +22,32 @@ The same detectors could also watch **your own microphone**, so that speaking wo
 
 Whichever is chosen should stay behind the same "is this chat speaking" decision in `pam-engine`, with the thresholds still per profile, and should get a property test like the existing hysteresis ones.
 
+## A Windows port
+
+Windows is a non-goal today (see [the design](design.md#non-goals)). This is what it would take. A rough guess is three to six weeks of focused work for a usable build.
+
+**What carries over.** `pam-engine` (ducking, hysteresis, priority) and `pam-config` are pure Rust, and `pam-runtime` is nearly so. The `Graph` trait and the fake graph mean the existing tests still apply. The Kirigami window runs on Windows through Qt.
+
+**Pain points, hardest first:**
+
+1. **Audio backend.** A new `Graph` on WASAPI (the `windows` crate) replaces `pam-pulse`.
+   - Per-app volume, mute and peak meters are built in (`ISimpleAudioVolume`, `IAudioMeterInformation`), which is simpler than libpulse.
+   - Streams are audio sessions that come and go, so restart and crash recovery need re-testing.
+   - Matching by exe name is easier. Discord's "WebRTC VoiceEngine" stream name no longer matters.
+   - Muting a chat's microphone per app should work through capture sessions, but it needs a spike (like M0.2) against real Discord and Mumble.
+2. **Hotkeys.** `RegisterHotKey` gives no key release, and hold-to-talk needs one. A low-level keyboard hook (`WH_KEYBOARD_LL`) does see releases and would replace both the portal and evdev backends. Anti-cheat can interfere with hooks, and an elevated game will not deliver keys to a normal-rights hook.
+3. **Daemon IPC.** `zbus` D-Bus does not exist on Windows, and `pamd`, `pamctl` and the window all use it. Put a transport trait in front, over named pipes or local sockets, keeping the same methods and signals. The largest refactor outside the audio backend.
+4. **Service lifecycle.** systemd units, the `.install` hook and the window's start and stop of the service all change. Likely the tray launches `pamd`, or it becomes a Windows service. The "kill anything and nothing stays ducked" guarantees need proving again.
+5. **Setup checks.** Most (Plasma shortcut conflicts, PipeWire, the `input` group, the portal) are Linux-only. About a third would be replaced by Windows ones, such as exclusive-mode devices and Windows' own communications ducking.
+6. **Paths and config.** `XDG` directories become `%APPDATA%`. Small.
+7. **Packaging and CI.** An installer (MSI or winget), a Windows CI runner and a Qt and Kirigami bundle (heavy through KDE's Craft). Code signing and SmartScreen warnings are a recurring cost for small releases.
+
+**Worth knowing.**
+- Windows already has "reduce other sounds when communications activity is detected". It is crude. What this adds is explicit priority between chats, a per-chat microphone target and hotkeys.
+- Everything validated against real Discord and Mumble so far is Linux-only, so each assumption needs its own spike.
+
+**First step if it is ever started:** a throwaway WASAPI spike that lists sessions, sets a per-app volume and mutes a capture session. That settles whether the core idea works before the IPC and hotkeys are touched. Keep it under `spikes/` like the others.
+
 ## Also parked
 
 - Separate virtual devices per role (a non-goal for now).
