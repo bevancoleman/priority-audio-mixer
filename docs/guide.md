@@ -53,7 +53,7 @@ This is the page to leave open. From top to bottom:
 
 - **The toolbar.** The profile picker, a **Profiles** menu (new, copy, rename and delete a profile), and **Pause the mixer**.
 - **Your voice** is one row with a meter for your own microphone. It says nothing more while all is well. If the chat that should hear you is open but not in a voice channel, or the mixer is paused, it says who can hear you instead, because then it may not be who you expect.
-- **Voice chats.** One card per chat. *Priority 1* is on top: when it speaks, everything below it is turned down. *Incoming voice* is the level of what the chat plays to you, with a tick marking the speech threshold. *Volume* is the app's volume right now. The status line says what it is doing: *connected*, *speaking*, or *ducked 35%*. The button on each card is its microphone: the card marked **Default mic** hears you when no key is held, and a card that says *hears you* has your microphone open right now (holding a talk key moves that, not the default).
+- **Voice chats.** One card per chat. *Priority 1* is on top: when it speaks, everything below it is turned down. *Incoming voice* is the level of what the chat plays to you, with a tick marking the speech threshold. *Volume* is the app's volume right now. The status line says what it is doing: *connected*, *speaking*, or *ducked 75%*. The button on each card is its microphone: the card marked **Default mic** hears you when no key is held, and a card that says *hears you* has your microphone open right now (holding a talk key moves that, not the default).
 - **Games** and **Media.** Their volume, and how far they are ducked.
 - **Other apps playing sound.** Anything playing that has no role yet. Drag it onto Voice chats, Games or Media, or use **Add as…**. The eye hides a program for good (text-to-speech, say). **Settings** lists what you have hidden and brings it back.
 - **Your keys and the status.** At the bottom, your hotkeys as little labels (the one you are holding lights up), then the status: "all good", or the number of problems the setup check found.
@@ -171,7 +171,7 @@ A profile is a complete set of priorities and levels: the chat order, the defaul
 
 | Profile | Chat order | Default chat | Chats / games / media duck to |
 | --- | --- | --- | --- |
-| **Command and control** (`ops`) | Mumble, then Discord | Discord | 35% / 30% / 20% |
+| **Command and control** (`ops`) | Mumble, then Discord | Discord | 75% / 90% / 20% |
 | **Casual** | Discord, then Mumble | Discord | 50% / 50% / 35% |
 
 Changes to a profile are saved at once. Switch from the toolbar, the tray, a hotkey, or `pamctl profile <id>`. `pamctl profiles` lists, adds, copies, renames and deletes them.

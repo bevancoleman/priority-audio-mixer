@@ -1265,7 +1265,7 @@ mod tests {
         let c = Config::from_toml(&out).unwrap();
         assert_eq!(profile(&c, "ops").speech_min_ms, 400);
         assert!((profile(&c, "ops").duck.media - 0.15).abs() < f32::EPSILON);
-        assert!((profile(&c, "ops").duck.chat - 0.35).abs() < f32::EPSILON);
+        assert!((profile(&c, "ops").duck.chat - 0.75).abs() < f32::EPSILON);
     }
 
     #[test]
