@@ -30,6 +30,10 @@ npx jscpd@5.4.4 crates scripts --config .jscpd.json   # copy-and-paste detection
 
 The window has its own workspace and checks, in `crates/pam-gui` (`cargo clippy --locked --all-targets` and `cargo test --locked`), and `qmllint` on its QML (see the `gui` job in `.github/workflows/ci.yml` for the exact options). Clippy runs with `all` and `pedantic` plus a short list of extra lints, set in `[workspace.lints]` in the root `Cargo.toml` and repeated in `crates/pam-gui/Cargo.toml`; keep the two lists the same. Duplication fails the build above 1% (it is at 0.18%, all in tests); coverage only reports, in the job summary.
 
+## Screenshots
+
+The pictures in `docs/images` are taken by `scripts/screenshots/run.sh`, not by hand. It runs the daemon and the window on a private session bus with stand-in apps, so nothing real is touched and no screen is needed. Build `pamd`, `pamctl` and `pam-gui` first, run it after changing a page, and commit the new pictures with the change.
+
 ## Dependencies
 
 Declare versions once in `[workspace.dependencies]` in the root `Cargo.toml`. Dependabot opens update pull requests weekly. Patch and minor updates auto-merge when CI passes. Majors, `cxx-qt*` and `pipewire*` need review.
