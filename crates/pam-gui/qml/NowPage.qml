@@ -430,8 +430,8 @@ Kirigami.ScrollablePage {
             }
         }
 
-        // Your own microphone: how loud it is, and the keys that move it. Which chat hears it is
-        // shown on the chat cards below, where it is also chosen.
+        // Your own voice, in one row. Which chat hears it is shown on the chat cards below, where
+        // it is also chosen, and the keys that move it are in the footer.
         Rectangle {
             id: micCard
             visible: page.status !== null
@@ -445,21 +445,41 @@ Kirigami.ScrollablePage {
             border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
 
             ColumnLayout {
-              id: micColumn
-              anchors.fill: parent
-              anchors.margins: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
-              spacing: Kirigami.Units.smallSpacing
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.largeSpacing
-                Kirigami.Icon {
-                    source: "audio-input-microphone"
-                    implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                    implicitHeight: Kirigami.Units.iconSizes.smallMedium
-                }
-                Kirigami.Heading {
-                    level: 4
-                    text: "Your microphone"
+                id: micColumn
+                anchors.fill: parent
+                anchors.margins: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
+                spacing: Kirigami.Units.smallSpacing
+                // The bars on the chat cards are what each chat plays to you, which is other
+                // people, so this one says whose it is.
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.largeSpacing
+                    Kirigami.Icon {
+                        source: "audio-input-microphone"
+                        implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                        implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                    }
+                    QQC2.Label {
+                        text: "Your voice"
+                        font.bold: true
+                        HoverHandler { id: ownHover }
+                        QQC2.ToolTip.visible: ownHover.hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        QQC2.ToolTip.text: "The level of your own microphone. The bars on the chats below are what they play to you, which is other people talking."
+                    }
+                    LevelBar {
+                        Layout.fillWidth: true
+                        value: page.backend.micLive ? page.backend.micPermille / 500 : 0
+                        mark: page.status ? page.status.detection.start * 2 : -1
+                        fill: page.backend.micLive && page.backend.micPermille / 1000 > (page.status ? page.status.detection.start : 1)
+                            ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.highlightColor
+                    }
+                    QQC2.Label {
+                        visible: !page.backend.micLive
+                        text: "no reading"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
+                    }
                 }
                 // Only said when the chat that should hear you cannot, or the mixer is paused.
                 QQC2.Label {
@@ -467,79 +487,9 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     text: Format.micNote(page.status)
                     visible: text !== ""
-                    elide: Text.ElideRight
+                    wrapMode: Text.WordWrap
                     color: Kirigami.Theme.neutralTextColor
-                    QQC2.ToolTip.visible: noteHover.hovered && truncated
-                    QQC2.ToolTip.text: text
-                    HoverHandler { id: noteHover }
                 }
-                Item { Layout.fillWidth: true; visible: !micNote.visible }
-            }
-
-            // Your own voice. The bars on the chat cards are what each chat plays to you, which
-            // is other people, so this one says whose it is.
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.largeSpacing
-                QQC2.Label {
-                    text: "Your voice"
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                    color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
-                    HoverHandler { id: ownHover }
-                    QQC2.ToolTip.visible: ownHover.hovered
-                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                    QQC2.ToolTip.text: "The level of your own microphone. The bars on the chats below are what they play to you, which is other people talking."
-                }
-                LevelBar {
-                    Layout.fillWidth: true
-                    value: page.backend.micLive ? page.backend.micPermille / 500 : 0
-                    mark: page.status ? page.status.detection.start * 2 : -1
-                    fill: page.backend.micLive && page.backend.micPermille / 1000 > (page.status ? page.status.detection.start : 1)
-                        ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.highlightColor
-                }
-                QQC2.Label {
-                    visible: !page.backend.micLive
-                    text: "no reading"
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                    color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
-                }
-            }
-
-            // The keys that move the microphone. One lights up while it is held or switched on.
-            Flow {
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing
-                visible: page.status !== null && page.status.hotkeys.length > 0
-                Repeater {
-                    model: page.status ? page.status.hotkeys : []
-                    delegate: Rectangle {
-                        id: chip
-                        required property var modelData
-                        radius: Kirigami.Units.cornerRadius
-                        implicitWidth: chipRow.implicitWidth + Kirigami.Units.largeSpacing * 2
-                        implicitHeight: chipRow.implicitHeight + Kirigami.Units.smallSpacing * 2
-                        color: modelData.active ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.06)
-                        border.width: 1
-                        border.color: modelData.active ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.25)
-                        Behavior on color { ColorAnimation { duration: 100 } }
-                        Row {
-                            id: chipRow
-                            anchors.centerIn: parent
-                            spacing: Kirigami.Units.smallSpacing
-                            QQC2.Label {
-                                text: modelData.trigger !== "" ? modelData.trigger : "no key"
-                                font.bold: true
-                                color: chip.modelData.active ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                opacity: modelData.trigger !== "" ? 1 : 0.5
-                            }
-                            QQC2.Label {
-                                text: Format.hotkeyText(chip.modelData, page.status)
-                                color: chip.modelData.active ? Kirigami.Theme.highlightedTextColor : Qt.alpha(Kirigami.Theme.textColor, 0.7)
-                            }
-                        }
-                    }
-                }
-            }
             }
         }
 
@@ -1131,6 +1081,42 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.Separator { Layout.fillWidth: true; visible: page.status !== null }
+
+        // The keys that move the microphone. One lights up while it is held or switched on.
+        Flow {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            visible: page.status !== null && page.status.hotkeys.length > 0
+            Repeater {
+                model: page.status ? page.status.hotkeys : []
+                delegate: Rectangle {
+                    id: chip
+                    required property var modelData
+                    radius: Kirigami.Units.cornerRadius
+                    implicitWidth: chipRow.implicitWidth + Kirigami.Units.largeSpacing * 2
+                    implicitHeight: chipRow.implicitHeight + Kirigami.Units.smallSpacing * 2
+                    color: modelData.active ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.06)
+                    border.width: 1
+                    border.color: modelData.active ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.25)
+                    Behavior on color { ColorAnimation { duration: 100 } }
+                    Row {
+                        id: chipRow
+                        anchors.centerIn: parent
+                        spacing: Kirigami.Units.smallSpacing
+                        QQC2.Label {
+                            text: modelData.trigger !== "" ? modelData.trigger : "no key"
+                            font.bold: true
+                            color: chip.modelData.active ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            opacity: modelData.trigger !== "" ? 1 : 0.5
+                        }
+                        QQC2.Label {
+                            text: Format.hotkeyText(chip.modelData, page.status)
+                            color: chip.modelData.active ? Kirigami.Theme.highlightedTextColor : Qt.alpha(Kirigami.Theme.textColor, 0.7)
+                        }
+                    }
+                }
+            }
+        }
 
         RowLayout {
             Layout.fillWidth: true

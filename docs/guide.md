@@ -52,11 +52,11 @@ The menu (the gear at the top left) has the pages: **Now**, **Speech detection**
 This is the page to leave open. From top to bottom:
 
 - **The toolbar.** The profile picker, a **Profiles** menu (new, copy, rename and delete a profile), and **Pause the mixer**.
-- **Your microphone** shows a meter for your own voice and your hotkeys as little labels. It says nothing more while all is well. If the chat that should hear you is open but not in a voice channel, or the mixer is paused, it says who can hear you instead, because then it may not be who you expect.
+- **Your voice** is one row with a meter for your own microphone. It says nothing more while all is well. If the chat that should hear you is open but not in a voice channel, or the mixer is paused, it says who can hear you instead, because then it may not be who you expect.
 - **Voice chats.** One card per chat. *Priority 1* is on top: when it speaks, everything below it is turned down. *Incoming voice* is the level of what the chat plays to you, with a tick marking the speech threshold. *Volume* is the app's volume right now. The status line says what it is doing: *connected*, *speaking*, or *ducked 35%*. The button on each card is its microphone: the card marked **Default mic** hears you when no key is held, and a card that says *hears you* has your microphone open right now (holding a talk key moves that, not the default).
 - **Games** and **Media.** Their volume, and how far they are ducked.
 - **Other apps playing sound.** Anything playing that has no role yet. Drag it onto Voice chats, Games or Media, or use **Add as…**. The eye hides a program for good (text-to-speech, say). **Settings** lists what you have hidden and brings it back.
-- **Status.** "all good", or the number of problems the setup check found.
+- **Your keys and the status.** At the bottom, your hotkeys as little labels (the one you are holding lights up), then the status: "all good", or the number of problems the setup check found.
 
 ![The Now page while Mumble is speaking](images/now-talking.png)
 
@@ -202,7 +202,7 @@ The status line at the bottom of the Now page, and `pamctl check`, run the setup
 
 | You see | What it means | What to do |
 | --- | --- | --- |
-| **Nobody can hear you**, or on the Now page "Nobody (Discord is open, but not in a voice channel)" | The chat that should hear you is not in a voice channel, so every chat is muted rather than a different one quietly taking your microphone. | Join the voice channel, or drag another chat onto the microphone card. |
+| **Nobody can hear you**, or on the Now page "Discord is open, but not in a voice channel, so nobody hears you" | The chat that should hear you is not in a voice channel, so every chat is muted rather than a different one quietly taking your microphone. | Join the voice channel, or click **Make default** on another chat. |
 | **Discord's microphone is muted** | You were speaking, but something other than this app muted it: the chat's own mute button, or a volume mixer. | Press the button, or run `pamctl unmute discord`. Avoid the chat's own mute while using this app. |
 | **Discord also has F9 in Plasma** | Another app has the same key in Plasma's list of global shortcuts. Plasma gives a key to one app, so one of you never gets it. The app is named in the message. | Remove the key in that app's own keybinds, or in Plasma's shortcut settings (System Settings → Keyboard → Shortcuts), or choose another key here. Mumble's own shortcuts are not checked: see [chat-setup.md](chat-setup.md). |
 | **Press F9 once to check it works** | A key that another app already owns is accepted but never arrives, so only a press proves it. | Press it. If nothing happens, change the key or free it in the other app (see [chat-setup.md](chat-setup.md)). |
