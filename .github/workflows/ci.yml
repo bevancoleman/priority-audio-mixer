@@ -123,6 +123,11 @@ jobs:
           modules=$(find target/debug/build -type d -name qml_modules -path '*qt-build-utils*' | head -1)
           /usr/lib/qt6/bin/qmllint -I /usr/lib/qt6/qml -I "$modules" --max-warnings 0 \
             --unqualified disable --missing-property disable --import disable qml/*.qml
+      - name: QML unit tests
+        # Qt's own test runner, offscreen, with a mock in place of the Rust backend. See
+        # tests/qml/run.sh. Needs no build of the app.
+        working-directory: crates/pam-gui
+        run: tests/qml/run.sh
       - name: Open every page with no daemon and with warnings fatal
         working-directory: crates/pam-gui
         env:
