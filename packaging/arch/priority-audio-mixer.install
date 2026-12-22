@@ -1,0 +1,13 @@
+# Shown by pacman after the daemon package is installed or upgraded. Arch packages do not turn
+# services on, and a package cannot do it for each user, so say how.
+
+post_install() {
+	echo '==> Priority Audio Mixer: the daemon is a systemd user service. To start it now and on every login:'
+	echo '==>   systemctl --user enable --now pamd.service'
+	echo '==> The window (priority-audio-mixer-gui) can also start and stop it from Settings.'
+}
+
+post_upgrade() {
+	echo '==> Priority Audio Mixer: a running daemon keeps the old version until it is restarted:'
+	echo '==>   systemctl --user restart pamd.service'
+}
