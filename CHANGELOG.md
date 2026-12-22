@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.0...v0.1.1) (2026-12-22)
+
+
+### Features
+
+* **checks:** warn when another app has the same key in Plasma (S17) ([#95](https://github.com/bevancoleman/priority-audio-mixer/issues/95)) ([50add0a](https://github.com/bevancoleman/priority-audio-mixer/commit/50add0a1a672fcff0efe81ac7d9932e723c43ae7))
+
 ## 0.1.0 (2026-12-22)
 
 
