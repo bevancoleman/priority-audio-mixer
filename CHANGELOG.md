@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.3](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.2...v0.1.3) (2026-12-22)
+
+
+### Features
+
+* **gui:** choose the default microphone on the chat cards, and drop the separate row ([#105](https://github.com/bevancoleman/priority-audio-mixer/issues/105)) ([34fc10f](https://github.com/bevancoleman/priority-audio-mixer/commit/34fc10f89a8f6f3f16457c423dd91c393e8b3565))
+* **gui:** give the window and the tray the app's own icon ([#107](https://github.com/bevancoleman/priority-audio-mixer/issues/107)) ([5213f27](https://github.com/bevancoleman/priority-audio-mixer/commit/5213f273531edfa0039601b6e13a700d7b61c9f3))
+* **gui:** put your voice in one row and the hotkeys in the footer ([#109](https://github.com/bevancoleman/priority-audio-mixer/issues/109)) ([4378cc3](https://github.com/bevancoleman/priority-audio-mixer/commit/4378cc3e274a06d01417b4233b89f78389e41c1d))
+
+
+### Bug Fixes
+
+* **config:** ship the Mumble whisper key unbound ([#106](https://github.com/bevancoleman/priority-audio-mixer/issues/106)) ([4edccb3](https://github.com/bevancoleman/priority-audio-mixer/commit/4edccb37ad13d82448ef52b40f8fdb03ea328171))
+* **gui:** make a voice chat card as tall as what is in it ([#102](https://github.com/bevancoleman/priority-audio-mixer/issues/102)) ([76fd14f](https://github.com/bevancoleman/priority-audio-mixer/commit/76fd14fb7a7bdf2e02321d58797f4f8ee4c65239))
+* stop the S6 warning on a first press, and log ducking only for apps that are playing ([#108](https://github.com/bevancoleman/priority-audio-mixer/issues/108)) ([dab2a25](https://github.com/bevancoleman/priority-audio-mixer/commit/dab2a25289d2f1a46a509a8aeb0cc24c02031110))
+
 ## [0.1.2](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.1...v0.1.2) (2026-12-22)
 
 
