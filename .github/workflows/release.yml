@@ -125,3 +125,28 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+
+  aur:
+    # Pushes the PKGBUILD to the AUR, so `paru -S priority-audio-mixer-gui` works on Arch and
+    # CachyOS. Off until the repository variable AUR_PUBLISH is set to `true`, because it needs
+    # an AUR account first (see docs/packaging.md). It runs after the package built, so a release
+    # that does not build is never offered.
+    needs: [release-please, arch-package]
+    if: needs.release-please.outputs.release_created == 'true' && vars.AUR_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+      - uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
+        with:
+          pkgname: priority-audio-mixer
+          pkgbuild: packaging/arch/PKGBUILD
+          # The PKGBUILD in the repo has no checksum. This fills it in from the tag's tarball,
+          # and writes the .SRCINFO.
+          updpkgsums: true
+          commit_username: ${{ vars.AUR_COMMIT_NAME }}
+          commit_email: ${{ vars.AUR_COMMIT_EMAIL }}
+          commit_message: Update to ${{ needs.release-please.outputs.tag_name }}
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
