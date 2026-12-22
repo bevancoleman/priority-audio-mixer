@@ -159,6 +159,15 @@ jobs:
         run: shellcheck scripts/*.sh
       - name: Workflows
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+      - name: systemd unit
+        # The window starts and stops the daemon through this unit, so a typo in it breaks that.
+        # `verify` only prints warnings and exits 0, so fail on any line about our own file (the
+        # runner may lack the units it orders itself after, which is not our fault).
+        run: |
+          dir=$(mktemp -d)
+          sed 's#^ExecStart=.*#ExecStart=/bin/true#' packaging/systemd/pamd.service > "$dir/pamd.service"
+          systemd-analyze --user verify "$dir/pamd.service" 2>&1 | tee "$dir/out" || true
+          if grep -q "pamd.service" "$dir/out"; then echo "::error::pamd.service has problems"; exit 1; fi
 
   duplication:
     # Copy-and-paste detection across Rust, QML (read as JavaScript) and shell. The first run found

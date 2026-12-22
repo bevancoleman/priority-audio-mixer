@@ -9,11 +9,59 @@ Kirigami.ScrollablePage {
     required property var prefs
     required property var backend
     title: "Settings"
+    property int startCheckMs: 4000
 
     readonly property var ignored: applicationWindow().status && applicationWindow().status.ignored
         ? applicationWindow().status.ignored : []
 
     Kirigami.FormLayout {
+        ColumnLayout {
+            Kirigami.FormData.label: "Background service:"
+            Kirigami.FormData.labelAlignment: Qt.AlignTop
+            spacing: Kirigami.Units.smallSpacing
+            id: service
+            property string error: ""
+            // Starting only queues the start. A daemon that then exits is told here.
+            Timer {
+                id: startCheck
+                interval: page.startCheckMs
+                onTriggered: if (!page.backend.connected) service.error = page.backend.serviceProblem()
+            }
+            QQC2.Label {
+                text: page.backend.connected ? "The daemon (pamd) is running." : "The daemon (pamd) is not running."
+                font.bold: true
+            }
+            RowLayout {
+                QQC2.Button {
+                    text: "Start"
+                    icon.name: "media-playback-start"
+                    enabled: !page.backend.connected
+                    onClicked: {
+                        service.error = page.backend.startDaemon()
+                        if (service.error === "") startCheck.restart()
+                    }
+                }
+                QQC2.Button {
+                    text: "Stop"
+                    icon.name: "media-playback-stop"
+                    enabled: page.backend.connected
+                    onClicked: service.error = page.backend.stopDaemon()
+                }
+            }
+            QQC2.Label {
+                visible: service.error !== ""
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+                wrapMode: Text.WordWrap
+                color: Kirigami.Theme.negativeTextColor
+                text: service.error
+            }
+            QQC2.Label {
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+                wrapMode: Text.WordWrap
+                color: Kirigami.Theme.disabledTextColor
+                text: "The daemon does the ducking and routes the microphone, and runs as a systemd user service. Stopping it puts every volume and microphone back, and nothing is ducked until you start it again. Closing this window does not stop it."
+            }
+        }
         QQC2.Button {
             Kirigami.FormData.label: "First-time setup:"
             text: "Run the setup again"

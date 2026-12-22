@@ -48,4 +48,25 @@ PageTestCase {
         const page = open(null, { connected: false })
         verify(page, "the page still opens with no daemon")
     }
+
+    function test_with_no_daemon_the_banner_offers_to_start_it() {
+        open(null, { connected: false })
+        verify(Tree.findText(page, "The Priority Audio Mixer daemon (pamd) is not running."))
+        mouseClick(Tree.findButton(page, "Start it"))
+        compare(backend.called("startDaemon").length, 1)
+    }
+
+    function test_a_start_that_fails_says_why_in_the_banner() {
+        open(null, { connected: false, serviceError: "Could not start the daemon: systemctl failed." })
+        mouseClick(Tree.findButton(page, "Start it"))
+        verify(Tree.findText(page, "Could not start the daemon: systemctl failed."))
+        compare(Tree.findText(page, "The Priority Audio Mixer daemon (pamd) is not running."), null)
+    }
+
+    function test_a_daemon_that_starts_and_then_stops_is_explained_in_the_banner() {
+        open(null, { connected: false, problemAfterStart: "The daemon started and then stopped (it exited with status 1)." })
+        page.startCheckMs = 20
+        mouseClick(Tree.findButton(page, "Start it"))
+        tryVerify(() => Tree.findText(page, "The daemon started and then stopped (it exited with status 1)."))
+    }
 }

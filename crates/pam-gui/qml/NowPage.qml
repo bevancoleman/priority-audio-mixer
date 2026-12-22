@@ -5,6 +5,7 @@ import org.kde.kirigami as Kirigami
 
 Kirigami.ScrollablePage {
     id: page
+    property int startCheckMs: 4000
 
     required property var backend
     // What the daemon says, parsed once by the window.
@@ -397,9 +398,19 @@ Kirigami.ScrollablePage {
                 Kirigami.Action {
                     text: "Start it"
                     icon.name: "media-playback-start"
-                    onTriggered: daemonDown.startError = page.backend.startDaemon()
+                    onTriggered: {
+                        daemonDown.startError = page.backend.startDaemon()
+                        if (daemonDown.startError === "") startCheck.restart()
+                    }
                 }
             ]
+            // Starting only queues the start. A daemon that then exits (a config with a mistake)
+            // is told here, not left looking as if nothing happened.
+            Timer {
+                id: startCheck
+                interval: page.startCheckMs
+                onTriggered: if (!page.backend.connected) daemonDown.startError = page.backend.serviceProblem()
+            }
         }
 
         Repeater {

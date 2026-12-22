@@ -92,6 +92,13 @@ Kirigami.ApplicationWindow {
             }
             Platform.MenuSeparator {}
             Platform.MenuItem {
+                text: backend.connected ? "Stop the background service" : "Start the background service"
+                onTriggered: {
+                    const why = backend.connected ? backend.stopDaemon() : backend.startDaemon()
+                    if (why.length > 0) root.showPassiveNotification(why)
+                }
+            }
+            Platform.MenuItem {
                 text: "Quit"
                 onTriggered: root.quitApp()
             }
