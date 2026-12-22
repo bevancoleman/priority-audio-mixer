@@ -20,7 +20,7 @@ the release, or let the `aur` job do it.
    ```
 3. Check the package in a clean chroot before the first push (`devtools` provides `pkgctl`):
    ```sh
-   gh release download v0.1.0 -p PKGBUILD -p .SRCINFO -D /tmp/pam-aur
+   gh release download -p PKGBUILD -p .SRCINFO -p priority-audio-mixer.install -D /tmp/pam-aur
    cd /tmp/pam-aur && pkgctl build        # or: makepkg -si
    namcap PKGBUILD *.pkg.tar.zst           # from the `namcap` package
    ```
@@ -29,10 +29,10 @@ the release, or let the `aur` job do it.
    ```sh
    git clone ssh://aur@aur.archlinux.org/priority-audio-mixer.git
    cd priority-audio-mixer
-   cp /tmp/pam-aur/PKGBUILD /tmp/pam-aur/.SRCINFO .
+   cp /tmp/pam-aur/PKGBUILD /tmp/pam-aur/.SRCINFO /tmp/pam-aur/priority-audio-mixer.install .
    # Add your name and email to the "# Maintainer:" line first.
-   git add PKGBUILD .SRCINFO
-   git commit -m "Initial import: 0.1.0"
+   git add PKGBUILD .SRCINFO priority-audio-mixer.install
+   git commit -m "Initial import"
    git push origin HEAD:master
    ```
    One repository serves both packages: the AUR shows a page for `priority-audio-mixer` and one
@@ -60,6 +60,12 @@ that does not build is never pushed. To pause publishing, set `AUR_PUBLISH` to a
 - To get it into CachyOS's own repositories (not needed for `paru -S` to work), file a package
   request with a link to the AUR page: <https://wiki.cachyos.org/support/submitting_package_requests>.
   CachyOS decides whether to take it.
-- After installing, a person still has to start the daemon once:
-  `systemctl --user enable --now pamd.service`. Reading keys from the keyboard (when the desktop
-  portal cannot be used) needs membership of the `input` group.
+- The package installs the daemon's systemd user unit (`/usr/lib/systemd/user/pamd.service`) but
+  does not enable it: Arch packages do not turn services on, and a package cannot do it for each
+  user. So after installing, a person starts it once with
+  `systemctl --user enable --now pamd.service`, and `priority-audio-mixer.install` prints that
+  after `pacman -S` and after a build from the AUR. Pressing **Start** in the window also starts
+  it, until the next login. Reading keys from the keyboard (when the desktop portal cannot be
+  used) needs membership of the `input` group.
+- The `.install` file travels with the `PKGBUILD`: it is a release asset, and the `aur` job pushes
+  it to the AUR repository with `assets:`.

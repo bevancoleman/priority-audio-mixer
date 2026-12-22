@@ -121,7 +121,7 @@ jobs:
         with:
           subject-path: /build/*.pkg.tar.zst
       - name: Upload to release
-        run: gh release upload "$TAG" /build/*.pkg.tar.zst /build/PKGBUILD /build/.SRCINFO --clobber
+        run: gh release upload "$TAG" /build/*.pkg.tar.zst /build/PKGBUILD /build/priority-audio-mixer.install /build/.SRCINFO --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -143,6 +143,9 @@ jobs:
         with:
           pkgname: priority-audio-mixer
           pkgbuild: packaging/arch/PKGBUILD
+          # The note pacman prints after installing (how to enable the service). The PKGBUILD
+          # names it, so it has to be in the AUR repository too.
+          assets: packaging/arch/priority-audio-mixer.install
           # The PKGBUILD in the repo has no checksum. This fills it in from the tag's tarball,
           # and writes the .SRCINFO.
           updpkgsums: true

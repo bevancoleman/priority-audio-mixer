@@ -39,6 +39,7 @@ check() {
 }
 
 package_priority-audio-mixer() {
+	install=priority-audio-mixer.install
 	pkgdesc='Automatic priority-based audio ducking and talk-target switching for PipeWire (KDE Plasma): the daemon and command line'
 	depends=('libpulse' 'pipewire-pulse')
 	optdepends=('xdg-desktop-portal-kde: global hotkeys on Plasma (otherwise keys are read from the keyboard, which needs the input group)'
