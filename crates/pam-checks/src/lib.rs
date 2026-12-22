@@ -101,6 +101,7 @@ pub enum Backend {
 
 /// One hotkey, as the daemon sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)] // independent facts about one key, not a state
 pub struct HotkeyInput {
     /// Config id.
     pub id: String,
@@ -116,6 +117,9 @@ pub struct HotkeyInput {
     pub press_seen: bool,
     /// A release has been seen.
     pub release_seen: bool,
+    /// The key is down right now. Its release cannot have arrived yet.
+    #[serde(default)]
+    pub held: bool,
 }
 
 /// One configured app.
@@ -357,7 +361,8 @@ fn s5_s6_hotkeys(i: &Inputs, out: &mut Vec<Finding>) {
                     .about(&h.id),
             ),
         }
-        if h.hold && h.press_seen {
+        // While the key is still down its release is not late, so there is nothing to judge yet.
+        if h.hold && h.press_seen && (h.release_seen || !h.held) {
             out.push(if h.release_seen {
                 Finding::new(
                     "S6",

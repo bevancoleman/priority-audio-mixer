@@ -166,6 +166,25 @@ fn worked_example_mumble_speaking_ducks_everyone_below() {
 }
 
 #[test]
+fn only_apps_with_audio_playing_are_announced_as_ducked() {
+    // Mumble speaks, but the game and the music in the config are not running.
+    let mut r = Rig::new();
+    let mumble = r.play("mumble", 1.0);
+    r.rt.graph().level(mumble, 0.5);
+    r.run(600);
+    assert!(
+        r.rt.announced.is_empty() || r.rt.announced.keys().all(|id| id == "mumble"),
+        "nothing is said of apps that are not playing: {:?}",
+        r.rt.announced
+    );
+    // The game starts while Mumble is still speaking: it is announced as ducked from then on.
+    let game = r.play("mygame", 1.0);
+    r.run(50);
+    assert!(near(r.volume(game), 0.30));
+    assert!(near(r.rt.announced["game"], 0.30), "{:?}", r.rt.announced);
+}
+
+#[test]
 fn e1_two_chats_speaking_higher_ranked_stays_at_base() {
     let (mut r, [discord, mumble, game, _]) = quartet();
     r.rt.graph().level(mumble, 0.5);
