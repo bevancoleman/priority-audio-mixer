@@ -65,6 +65,7 @@ Then open **Priority Audio Mixer** from the application menu (or run `pam-gui`).
 - **[User guide](docs/guide.md):** a tour of the window, everyday use, profiles, tuning, the command line, and fixing problems.
 - **[Setting up Discord and Mumble](docs/chat-setup.md):** the settings in each app that make this work best, and the ones that get in the way.
 - [Design](docs/design.md): the rules, the architecture and the decisions behind them.
+- [Ideas for later](docs/ideas.md): features that are not planned, such as smarter speech detection.
 - [Testing](docs/testing.md): the automated tests, the manual test list, and what is not covered.
 - [Packaging](docs/packaging.md): how the Arch package and the AUR entry are made.
 
