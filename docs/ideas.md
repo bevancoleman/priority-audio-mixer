@@ -48,6 +48,40 @@ Windows is a non-goal today (see [the design](design.md#non-goals)). This is wha
 
 **First step if it is ever started:** a throwaway WASAPI spike that lists sessions, sets a per-app volume and mutes a capture session. That settles whether the core idea works before the IPC and hotkeys are touched. Keep it under `spikes/` like the others.
 
+## Better integration
+
+Ideas for fitting into the desktop and the apps around it. The ones marked **wanted** are the ones the maintainer would like first.
+
+- **Mumble talking state (wanted).** Mumble can report who is talking, so for Mumble the daemon would use that signal instead of guessing from the stream's level. It would remove false triggers from pings and music, and it is exact where the level threshold is a guess. It would sit beside the level detector, not replace it, so a chat with no such signal still works. This is the first step of the "ask the chat app" option above.
+- **Plasma integration (wanted).**
+  - A Plasma on-screen display when the microphone moves to another chat.
+  - Desktop-file actions, so right-clicking the launcher offers "Casual mode" and "Pause".
+  - A KRunner entry for the same actions.
+  - Handling the mic mute key (`XF86AudioMicMute`) and headset mute buttons.
+  - A native Plasma widget showing who is speaking and who has the microphone, lighter than the tray icon.
+- **Switch profile when a game starts.** Feral GameMode announces game start and stop over D-Bus, and Steam, Lutris and Heroic expose what is running. A rule such as "Star Citizen starts, so use Ops" would remove the need for a hotkey.
+- **Speaking state from Discord.** Discord's local RPC needs an app registration and sign-in. A small Vencord or Vesktop plugin could expose speaking state and mute over a local socket instead. One piece of code per chat app.
+- **Control from outside.** The D-Bus interface and `pamctl` already exist, so this is mostly documentation: a Stream Deck, an OBS scene change or Home Assistant switching profile or pausing the mixer.
+- **Start with the session.** A one-click "start at login" in Settings, and the window offering to start the service on first run if it is off.
+
+## PipeWire-native features
+
+Today the daemon talks to PipeWire through its PulseAudio compatibility layer (`pam-pulse`, design decision 5). That works and is tested, but the `pipewire` crate would allow more. These are the options, in order of effort.
+
+**Event-driven graph and native volume.** Instead of polling for streams and volumes, subscribe to the registry and to node parameter changes, and set volume and mute as node properties. Streams appear and disappear as events, an app changing its own volume is seen at once, and the dependency on `pipewire-pulse` goes away. Moderate work, no change to behaviour. It fits behind the existing `Graph` trait.
+
+**Native level meters and samples.** PipeWire has no ready-made peak value, so levels still come from capturing the stream. Doing it natively lowers latency and, more usefully, hands the daemon the actual samples. That is what the better speech detectors above need, so the two features belong together.
+
+**Virtual sinks per role.** Create nodes such as "PAM Chat", "PAM Games" and "PAM Media", route each app's streams to the one for its role, and duck by moving one fader per role instead of every app's volume.
+
+- *Gains:* an app's own volume is never touched, which removes the whole "stream comes back at the ducked volume" trap. Browsers and games with many streams become one control. Apps that reopen their stream are handled by routing rather than matching. It also opens the door to one "Games" fader in other tools.
+- *Costs:* moving a stream to another sink can click or glitch. The loopback adds some latency, about a quantum. Apps that pick their own output device, Wine and Proton games, and Bluetooth headsets all need testing. The extra devices show up in every other volume control.
+- *Biggest risk:* leftover devices after a crash, one of PipeDuck's known failures. Nodes created by the daemon's own connection should be removed by PipeWire when it disconnects, which would make a crash safe, but this must be proven in a spike before anything is built. This is why design decision 5 and the non-goals keep it as a possible later feature.
+
+**Ducking inside the graph.** A filter-chain with a sidechain could duck at audio rate, with smooth ramps and no polling at all. It crosses into the non-goal of effects, and it takes ducking out of the daemon, so the engine's rules and tests would no longer describe what happens. Probably not worth it.
+
+My order would be: event-driven graph first, then native samples when a better speech detector is wanted, then virtual sinks only if the "app volume gets disturbed" problems turn out to matter in real use.
+
 ## Also parked
 
 - Separate virtual devices per role (a non-goal for now).
