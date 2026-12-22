@@ -578,7 +578,11 @@ Kirigami.ScrollablePage {
                     required property string modelData
                     readonly property var app: page.appById(modelData)
                     Layout.fillWidth: true
-                    Layout.preferredHeight: page.cardHeight
+                    // The usual height, or taller if what is in the card needs it: a theme whose
+                    // "small" font is as big as the normal one would push the bars out of the
+                    // bottom of a card of fixed height.
+                    Layout.preferredHeight: Math.max(page.cardHeight,
+                        cardRow.implicitHeight + 2 * (Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing))
                     visible: app !== undefined
 
                     Rectangle {
@@ -628,6 +632,7 @@ Kirigami.ScrollablePage {
                         }
 
                         RowLayout {
+                            id: cardRow
                             anchors.fill: parent
                             anchors.margins: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
                             spacing: Kirigami.Units.largeSpacing
