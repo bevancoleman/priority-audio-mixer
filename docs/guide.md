@@ -66,7 +66,7 @@ When Mumble speaks, its card turns green and says *speaking*. Discord, the game 
 
 - **Drag a chat card** up or down to change the priority order, or use the **⋮** menu's *Move up* and *Move down*.
 - **Click Make default** on a chat's card to change which chat has the microphone when no key is held. Priority (who turns whom down) and the default microphone are separate: Mumble can be priority 1 while Discord is the default microphone.
-- **Leave alone in this profile** makes a profile never turn the app down. For a chat, it also stops this app muting that chat's microphone. Use it for a game with its own voice chat, or a chat you never want touched.
+- **Leave alone** makes the profile never turn the app down. Games and media apps have it as a button on their card (a padlock on a game that is not running), and every app has it in the **⋮** menu as *Leave alone in this profile*. The app is not touched at all, not even by a small amount. For a chat it also stops this app muting that chat's microphone. Use it for a game whose own sound should never move, a game with its own voice chat, or a chat you never want touched.
 - **Edit…** renames an app, changes its role or changes how it is recognised. **Remove this app** deletes it. The app refuses to remove a chat that a profile or a hotkey still points at.
 
 ### Speech detection
@@ -145,7 +145,7 @@ Left click shows or hides the window. Right click gives a menu with **Show the w
 
 **A profile for a different night.** Press **Profiles → Copy this profile…**, rename it, and change the order and the duck levels. Add a hotkey of kind *Switch profile*, or pick it from the toolbar or the tray. Each profile has its own priority order, default chat, duck levels and speech levels.
 
-**Something you never want turned down.** Choose **Leave alone in this profile** in its **⋮** menu. It applies to the active profile only, so another profile can still duck it.
+**Something you never want turned down.** Press **Leave alone** on its card (or choose it in the **⋮** menu). It applies to the active profile only, so another profile can still duck it. If a game only needs less ducking, not none, lower its role's slider instead: the Games slider sets how far every game is turned down.
 
 **Adding a game.** Start it so that it is playing sound, then find it under **Other apps playing sound** and press **Add as game** (or drag it onto Games). Starting the game again later finds it. A program that is not obvious (such as Java) can be recognised by its Flatpak app id or the stream's name instead. Use **Edit…**, or `pamctl add-app --help`.
 

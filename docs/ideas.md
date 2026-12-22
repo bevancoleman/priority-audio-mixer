@@ -16,7 +16,7 @@ Only build any of the options below if false triggers turn out to matter in real
 | `nnnoiseless` | A Rust port of RNNoise. A small neural network gives a voice probability for each 10 ms frame. | Accurate for speech, pure Rust. Needs 48 kHz mono frames. The likeliest next step after band-limited energy. |
 | WebRTC VAD (`webrtc-vad`) | The classic Gaussian-mixture detector, four aggressiveness modes. | Light and proven, less accurate than RNNoise. Wraps C code, which sits badly with the pure-Rust policy in `deny.toml`. |
 | Silero VAD (ONNX) | A modern neural detector, the most accurate here. | Needs an ONNX runtime, a heavy dependency for a small daemon. |
-| Ask the chat app | Discord and Mumble already know who is speaking (Mumble through its RPC, Discord through its local RPC). | Exact, no audio analysis. Discord's RPC needs an app registration and sign-in, and each chat is its own integration. |
+| Ask the chat app | Discord and Mumble already know who is speaking (Mumble through a client plugin, Discord through its local RPC). | Exact, no audio analysis. Discord's RPC needs an app registration and sign-in, and each chat is its own integration. |
 
 ### How a neural detector would fit with native PipeWire
 
@@ -71,7 +71,7 @@ Windows is a non-goal today (see [the design](design.md#non-goals)). This is wha
 
 Ideas for fitting into the desktop and the apps around it. The ones marked **wanted** are the ones the maintainer would like first.
 
-- **Mumble talking state (wanted).** Mumble can report who is talking, so for Mumble the daemon would use that signal instead of guessing from the stream's level. It would remove false triggers from pings and music, and it is exact where the level threshold is a guess. It would sit beside the level detector, not replace it, so a chat with no such signal still works. This is the first step of the "ask the chat app" option above.
+- **Mumble talking state (considered, not started).** Mumble knows who is talking, and the daemon could use that instead of guessing from the stream's level, which would remove false triggers from pings and music. `mumble rpc` cannot do it: it only sends commands (mute, unmute, deafen, undeafen, start and stop talking) and reports nothing back. The way in is Mumble's plugin API, whose `mumble_onUserTalkingStateChanged` callback fires when any user starts or stops talking. That means a small native plugin (a Rust `cdylib` with the C interface from `MumblePlugin.h`) that the user installs into Mumble's plugins folder, and that tells the daemon over a local socket. The daemon would use it beside the level detector, as an opt-in per chat, so a chat without it still works. It needs testing inside real Mumble, so decide whether the extra install step is worth it first. The maintainer chose to keep the level threshold for now.
 - **Plasma integration (wanted).**
   - A Plasma on-screen display when the microphone moves to another chat.
   - Desktop-file actions, so right-clicking the launcher offers "Casual mode" and "Pause".
