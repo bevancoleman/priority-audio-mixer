@@ -69,4 +69,21 @@ PageTestCase {
         mouseClick(Tree.findButton(page, "Start it"))
         tryVerify(() => Tree.findText(page, "The daemon started and then stopped (it exited with status 1)."))
     }
+
+    // A card is as tall as what is in it. Where the desktop's "small" font is as big as the
+    // normal one (no theme, or a large-text setting), the labels and bars used to run out of the
+    // bottom of a fixed-height card.
+    function test_everything_in_a_chat_card_is_inside_the_card() {
+        const page = open(Fixtures.status())
+        const labels = Tree.findAll(page, item => item.text === "Volume")
+        verify(labels.length >= 2, "a Volume row per chat")
+        for (const label of labels) {
+            const column = label.parent.parent
+            let card = column
+            while (card && card.hasMic === undefined) card = card.parent
+            verify(card, "the label is inside a chat card")
+            const bottom = column.mapToItem(card, 0, column.height).y
+            verify(bottom <= card.height, "the volume bar ends at " + bottom + ", the card at " + card.height)
+        }
+    }
 }
