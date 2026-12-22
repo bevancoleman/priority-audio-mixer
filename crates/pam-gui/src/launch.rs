@@ -143,6 +143,17 @@ mod tests {
 
     use super::*;
 
+    /// Tests that write a script and then run it take turns. Another test forking while a
+    /// script is still open for writing hands the child that open file, and running the script
+    /// then fails with "Text file busy".
+    static TURNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn take_turn() -> std::sync::MutexGuard<'static, ()> {
+        TURNS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// A directory of its own, emptied.
     fn dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("pam-launch-{name}-{}", std::process::id()));
@@ -177,6 +188,7 @@ mod tests {
 
     #[test]
     fn starting_asks_the_user_unit_to_start_without_waiting_and_runs_nothing_else() {
+        let _turn = take_turn();
         let dir = dir("start");
         let log = dir.join("calls");
         let mark = dir.join("pamd-ran");
@@ -192,6 +204,7 @@ mod tests {
 
     #[test]
     fn stopping_asks_the_user_unit_to_stop_without_waiting() {
+        let _turn = take_turn();
         let dir = dir("stop");
         let log = dir.join("calls");
         let ctl = systemctl(&dir, &log, "exit 0");
@@ -202,6 +215,7 @@ mod tests {
 
     #[test]
     fn a_unit_that_is_not_installed_says_so_and_how_to_install_it() {
+        let _turn = take_turn();
         let dir = dir("missing");
         let ctl = systemctl(
             &dir,
@@ -221,6 +235,7 @@ mod tests {
 
     #[test]
     fn any_other_failure_passes_on_what_systemctl_said() {
+        let _turn = take_turn();
         let dir = dir("refused");
         let ctl = systemctl(
             &dir,
@@ -240,6 +255,7 @@ mod tests {
 
     #[test]
     fn with_no_systemctl_at_all_nothing_is_attempted_by_other_means() {
+        let _turn = take_turn();
         let dir = dir("nosystemctl");
         let mark = dir.join("pamd-ran");
         script(&dir.join("pamd"), &format!("touch {}", mark.display()));
@@ -255,6 +271,7 @@ mod tests {
 
     #[test]
     fn a_daemon_that_started_and_failed_is_explained() {
+        let _turn = take_turn();
         let dir = dir("failed");
         let ctl = systemctl(
             &dir,
@@ -279,6 +296,7 @@ mod tests {
 
     #[test]
     fn a_daemon_that_is_running_or_was_stopped_on_request_has_no_problem() {
+        let _turn = take_turn();
         let dir = dir("fine");
         for state in ["active", "inactive", "activating"] {
             let ctl = systemctl(
@@ -334,6 +352,7 @@ mod tests {
 
     #[test]
     fn the_shortcut_settings_use_the_first_program_that_starts() {
+        let _turn = take_turn();
         let dir = dir("shortcuts");
         let first = dir.join("first-ran");
         let second = dir.join("second-ran");
@@ -357,6 +376,7 @@ mod tests {
 
     #[test]
     fn with_no_settings_program_the_person_is_told_where_to_go() {
+        let _turn = take_turn();
         let err = open_first(&[("/nonexistent/a", &[]), ("/nonexistent/b", &[])]).unwrap_err();
         assert!(
             err.contains("System Settings → Keyboard → Shortcuts"),
