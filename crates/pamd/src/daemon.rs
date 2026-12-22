@@ -2,7 +2,7 @@
 //! Generic over the graph so it runs against `FakeGraph` in tests.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     process::Command as Process,
     sync::{Arc, Mutex, PoisonError},
@@ -34,12 +34,12 @@ pub struct Daemon<G: Graph> {
     running_apps: HashSet<String>,
     running_scan_at: Option<u64>,
     /// What the daemon makes of each unclaimed program, by the key `Status` gives it.
-    detections: std::collections::HashMap<String, crate::detect::Detected>,
+    detections: HashMap<String, crate::detect::Detected>,
     sources: crate::detect::Sources,
     /// App id to the icon its program has, when its streams name none.
-    app_icons: std::collections::HashMap<String, String>,
+    app_icons: HashMap<String, String>,
     /// When each chat's microphone was first seen muted by something else (S15).
-    muted_since: std::collections::HashMap<String, u64>,
+    muted_since: HashMap<String, u64>,
     /// The chats whose microphone has been muted by something else for long enough to look into.
     muted_long: Vec<String>,
     /// Whether the microphone level is being read, which it is only while `muted_long` is not
@@ -76,6 +76,8 @@ pub struct Daemon<G: Graph> {
     registration: Registration,
     press_seen: HashSet<String>,
     release_seen: HashSet<String>,
+    /// Hotkeys that are down right now, and since when.
+    held: HashMap<String, std::time::Instant>,
     /// How the last `mumble rpc` went, written by the thread that ran it.
     rpc: Arc<Mutex<Option<Result<(), String>>>>,
     /// Why the config file could not be loaded, while that is so (S12).
@@ -98,6 +100,8 @@ const MIC_POLL_CAP_MS: u64 = 250;
 /// While the user keeps talking with nobody to hear them, the warning tone repeats this often.
 const UNHEARD_REPEAT_MS: u64 = 15_000;
 const MUTED_MIC_GRACE_MS: u64 = 6_000;
+/// How long a held key is given to report its release before the check calls that a fault.
+const HELD_GRACE: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl<G: Graph> Daemon<G> {
     /// Start, repairing whatever a crashed run left in the state file (A1, C4).
@@ -119,10 +123,10 @@ impl<G: Graph> Daemon<G> {
             log_watch_until: None,
             running_apps: HashSet::new(),
             running_scan_at: None,
-            detections: std::collections::HashMap::new(),
+            detections: HashMap::new(),
             sources: crate::detect::Sources::find(),
-            app_icons: std::collections::HashMap::new(),
-            muted_since: std::collections::HashMap::new(),
+            app_icons: HashMap::new(),
+            muted_since: HashMap::new(),
             muted_long: Vec::new(),
             mic_watching: false,
             unheard_ms: 0,
@@ -143,6 +147,7 @@ impl<G: Graph> Daemon<G> {
             registration: Registration::default(),
             press_seen: HashSet::new(),
             release_seen: HashSet::new(),
+            held: HashMap::new(),
             rpc: Arc::default(),
             config_error: None,
             findings: Vec::new(),
@@ -233,6 +238,10 @@ impl<G: Graph> Daemon<G> {
                     },
                     press_seen: self.press_seen.contains(&h.id),
                     release_seen: self.release_seen.contains(&h.id),
+                    held: self
+                        .held
+                        .get(&h.id)
+                        .is_some_and(|since| since.elapsed() < HELD_GRACE),
                 })
                 .collect()
         });
@@ -467,6 +476,7 @@ impl<G: Graph> Daemon<G> {
         }
         self.press_seen.clear();
         self.release_seen.clear();
+        self.held.clear();
         Some(pam_hotkeys::plan(&self.config))
     }
 
@@ -1154,10 +1164,12 @@ impl<G: Graph> Daemon<G> {
         match event {
             KeyEvent::Pressed(id) => {
                 self.press_seen.insert(id.clone());
+                self.held.insert(id.clone(), std::time::Instant::now());
                 self.runtime.hotkey_pressed(id, now_ms);
             }
             KeyEvent::Released(id) => {
                 self.release_seen.insert(id.clone());
+                self.held.remove(id);
                 self.runtime.hotkey_released(id);
             }
         }
@@ -2568,11 +2580,27 @@ mod tests {
             one(&f, "S5", Some("talk-mumble")).severity,
             pam_checks::Severity::Ok
         );
+        assert!(
+            f.iter()
+                .all(|x| !(x.id == "S6" && x.subject.as_deref() == Some("talk-mumble"))),
+            "still held: its release is not late yet"
+        );
+
+        // Held for longer than any real press, with no release: now it is a finding.
+        d.held.insert(
+            "talk-mumble".into(),
+            std::time::Instant::now()
+                .checked_sub(HELD_GRACE + std::time::Duration::from_secs(1))
+                .expect("the clock has run for longer than that"),
+        );
+        let f = findings_of(&d, &["wireplumber", "mumble"]);
         assert_eq!(
             one(&f, "S6", Some("talk-mumble")).severity,
             pam_checks::Severity::Warn,
-            "pressed but never released"
+            "pressed and never released"
         );
+        d.held
+            .insert("talk-mumble".into(), std::time::Instant::now());
 
         d.hotkey(&KeyEvent::Released("talk-mumble".into()), 200);
         let f = findings_of(&d, &["wireplumber", "mumble"]);

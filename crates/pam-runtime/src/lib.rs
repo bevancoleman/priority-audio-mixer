@@ -111,6 +111,9 @@ pub struct Runtime<G: Graph> {
     findings: Vec<Finding>,
     last_notice: HashMap<String, u64>,
     streams: HashMap<StreamId, Managed>,
+    /// The gain last said in the log for each app that has audio playing, so the log names an
+    /// app that is playing, not every one in the config.
+    announced: HashMap<String, f32>,
     levels: HashMap<StreamId, f32>,
     detectors: HashMap<String, SpeechDetector>,
     faders: HashMap<String, Fader>,
@@ -168,6 +171,7 @@ impl<G: Graph> Runtime<G> {
             profile,
             tracker: VolumeTracker::new(),
             streams: HashMap::new(),
+            announced: HashMap::new(),
             levels: HashMap::new(),
             detectors: HashMap::new(),
             faders: HashMap::new(),
@@ -1026,20 +1030,27 @@ impl<G: Graph> Runtime<G> {
         let profile = self.profile.engine_profile();
         let (attack, release) = (self.profile.attack_ms, self.profile.release_ms);
         let mut writes = Vec::new();
+        let playing: HashSet<&str> = self.streams.values().map(|m| m.app.as_str()).collect();
         for app in &self.apps {
             let target = target_gain(app, &self.apps, &profile, triggers);
             let fader = self
                 .faders
                 .entry(app.id.clone())
                 .or_insert_with(|| Fader::new(1.0));
-            let before = fader.target();
             fader.set_target(now_ms, target, attack, release);
-            if (before - target).abs() > f32::EPSILON {
-                if target < 1.0 {
-                    tracing::info!("`{}` ducked to {:.0}%", app.id, target * 100.0);
-                } else {
-                    tracing::info!("`{}` released to full", app.id);
+            // Only an app with audio playing is worth a line: a game that is not running is
+            // ducked on paper only, and nothing is written for it.
+            if playing.contains(app.id.as_str()) {
+                let said = self.announced.insert(app.id.clone(), target).unwrap_or(1.0);
+                if (said - target).abs() > f32::EPSILON {
+                    if target < 1.0 {
+                        tracing::info!("`{}` ducked to {:.0}%", app.id, target * 100.0);
+                    } else {
+                        tracing::info!("`{}` released to full", app.id);
+                    }
                 }
+            } else {
+                self.announced.remove(&app.id);
             }
             writes.extend(self.tracker.apply_gain(&app.id, fader.value(now_ms)));
         }

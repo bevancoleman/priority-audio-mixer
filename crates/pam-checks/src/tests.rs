@@ -9,6 +9,7 @@ fn hotkey(id: &str, backend: Backend, hold: bool) -> HotkeyInput {
         backend,
         press_seen: true,
         release_seen: true,
+        held: false,
     }
 }
 
@@ -147,6 +148,14 @@ fn s6_a_hold_key_that_never_reports_a_release_is_a_warning() {
     let s6 = only(&f, "S6");
     assert_eq!(s6.severity, Severity::Warn);
     assert!(matches!(s6.fix, Some(Fix::Instructions(_))));
+
+    // Still held on the first press: the release is not late, so nothing is said yet.
+    i.hotkeys[0].held = true;
+    assert!(
+        find(&evaluate(&i), "S6").is_empty(),
+        "a key that is down has not had its release yet"
+    );
+    i.hotkeys[0].held = false;
 
     i.hotkeys[0].hold = false;
     assert!(
