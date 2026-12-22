@@ -156,11 +156,27 @@ mod tests {
         (script, dir)
     }
 
+    /// Run the stand-in player until it has visibly run. Another test forking while the script
+    /// was still open for writing hands the child that open file, and starting the script then
+    /// fails with "Text file busy". `run_player` only logs that, so try again.
+    fn play(script: &std::path::Path, samples: &[u8], volume: f32, name: &str) {
+        let args = script.with_file_name("args");
+        let _ = std::fs::remove_file(&args);
+        for _ in 0..40 {
+            run_player(script.to_str().unwrap(), samples, volume, name);
+            if args.exists() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("the stand-in player never ran");
+    }
+
     #[test]
     fn the_player_gets_the_samples_on_stdin_and_the_volume_and_names_on_its_command_line() {
         let (script, dir) = fake_player("run");
         let samples = tone(880.0);
-        run_player(script.to_str().unwrap(), &samples, 0.5, "microphone cue");
+        play(&script, &samples, 0.5, "microphone cue");
         let args = std::fs::read_to_string(dir.join("args")).unwrap();
         for want in [
             "--raw",
@@ -179,13 +195,13 @@ mod tests {
     #[test]
     fn the_volume_is_kept_between_silence_and_full() {
         let (script, dir) = fake_player("volume");
-        run_player(script.to_str().unwrap(), &[0, 0], 7.0, "x");
+        play(&script, &[0, 0], 7.0, "x");
         assert!(
             std::fs::read_to_string(dir.join("args"))
                 .unwrap()
                 .contains("--volume=65536")
         );
-        run_player(script.to_str().unwrap(), &[0, 0], -1.0, "x");
+        play(&script, &[0, 0], -1.0, "x");
         assert!(
             std::fs::read_to_string(dir.join("args"))
                 .unwrap()
