@@ -48,18 +48,20 @@ The percentages are of your own volume for that app, and are the defaults of the
 
 ## Install
 
-Each release publishes two Arch packages (the daemon with `pamctl`, and the window), a binary tarball and a source tarball, each with a SHA-256 checksum and a build provenance attestation. Get them from the [releases page](https://github.com/bevancoleman/priority-audio-mixer/releases):
+Each release publishes two Arch packages (the daemon with `pamctl`, and the window), a binary tarball and a source tarball. Every file has a build provenance attestation, and there are SHA-256 checksums too. Releases are on the [releases page](https://github.com/bevancoleman/priority-audio-mixer/releases). To install the newest on Arch or CachyOS:
 
 ```sh
-gh attestation verify priority-audio-mixer-*.pkg.tar.zst --repo bevancoleman/priority-audio-mixer
-sudo pacman -U priority-audio-mixer-*.pkg.tar.zst priority-audio-mixer-gui-*.pkg.tar.zst
+tag=$(gh release list -R bevancoleman/priority-audio-mixer --limit 1 --json tagName --jq '.[0].tagName')
+gh release download "$tag" -R bevancoleman/priority-audio-mixer -p '*.pkg.tar.zst'
+sudo pacman -U priority-audio-mixer-*.pkg.tar.zst
 systemctl --user enable --now pamd.service
 ```
 
-Then open **Priority Audio Mixer** from the application menu (or run `pam-gui`). The first time, it walks you through setup. An AUR package is planned (how it gets there: [docs/packaging.md](docs/packaging.md)).
+Then open **Priority Audio Mixer** from the application menu (or run `pam-gui`). The first time, it walks you through setup. **[Installing from a release](docs/install.md)** has how to verify the download, upgrade, uninstall and build the packages yourself, and what to do on other distributions. An AUR package is planned (how it gets there: [docs/packaging.md](docs/packaging.md)).
 
 ## Documentation
 
+- **[Installing from a release](docs/install.md):** download, verify, install, upgrade and uninstall the packages.
 - **[User guide](docs/guide.md):** a tour of the window, everyday use, profiles, tuning, the command line, and fixing problems.
 - **[Setting up Discord and Mumble](docs/chat-setup.md):** the settings in each app that make this work best, and the ones that get in the way.
 - [Design](docs/design.md): the rules, the architecture and the decisions behind them.

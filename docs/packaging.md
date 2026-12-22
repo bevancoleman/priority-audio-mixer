@@ -1,5 +1,7 @@
 # Packaging for Arch and CachyOS
 
+To install from a release without the AUR, see [install.md](install.md).
+
 The release workflow already builds both packages (`priority-audio-mixer`, the daemon and
 `pamctl`, and `priority-audio-mixer-gui`, the window) from the tagged source, attests them, and
 attaches them to the GitHub release with a `PKGBUILD` and `.SRCINFO`. This page is about getting
@@ -20,7 +22,8 @@ the release, or let the `aur` job do it.
    ```
 3. Check the package in a clean chroot before the first push (`devtools` provides `pkgctl`):
    ```sh
-   gh release download -p PKGBUILD -p .SRCINFO -p priority-audio-mixer.install -D /tmp/pam-aur
+   tag=$(gh release list --limit 1 --json tagName --jq '.[0].tagName')
+   gh release download "$tag" -p PKGBUILD -p .SRCINFO -p priority-audio-mixer.install -D /tmp/pam-aur
    cd /tmp/pam-aur && pkgctl build        # or: makepkg -si
    namcap PKGBUILD *.pkg.tar.zst           # from the `namcap` package
    ```
