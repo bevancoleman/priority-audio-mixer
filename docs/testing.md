@@ -301,7 +301,7 @@ What is left is code that only does something against a real machine:
 | `pamd/main.rs` | The event loop: signals, timers, the real graph, the bus name | The `--ignored` end-to-end test, extended to start the real binary, pause it over D-Bus, restart it and check it stays paused, and to check a shutdown signal restores volumes |
 | `pamctl` command handlers | Each one calls the daemon over D-Bus | A test that starts `pamd` on a private bus and runs the `pamctl` binary against it (`pause`, `resume`, `status`, `profile`, `hotkeys`, `check`) |
 | Hotkey backends (`portal.rs`, `evdev_backend.rs`) | The desktop portal and `/dev/input` | Not automatable in CI. The portal needs a Plasma session and a person pressing keys (T106, T108); evdev needs a virtual device (`uinput`), which is possible on a developer machine only |
-| `pam-gui` | A separate workspace with no coverage run, so its Rust (`worker.rs`, `backend.rs`, `tune.rs`, `launch.rs`, `instance.rs`) and its QML are unmeasured | Add `cargo llvm-cov` to the GUI's CI job; a worker test against a fake daemon on a private bus; the offscreen page gate already catches QML load errors |
+| `pam-gui` | Its Rust is tested (below), but it is a separate workspace, so it is not in the coverage run. `backend.rs` (the Qt properties), `launch.rs` and `instance.rs` have little | Add `cargo llvm-cov` to the GUI's CI job. QML pages are covered by `tests/qml` (a PR) and the offscreen page gate |
 | Tray, raising the window, warning sound on speakers | Needs a real desktop and ears | T110–T113, T116, T121, T123 above |
 | `pamd/detect.rs` live tests | Need `gamemoderun` and `gamescope` | Already written and `--ignored`; run them by hand before a release |
 
@@ -309,3 +309,23 @@ Already covered end to end: every D-Bus method on a private bus (`pamd/src/dbus.
 whole config-editing surface, the saved pause state surviving a restart, the warning tone
 reaching a player process (a stand-in `paplay`), and random event sequences against the fake
 graph (`pam-runtime/src/proptests.rs`).
+
+## The GUI's worker against a stand-in daemon
+
+`crates/pam-gui/src/worker.rs` is the thread that polls the daemon, listens for signals and runs
+what the window asks. Its tests start a private `dbus-daemon`, put a stand-in for the daemon on it
+(it answers every call the worker makes and writes down what it was asked), and run the real
+worker session against it. They check:
+
+- the state and the findings are polled and handed to the window
+- each of the 20 commands reaches the daemon with its arguments, in order
+- a new or copied profile is switched to using the id the daemon made up
+- a refusal reaches the window in the daemon's own words, without the D-Bus error name
+- `Levels` and `MicLevel` signals are shown (sorted, clamped to 0 to 1000 thousandths), and a
+  microphone level that goes quiet means "no reading"
+- the log: backlog first, then only lines newer than what is held
+- the session ends cleanly when the window closes, and fails with a reason when the daemon goes
+
+The worker tells the window what to show through a small `View` trait, so a test records the
+changes instead of drawing them. The real implementation sets the Qt properties. The tests skip
+themselves where `dbus-daemon` is not installed.
