@@ -3,7 +3,7 @@
 //!
 //! `KRunner` talks to D-Bus runners over `org.kde.krunner1`. The daemon already owns a bus name, so
 //! it serves that interface on a second object and `packaging/desktop/` installs the one small
-//! file that tells `KRunner` where to find it. What matches is decided by [`matches`], which knows
+//! file that tells `KRunner` where to find it. What matches is decided by [`fn@matches`], which knows
 //! nothing about D-Bus.
 
 use std::collections::HashMap;
@@ -110,7 +110,7 @@ pub enum Choice {
     Profile(String),
 }
 
-/// Read back a match id from [`matches`].
+/// Read back a match id from [`fn@matches`].
 #[must_use]
 pub fn choice(id: &str) -> Option<Choice> {
     match id {
