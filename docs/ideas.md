@@ -112,6 +112,19 @@ It needs the virtual sinks above, so it carries the same costs: an app that pick
 
 My order would be: event-driven graph first, then native samples when a better speech detector is wanted, then virtual sinks, with the graph-side gain stage on top, if the "app volume gets disturbed" problems turn out to matter in real use.
 
+## Watching: Discord's Rust client
+
+Discord announced on 4 November 2026 that it is rebuilding its clients on a shared Rust core, with the desktop interface on GPUI (Zed's UI framework) instead of Electron ("Phoenix"). Early access began in December for Nitro subscribers, Linux included. No date is given for a general release, and it is unclear whether Electron keeps shipping alongside it. The press coverage says nothing about the audio stack, stream or process names, local RPC, or Wayland shortcuts, so none of this is verified against the app.
+
+Where it could break this app, most serious first:
+
+1. **Microphone mute.** `capture-mute` works on Discord's capture stream. If the new client opens its microphone differently, muting Discord while you talk to Mumble could stop working. This is the one that matters during a call.
+2. **Stream matching.** The Discord rule is `binary = "discord|vesktop"` plus the stream name `webrtc voiceengine`, both checked against the current client. A new audio engine could use other names, and Discord would then appear under "Other apps playing sound" and not be ducked. The fix is adding the new names to the rule.
+3. **Speaking detection** is by level, so it keeps working once the stream is matched.
+4. Discord's own push-to-talk bugs reported in early access are Discord's, and do not affect us unless a Discord key is what you talk with.
+
+When someone has the new client: run `pamctl apps`, look at the "Other apps playing sound" row while a call is going, check that the microphone mute works (`docs/testing.md`), then update the match rule and `docs/chat-setup.md`.
+
 ## Also parked
 
 - Separate virtual devices per role (a non-goal for now).
