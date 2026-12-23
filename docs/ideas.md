@@ -67,6 +67,32 @@ Windows is a non-goal today (see [the design](design.md#non-goals)). This is wha
 
 **First step if it is ever started:** a throwaway WASAPI spike that lists sessions, sets a per-app volume and mutes a capture session. That settles whether the core idea works before the IPC and hotkeys are touched. Keep it under `spikes/` like the others.
 
+## Using voice detection to make ducking dependable and easy to set up
+
+Today every chat needs its speech levels tuned by hand (`speech_start`, `speech_keep`, `pamctl tune`), and they go stale whenever someone changes a volume slider in the chat. A voice detector that works on the sound itself (see the options above) could remove most of that.
+
+- **Nothing to tune.** A voice probability does not depend on how loud the chat is. Thresholds on the probability would be the same for every chat, and turning a friend up in Discord would no longer break ducking.
+- **Adaptive levels, if the level detector stays.** Track each chat's noise floor and set the start level a margin above it, so it follows the volume sliders.
+- **Detection health checks.** A chat that is "speaking" for minutes on end (the threshold is too low and everything is ducked all the time), or that carries sound but never triggers (too high), is a setup problem the app can see. Report it as a setup check with a fix, the way S6 and S16 do, instead of leaving the user to wonder why ducking feels wrong.
+- **A "test my setup" step** in the wizard: ask for a few words, confirm each chat's incoming stream is matched and heard, and that muting its microphone works.
+
+Most of this needs the native PipeWire taps described below. The health checks need only the existing levels, so they could come first.
+
+## Upgrading chats that have weak noise handling
+
+The idea is to clean the microphone before the chat app sees it, so keyboard clicks and breathing never reach Mumble or anyone else, whatever the app does. Two facts change the picture:
+
+- **Mumble already has RNNoise.** The installed Mumble 1.5.939 offers "RNNoise" (and "Speex and RNNoise together") as its noise suppression. Before building anything, check its settings: if the complaint is clicks and breath getting through, RNNoise plus a signal-to-noise voice-activity mode is the first thing to try.
+- **The pieces exist and are packaged.** `noise-suppression-for-voice` (an RNNoise plugin for PipeWire's filter chain) and EasyEffects (gate, denoise, equaliser) are both in the Arch repositories.
+
+Options, cheapest first:
+
+1. **Recognise and document it.** A setup check that notices a denoised microphone source (a filter-chain, EasyEffects or NoiseTorch source) and tells the user which chats are still pointed at the raw microphone. A recipe in `docs/chat-setup.md` for a filter-chain snippet. No audio in `pamd` at all, and a crash of the daemon cannot take the microphone away.
+2. **Generate the filter-chain for them.** One button writes a PipeWire configuration snippet that makes a "Clean microphone" source (RNNoise, optionally gated on its voice probability so breaths between words are silenced). The user picks that source in each chat once. It runs inside PipeWire, not in `pamd`.
+3. **Do it inside `pamd`.** A virtual source made by the daemon, with `nnnoiseless` in the middle. It would let the same voice probability drive ducking and gate the microphone together. But a daemon-owned source disappears when the daemon dies, and an app whose input vanishes can end up silent. That breaks the promise that killing anything leaves nothing broken, and it makes the mixer a noise-suppression product, which `design.md` lists as a non-goal.
+
+My view: option 1 is worth doing, 2 if users ask, and 3 only if the failure case can be made safe. Option 1 and the Mumble settings check cost almost nothing.
+
 ## Better integration
 
 Ideas for fitting into the desktop and the apps around it. The ones marked **wanted** are the ones the maintainer would like first.
