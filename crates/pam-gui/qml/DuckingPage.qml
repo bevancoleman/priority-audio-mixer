@@ -146,6 +146,14 @@ Kirigami.ScrollablePage {
                 }
                 QQC2.Label { text: Math.round(cueVolume.value * 100) + "%" }
             }
+            QQC2.CheckBox {
+                id: osdBox
+                Kirigami.FormData.label: "On-screen message:"
+                text: "Also show the chat's name on screen (Plasma)"
+                enabled: page.cues !== null && page.cues.enabled
+                onToggled: page.backend.setCues("osd", checked ? "true" : "false")
+                Binding on checked { value: page.cues ? page.cues.osd : true; when: !osdBox.pressed }
+            }
             QQC2.SpinBox {
                 id: attackBox
                 Kirigami.FormData.label: "Lower over:"

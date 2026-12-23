@@ -510,6 +510,7 @@ impl<G: Graph> Runtime<G> {
             cues: Cues {
                 enabled: self.config.cues.enabled,
                 volume: self.config.cues.volume,
+                osd: self.config.cues.osd,
             },
             ducking: Ducking {
                 chat: self.profile.duck.chat,

@@ -127,6 +127,13 @@ The setup check tells you if this is needed. It is covered in more detail in [Se
 - **Show the activity log.** Adds a **Log** page that lists what the daemon detects and decides: who started speaking, what was ducked. It is the first place to look when something does not behave as you expect.
 - **Ignored programs.** The programs you hid from the Now page, with a button to list them again.
 
+### From the launcher and the search box
+
+On Plasma you do not need the window for the everyday switches.
+
+- **Right-click the launcher entry** (the application menu, the task manager or a pinned icon) for **Pause the mixer**, **Resume the mixer**, **Switch to Casual** and **Switch to Command and control**. They run `pamctl`. The last two are for the profiles the app ships with: if you have renamed or deleted one, its entry does nothing.
+- **Search** (Alt+Space, or whatever opens KRunner) and type `pause`, `resume`, or the name of a profile (`casual`, or `profile casual`). The answers are *Pause the mixer*, *Resume the mixer* and *Switch to ...* for each profile other than the one in use. Searching lists your own profiles, not only the two that ship. It needs the daemon running, and the search box only ever offers what makes sense now: *Resume* while paused, *Pause* while running.
+
 ### The tray icon
 
 Left click shows or hides the window. Right click gives a menu with **Show the window**, **Pause the mixer**, one entry per profile (the active one ticked), **Stop the background service** (or **Start**, while it is stopped) and **Quit**. Quit closes the window only. `pamd` carries on. Launching the app a second time raises the window that is already open instead of opening another.
@@ -152,6 +159,8 @@ Left click shows or hides the window. Right click gives a menu with **Show the w
 ### Knowing where your microphone is
 
 When the microphone moves to another chat, a short **beep** can say so, without you looking. Its pitch says which chat: highest for the first in the priority list, lower for the next. Turn it on, and set its volume, on the Ducking page. The volume cannot be zero. Switch the beep off instead.
+
+On Plasma the same moment can also show a message on the screen, in the box Plasma uses for the volume: *Microphone: Mumble*. It needs no window and shows over a game. It follows the beep (turn the beep off and the message goes too), and has its own tick box on the Ducking page, **On-screen message**, in case you want the beep alone.
 
 If you hold a key to talk to a chat that is not running, or is open but not in a voice channel, nobody can hear you. Rather than let a different chat quietly take the microphone, the app mutes all of them and tells you. If it then hears you speaking, a low falling warning tone plays, which is a different sound from the beep.
 

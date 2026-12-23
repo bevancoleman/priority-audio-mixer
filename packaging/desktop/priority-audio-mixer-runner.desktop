@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Service
+Name=Priority Audio Mixer
+Comment=Pause the mixer, resume it, or switch profile from the search box
+Icon=priority-audio-mixer
+X-KDE-ServiceTypes=Plasma/Runner
+X-Plasma-API=DBus
+X-Plasma-DBusRunner-Service=io.github.bevancoleman.PriorityAudioMixer1
+X-Plasma-DBusRunner-Path=/runner

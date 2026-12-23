@@ -484,6 +484,7 @@ pub async fn serve(
     tx: UnboundedSender<Request>,
 ) -> Result<(zbus::Connection, Publisher), ServeError> {
     let summary = Arc::new(Mutex::new(Summary::default()));
+    let runner = crate::runner::Runner { tx: tx.clone() };
     let control = Control {
         tx,
         summary: Arc::clone(&summary),
@@ -499,6 +500,7 @@ pub async fn serve(
         .replace_existing_names(false)
         .name(NAME)
         .serve_at(PATH, control)
+        .serve_at(crate::runner::PATH, runner)
         .build()
         .await
         .map_err(unavailable)?;
@@ -529,6 +531,16 @@ mod tests {
 
     use super::*;
     use crate::{daemon::Daemon, files};
+
+    /// What `Match` returns.
+    type Found = Vec<(
+        String,
+        String,
+        String,
+        i32,
+        f64,
+        std::collections::HashMap<String, zbus::OwnedVariant>,
+    )>;
 
     /// A private session bus that dies with the test, so nothing touches the user's own bus.
     struct PrivateBus {
@@ -955,5 +967,63 @@ mod tests {
             .call::<_, _, ()>("WatchLevels", &(false,))
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn krunner_can_search_and_run_pause_and_profile_switches() {
+        let Some(bus) = PrivateBus::start() else {
+            eprintln!("skipped: dbus-daemon is not installed");
+            return;
+        };
+        let config = files::parse_config(pam_config::DEFAULT_TOML).unwrap();
+        let mut daemon = Daemon::new(FakeGraph::new(), config, None);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_server, publisher) = serve(bus.builder(), tx).await.expect("the name is free");
+        tokio::spawn(async move {
+            while let Some(request) = rx.recv().await {
+                daemon.request(request, 0);
+                publisher.publish(Summary::from(&daemon.status(0))).await;
+            }
+        });
+        let client = bus.builder().build().await.unwrap();
+        let runner = Proxy::new(&client, NAME, crate::runner::PATH, "org.kde.krunner1")
+            .await
+            .unwrap();
+
+        let found: Found = runner.call("Match", &("pause",)).await.unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, "pause");
+        assert_eq!(found[0].1, "Pause the mixer");
+        let none: Found = runner.call("Match", &("firefox",)).await.unwrap();
+        assert_eq!(none.len(), 0);
+
+        let () = runner.call("Run", &("pause", "")).await.unwrap();
+        let control = Proxy::new(&client, NAME, PATH, pam_runtime::ipc::INTERFACE)
+            .await
+            .unwrap();
+        let state: String = control.call("GetState", &()).await.unwrap();
+        let state: pam_runtime::Status = serde_json::from_str(&state).unwrap();
+        assert!(state.paused, "Run pause paused the mixer");
+        let found: Found = runner.call("Match", &("resume",)).await.unwrap();
+        assert_eq!(found[0].0, "resume");
+
+        let () = runner.call("Run", &("resume", "")).await.unwrap();
+        let () = runner.call("Run", &("profile:casual", "")).await.unwrap();
+        let state: String = control.call("GetState", &()).await.unwrap();
+        let state: pam_runtime::Status = serde_json::from_str(&state).unwrap();
+        assert!(!state.paused);
+        assert_eq!(state.profile, "casual");
+        assert!(
+            runner
+                .call::<_, _, ()>("Run", &("profile:nope", ""))
+                .await
+                .is_err()
+        );
+        assert!(
+            runner
+                .call::<_, _, ()>("Run", &("bogus", ""))
+                .await
+                .is_err()
+        );
     }
 }
