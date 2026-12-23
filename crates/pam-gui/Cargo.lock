@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "pam-config"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "pam-engine",
  "regex",
@@ -514,14 +514,14 @@ dependencies = [
 
 [[package]]
 name = "pam-engine"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "pam-graph"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "pam-engine",
  "thiserror 2.0.21",
@@ -529,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "pam-gui"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "pam-runtime"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "pam-config",
  "pam-engine",
