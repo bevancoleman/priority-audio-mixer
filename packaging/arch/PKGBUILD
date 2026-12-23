@@ -50,6 +50,7 @@ package_priority-audio-mixer() {
 	install -Dm755 target/release/pamd -t "$pkgdir/usr/bin/"
 	install -Dm755 target/release/pamctl -t "$pkgdir/usr/bin/"
 	install -Dm644 packaging/systemd/pamd.service -t "$pkgdir/usr/lib/systemd/user/"
+	install -Dm644 packaging/desktop/priority-audio-mixer-runner.desktop -t "$pkgdir/usr/share/krunner/dbusplugins/"
 	install -Dm644 LICENSE-MIT LICENSE-APACHE -t "$pkgdir/usr/share/licenses/$pkgname/"
 	install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
 }

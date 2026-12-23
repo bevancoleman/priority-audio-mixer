@@ -51,6 +51,18 @@ PageTestCase {
         verify(!sliders()[3].enabled, "no volume to set while the beep is off")
     }
 
+    function test_the_on_screen_message_checkbox_saves_and_needs_the_beep() {
+        open(Fixtures.status())
+        const box = Tree.findButton(page, "Also show the chat's name on screen (Plasma)")
+        verify(box.checked, "on by default")
+        mouseClick(box)
+        compare(backend.called("setCues"), [["setCues", "osd", "false"]])
+
+        open(Fixtures.status({ cues: { enabled: false, volume: 0.3, osd: true } }))
+        verify(!Tree.findButton(page, "Also show the chat's name on screen (Plasma)").enabled,
+               "it follows the beep, which is what the daemon does")
+    }
+
     function test_with_no_daemon_the_sliders_are_off() {
         open(null, { connected: false })
         verify(Tree.findText(page, "is not running, so these cannot be changed"))

@@ -71,6 +71,8 @@ pub struct Daemon<G: Graph> {
     last_target: Option<String>,
     /// The cue to play: the chat's place in the priority list.
     cue_due: Option<usize>,
+    /// The message for the on-screen display: who has the microphone now.
+    osd_due: Option<String>,
     log_sent: u64,
     log: crate::logbuf::LogBuffer,
     registration: Registration,
@@ -142,6 +144,7 @@ impl<G: Graph> Daemon<G> {
             microphone: None,
             last_target: None,
             cue_due: None,
+            osd_due: None,
             log_sent: 0,
             log: crate::logbuf::LogBuffer::default(),
             registration: Registration::default(),
@@ -706,7 +709,21 @@ impl<G: Graph> Daemon<G> {
         let first = self.last_target.replace(target.clone()).is_none();
         if !first && self.config.cues.enabled {
             self.cue_due = self.runtime.priority_rank(&target);
+            if self.config.cues.osd {
+                let label = self
+                    .config
+                    .apps
+                    .iter()
+                    .find(|a| a.id == target)
+                    .map_or(target.as_str(), |a| a.label.as_str());
+                self.osd_due = Some(format!("Microphone: {label}"));
+            }
         }
+    }
+
+    /// The text for Plasma's on-screen display, if the microphone's target just changed.
+    pub const fn take_osd(&mut self) -> Option<String> {
+        self.osd_due.take()
     }
 
     /// The cue to play now, if the microphone's target just changed: its place in the priority
@@ -1383,6 +1400,43 @@ mod tests {
         d.hotkey(&KeyEvent::Released("talk-mumble".into()), 300);
         d.step(350);
         assert_eq!(d.take_cue(), Some((discord, 0.3)), "back to the default");
+    }
+
+    #[test]
+    fn the_on_screen_message_names_the_chat_the_microphone_moves_to() {
+        let mut d = Daemon::new(FakeGraph::new(), config(), None);
+        d.step(50);
+        assert_eq!(d.take_osd(), None, "starting up is not a change");
+
+        d.hotkey(&KeyEvent::Pressed("talk-mumble".into()), 100);
+        d.step(150);
+        assert_eq!(d.take_osd().as_deref(), Some("Microphone: Mumble"));
+        assert_eq!(d.take_osd(), None, "once");
+
+        d.hotkey(&KeyEvent::Released("talk-mumble".into()), 300);
+        d.step(350);
+        assert_eq!(
+            d.take_osd().as_deref(),
+            Some("Microphone: Discord"),
+            "back to the default"
+        );
+    }
+
+    #[test]
+    fn no_on_screen_message_when_it_or_the_cues_are_turned_off() {
+        let run = |cues: bool, osd: bool| {
+            let mut cfg = config();
+            cfg.cues.enabled = cues;
+            cfg.cues.osd = osd;
+            let mut d = Daemon::new(FakeGraph::new(), cfg, None);
+            d.step(50);
+            d.hotkey(&KeyEvent::Pressed("talk-mumble".into()), 100);
+            d.step(150);
+            d.take_osd()
+        };
+        assert!(run(true, true).is_some());
+        assert_eq!(run(true, false), None, "osd off");
+        assert_eq!(run(false, true), None, "cues off");
     }
 
     #[test]

@@ -9,3 +9,26 @@ Terminal=false
 Categories=AudioVideo;Audio;Mixer;Qt;KDE;
 Keywords=audio;ducking;discord;mumble;voice;volume;pipewire;
 StartupNotify=false
+Actions=Pause;Resume;Casual;Ops;
+
+[Desktop Action Pause]
+Name=Pause the mixer
+Icon=media-playback-pause
+Exec=pamctl pause
+
+[Desktop Action Resume]
+Name=Resume the mixer
+Icon=media-playback-start
+Exec=pamctl resume
+
+# These two switch to the profiles the app ships with. If you have renamed or deleted one, its
+# action does nothing; the search box (Alt+Space) lists whatever profiles you have.
+[Desktop Action Casual]
+Name=Switch to Casual
+Icon=preferences-system-sound
+Exec=pamctl profile casual
+
+[Desktop Action Ops]
+Name=Switch to Command and control
+Icon=preferences-system-sound
+Exec=pamctl profile ops

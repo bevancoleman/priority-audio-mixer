@@ -333,7 +333,7 @@ pub fn delete_hotkey(text: &str, id: &str) -> Result<String, EditError> {
 /// a valid config.
 pub fn set_cues(text: &str, key: &str, new: &str) -> Result<String, EditError> {
     let item = match key {
-        "enabled" => new.parse::<bool>().ok().map(value),
+        "enabled" | "osd" => new.parse::<bool>().ok().map(value),
         "volume" => new.parse::<f64>().ok().filter(|v| v.is_finite()).map(value),
         _ => return Err(EditError::UnknownKey(key.to_owned())),
     };
@@ -1226,10 +1226,16 @@ mod tests {
             assert!(out.contains(line), "lost: {line}");
         }
         // A file with no [cues] gets one.
-        let bare = DEFAULT_TOML.replace("[cues]\nenabled = true\nvolume = 0.3\n", "");
+        let bare = DEFAULT_TOML.replace("[cues]\nenabled = true\nvolume = 0.3\nosd = true\n", "");
         assert!(!bare.contains("[cues]"));
         let c = Config::from_toml(&set_cues(&bare, "enabled", "false").unwrap()).unwrap();
         assert!(!c.cues.enabled);
+        let c = Config::from_toml(&set_cues(DEFAULT_TOML, "osd", "false").unwrap()).unwrap();
+        assert!(!c.cues.osd && c.cues.enabled, "the message alone");
+        assert!(matches!(
+            set_cues(DEFAULT_TOML, "osd", "maybe"),
+            Err(EditError::BadValue { .. })
+        ));
         assert!(matches!(
             set_cues(DEFAULT_TOML, "volume", "0"),
             Err(EditError::Invalid(_))

@@ -119,6 +119,9 @@ pub struct Cues {
     pub enabled: bool,
     /// How loud, above 0 and at most 1.
     pub volume: f32,
+    /// Whether the chat's name is also shown on the Plasma on-screen display.
+    #[serde(default)]
+    pub osd: bool,
 }
 
 impl Default for Cues {
@@ -126,6 +129,7 @@ impl Default for Cues {
         Self {
             enabled: true,
             volume: 0.3,
+            osd: true,
         }
     }
 }

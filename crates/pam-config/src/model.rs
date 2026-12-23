@@ -285,6 +285,9 @@ pub struct CuesConfig {
     /// How loud, from just above 0 to 1.
     #[serde(default = "default_cue_volume")]
     pub volume: f32,
+    /// Also show the chat's name on the Plasma on-screen display when the microphone moves.
+    #[serde(default = "default_cues_enabled")]
+    pub osd: bool,
 }
 
 impl Default for CuesConfig {
@@ -292,6 +295,7 @@ impl Default for CuesConfig {
         Self {
             enabled: default_cues_enabled(),
             volume: default_cue_volume(),
+            osd: default_cues_enabled(),
         }
     }
 }

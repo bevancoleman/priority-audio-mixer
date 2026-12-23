@@ -248,6 +248,10 @@ watch for the daemon's own mistakes, and the daemon already logs those.
 | T125 | Press **Start**. | No prompt. Within a few seconds the text says it is running and the Now page fills in. |
 | T126 | With the daemon stopped, use the tray item **Start the background service**, then **Stop the background service**. | Each does the same as the buttons, and the item's text follows the state. |
 | T127 | Put a typo in the config (as in T40), then press **Start**. | After about four seconds the Settings page (and the Now page's banner, if you used **Start it** there) says the daemon started and then stopped with status 1, that the config probably has a mistake, and the `journalctl` command to read. It does not keep retrying. Fix the file and press **Start** again. |
+| T128 | Hold a talk key (say F9 to Mumble), then let go. | A box like Plasma's volume box shows "Microphone: Mumble", then "Microphone: <your default chat>" on release, together with the beep. Nothing is shown when you start the daemon. |
+| T129 | Ducking page: untick **On-screen message**. Repeat T128. | The beep still plays and no message shows. Untick the beep: the message tick box greys out and nothing shows. |
+| T130 | Right-click the launcher entry in the application menu (or the pinned icon). | The menu lists Pause the mixer, Resume the mixer, Switch to Casual and Switch to Command and control. Choosing one does it (check with `pamctl status`). |
+| T131 | Press Alt+Space and type `pause`, then Enter. Type `resume`. Type `casual`. | KRunner offers *Pause the mixer* first and runs it. While paused it offers *Resume*. `casual` offers *Switch to Casual* (the profile in use is not listed). If KRunner shows nothing, log out and in once: it reads new runner files at login. |
 | T34 | Type, then speak, adjusting `speech_start` and `speech_min_ms` with `pamctl set` until typing is ignored and your voice is not. | Each change takes effect on the next sound. Keep `pamctl levels` open in a second terminal and the markers move as you `set`. |
 
 Settings: `speech_start`, `speech_keep`, `speech_min_ms`, `attack_ms`, `hold_ms`, `release_ms`,

@@ -6,6 +6,8 @@ mod dbus;
 mod detect;
 mod files;
 mod logbuf;
+mod osd;
+mod runner;
 mod system;
 mod watch;
 
@@ -208,6 +210,9 @@ struct Channels {
 fn play_cues<G: Graph>(daemon: &mut Daemon<G>) {
     if let Some((rank, volume)) = daemon.take_cue() {
         cue::play(rank, volume);
+    }
+    if let Some(text) = daemon.take_osd() {
+        osd::show(&text);
     }
     if let Some(volume) = daemon.take_warning() {
         cue::warn(volume);

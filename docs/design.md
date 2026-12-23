@@ -140,6 +140,7 @@ action = { kind = "profile", profile = "casual" }
 [cues]
 enabled = true
 volume = 0.3                        # above 0, at most 1
+osd = true                          # also show the chat name on Plasma's on-screen display
 ```
 
 ## Behavior
@@ -625,6 +626,8 @@ A check result must never block the engine. The engine keeps working unless a fi
 ## Daemon D-Bus interface
 
 Bus name `io.github.bevancoleman.PriorityAudioMixer1` on the session bus. Object path `/io/github/bevancoleman/PriorityAudioMixer1`. Interface `io.github.bevancoleman.PriorityAudioMixer1.Control`. Property types use D-Bus signatures; complex values travel as `a{sv}` or JSON strings so the interface can grow without a version break. All writes take effect live and persist to config.
+
+A second object, `/runner`, implements `org.kde.krunner1` (`Match`, `Actions`, `Run`) so Plasma's search can pause, resume and switch profile. `packaging/desktop/priority-audio-mixer-runner.desktop` tells KRunner where it is. The on-screen message is not on the interface: the daemon calls `org.kde.osdService.showText` on `org.kde.plasmashell` itself when the microphone's target changes, on a throwaway thread, so a missing Plasma costs nothing.
 
 ### Methods
 
