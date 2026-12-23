@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.5](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.4...v0.1.5) (2026-12-23)
+
+
+### Features
+
+* **gui:** a visible Leave alone button on game and media cards ([#115](https://github.com/bevancoleman/priority-audio-mixer/issues/115)) ([0b95b72](https://github.com/bevancoleman/priority-audio-mixer/commit/0b95b720fb1099b1edbc08fe4663c7e9b273d0b6))
+* Plasma integration (on-screen message, launcher actions, KRunner) ([#118](https://github.com/bevancoleman/priority-audio-mixer/issues/118)) ([7498dd6](https://github.com/bevancoleman/priority-audio-mixer/commit/7498dd68dc96a543607167199a11bb6bbde4c701))
+
 ## [0.1.4](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.3...v0.1.4) (2026-12-22)
 
 
