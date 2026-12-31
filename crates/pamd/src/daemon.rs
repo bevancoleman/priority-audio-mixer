@@ -749,9 +749,15 @@ impl<G: Graph> Daemon<G> {
         }
         // An app's stream may name no icon (a Proton game), so remember the one its program
         // has. Kept after the program closes, so its card does not lose it.
+        // It wins over the launcher found above, which is only a match by name.
         for (app, props) in self.runtime.app_streams() {
+            let unsaved = self
+                .config
+                .apps
+                .iter()
+                .any(|a| a.id == app && a.icon.is_none());
             if props.icon.is_none()
-                && !self.app_icons.contains_key(&app)
+                && unsaved
                 && let Some(icon) = crate::detect::detect(
                     proc,
                     &crate::detect::Program {
@@ -763,23 +769,17 @@ impl<G: Graph> Daemon<G> {
                     &self.sources,
                 )
                 .and_then(|d| d.icon)
+                && self.app_icons.get(&app) != Some(&icon)
             {
                 // An app added before its icon was kept gets it saved now, once, so it still
                 // has it when closed and after a restart.
-                let unsaved = self
-                    .config
-                    .apps
-                    .iter()
-                    .any(|a| a.id == app && a.icon.is_none());
-                if unsaved {
-                    let saved = self.edit_config(now_ms, |text| {
-                        Ok(pam_config::edit::set_app_icon(text, &app, &icon)?
-                            .unwrap_or_else(|| text.to_owned()))
-                    });
-                    match saved {
-                        Ok(()) => tracing::info!("kept the icon `{icon}` with app `{app}`"),
-                        Err(e) => tracing::warn!("could not keep the icon for `{app}`: {e}"),
-                    }
+                let saved = self.edit_config(now_ms, |text| {
+                    Ok(pam_config::edit::set_app_icon(text, &app, &icon)?
+                        .unwrap_or_else(|| text.to_owned()))
+                });
+                match saved {
+                    Ok(()) => tracing::info!("kept the icon `{icon}` with app `{app}`"),
+                    Err(e) => tracing::warn!("could not keep the icon for `{app}`: {e}"),
                 }
                 self.app_icons.insert(app, icon);
             }
@@ -1075,6 +1075,17 @@ impl<G: Graph> Daemon<G> {
                 }
                 let _ = reply.send(result);
             }
+            Request::SetVolume(app, volume, reply) => {
+                #[allow(clippy::cast_possible_truncation)] // a share between 0 and 1
+                let result = if !(0.0..=1.0).contains(&volume) {
+                    Err(format!("a volume is from 0 to 1, not {volume}"))
+                } else if self.runtime.set_volume(&app, volume as f32, now_ms) {
+                    Ok(())
+                } else {
+                    Err(format!("`{app}` is not playing anything"))
+                };
+                let _ = reply.send(result);
+            }
             Request::SetDefaultTarget(profile, chat, reply) => {
                 let result = self.edit_config(now_ms, |text| {
                     pam_config::edit::set_default_target(text, &profile, &chat)
@@ -1106,6 +1117,7 @@ impl<G: Graph> Daemon<G> {
             | Request::Ignore(..)
             | Request::SetCues(..)
             | Request::SetDefaultTarget(..)
+            | Request::SetVolume(..)
             | Request::LeaveAlone(..)
             | Request::AddApp(..)
             | Request::EditApp(..)
@@ -2089,6 +2101,13 @@ mod tests {
         .unwrap();
         let text = || std::fs::read_to_string(&file).unwrap();
         assert!(!text().contains("steam_icon"), "nothing knew it yet");
+
+        // A launcher with the game's name, and not whatever this machine has installed.
+        d.sources.launchers = vec![crate::detect::Launcher {
+            name: "subnautica 2".into(),
+            icon: "from-a-launcher".into(),
+            ..crate::detect::Launcher::default()
+        }];
 
         // The next look at its process finds the icon and keeps it, once.
         d.step(100);

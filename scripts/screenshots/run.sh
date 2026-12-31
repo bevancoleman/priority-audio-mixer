@@ -56,6 +56,12 @@ pids=()
 sink="$(pactl load-module module-null-sink sink_name=pam_demo sink_properties=device.description=Demo)"
 mic="$(pactl load-module module-remap-source master=pam_demo.monitor source_name=pam_demo_mic)"
 cleanup() {
+    # The daemon first, so that it puts the volumes back while the stand-ins are still there.
+    # The system remembers the volume a stream had when it closed.
+    if [ -n "${pamd_pid:-}" ]; then
+        kill "$pamd_pid" 2>/dev/null || true
+        wait "$pamd_pid" 2>/dev/null || true
+    fi
     for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
     pactl unload-module "$mic" 2>/dev/null || true
     pactl unload-module "$sink" 2>/dev/null || true
@@ -92,9 +98,21 @@ daemon "$here/demo.toml"
 shoot settings settings 1092x480
 kill "$pamd_pid"; sleep 1
 
-# Everything else, with a real Mumble or Discord (if running) kept out of the "other apps" list.
-# Programs are listed by their lowercase name, and Discord's voice stream is "webrtc voiceengine".
-sed 's/^ignored = \[\]/ignored = ["mumble", "discord", "webrtc voiceengine", "speech-dispatcher", "text-to-speech (speech-dispatcher)"]/' "$here/demo.toml" >"$work/demo.toml"
+# Everything else. Whatever is already playing on this machine, and a real Mumble or Discord, is
+# kept out of the "other apps" list. A program is listed by its Flatpak id, else its binary, else
+# its name, in lowercase. Discord's voice stream is "webrtc voiceengine".
+ignored="$(pactl --format=json list sink-inputs | python3 -I -c '
+import json, sys
+keys = {"mumble", "discord", "webrtc voiceengine", "speech-dispatcher", "text-to-speech (speech-dispatcher)"}
+for i in json.load(sys.stdin):
+    p = i["properties"]
+    for name in ("pipewire.access.portal.app_id", "application.process.binary", "application.name"):
+        if p.get(name):
+            keys.add(p[name].lower())
+print(json.dumps(sorted(keys)))
+')"
+python3 -I -c 'import sys; sys.stdout.write(sys.stdin.read().replace("ignored = []", "ignored = " + sys.argv[1]))' \
+    "$ignored" <"$here/demo.toml" >"$work/demo.toml"
 daemon "$work/demo.toml"
 
 play music 0.25 music
@@ -104,7 +122,15 @@ quiet_mumble=$!
 play speech 0 discord
 record mumble
 record discord
-sleep 3
+sleep 1
+# Start every stand-in at 100%, whatever volume the system remembers for it.
+pactl --format=json list sink-inputs | python3 -I -c '
+import json, sys
+for i in json.load(sys.stdin):
+    if i["properties"].get("application.name", "").startswith("pam-demo-"):
+        print(i["index"])
+' | while read -r index; do pactl set-sink-input-volume "$index" 100%; done
+sleep 2
 
 shoot now-quiet now 1092x1080
 shoot hotkeys hotkeys 1092x560

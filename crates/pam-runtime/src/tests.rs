@@ -185,6 +185,43 @@ fn only_apps_with_audio_playing_are_announced_as_ducked() {
 }
 
 #[test]
+fn status_gives_the_volume_an_app_is_at_not_only_the_ducking_share() {
+    let mut r = Rig::new();
+    r.play("mygame", 0.6);
+    let mumble = r.play("mumble", 1.0);
+    r.run(100);
+    let volume = |r: &mut Rig, id: &str| {
+        let status = r.rt.status(r.now);
+        status.apps.iter().find(|a| a.id == id).unwrap().volume
+    };
+    assert!(near(volume(&mut r, "game").unwrap(), 0.6));
+    assert_eq!(volume(&mut r, "music"), None, "no stream, no volume");
+
+    r.rt.graph().level(mumble, 0.5);
+    r.run(600);
+    // Ducked to 30% of its own 60%.
+    assert!(near(volume(&mut r, "game").unwrap(), 0.18));
+}
+
+#[test]
+fn a_volume_set_while_ducked_is_written_lowered_and_released_to() {
+    let mut r = Rig::new();
+    let game = r.play("mygame", 1.0);
+    let mumble = r.play("mumble", 1.0);
+    r.run(100);
+    r.rt.graph().level(mumble, 0.5);
+    r.run(600);
+    assert!(near(r.volume(game), 0.30));
+    assert!(r.rt.set_volume("game", 0.5, r.now));
+    r.run(100);
+    assert!(near(r.volume(game), 0.15), "got {}", r.volume(game));
+    r.rt.graph().level(mumble, 0.0);
+    r.run(3000);
+    assert!(near(r.volume(game), 0.5), "got {}", r.volume(game));
+    assert!(!r.rt.set_volume("music", 0.5, r.now), "it has no stream");
+}
+
+#[test]
 fn e1_two_chats_speaking_higher_ranked_stays_at_base() {
     let (mut r, [discord, mumble, game, _]) = quartet();
     r.rt.graph().level(mumble, 0.5);

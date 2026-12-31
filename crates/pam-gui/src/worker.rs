@@ -32,6 +32,7 @@ pub enum Command {
     SetDefaultTarget(String, String),
     /// A profile leaves an app alone, or stops: profile, app, whether to leave it alone.
     LeaveAlone(String, String, bool),
+    SetVolume(String, f64),
     /// The beep's setting (`enabled` or `volume`) and the new value.
     SetCues(String, String),
     /// Change a hotkey: its id and its fields as JSON.
@@ -287,7 +288,7 @@ fn publish_log(ui: &impl View, log: &[serde_json::Value]) {
 /// Run one command. A refusal from the daemon (a bad value, say) is returned as text to show;
 /// a lost daemon is noticed by the next poll.
 // One arm per thing the window can ask for: a flat table, clearer whole than split up.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
 async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
     match command {
         Command::SetProfile(name) => proxy.call("SetProfile", &(name.as_str(),)).await,
@@ -327,6 +328,7 @@ async fn execute(proxy: &Proxy<'_>, command: Command) -> Result<(), String> {
                 .call("LeaveAlone", &(profile.as_str(), app.as_str(), leave))
                 .await
         }
+        Command::SetVolume(app, volume) => proxy.call("SetVolume", &(app.as_str(), volume)).await,
         Command::SetDefaultTarget(profile, chat) => {
             proxy
                 .call("SetDefaultTarget", &(profile.as_str(), chat.as_str()))
@@ -547,6 +549,9 @@ mod tests {
         }
         fn set_default_target(&self, profile: String, chat: String) {
             self.note(format!("SetDefaultTarget({profile}, {chat})"));
+        }
+        fn set_volume(&self, app: String, volume: f64) {
+            self.note(format!("SetVolume({app}, {volume})"));
         }
         fn leave_alone(&self, profile: String, app: String, leave: bool) {
             self.note(format!("LeaveAlone({profile}, {app}, {leave})"));
@@ -787,7 +792,8 @@ mod tests {
         rig.send(Command::RenameProfile(s("ops"), s("Operations")));
         rig.send(Command::DeleteProfile(s("casual")));
         rig.send(Command::UnmuteMicrophone(s("mumble")));
-        let calls = rig.calls_after(18).await;
+        rig.send(Command::SetVolume(s("music"), 0.5));
+        let calls = rig.calls_after(19).await;
         // Commands run in the order they were sent.
         assert_eq!(
             calls,
@@ -810,6 +816,7 @@ mod tests {
                 "RenameProfile(ops, Operations)",
                 "DeleteProfile(casual)",
                 "UnmuteMicrophone(mumble)",
+                "SetVolume(music, 0.5)",
             ]
         );
         let errors = rig

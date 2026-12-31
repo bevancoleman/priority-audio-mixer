@@ -340,7 +340,7 @@ Kirigami.ScrollablePage {
         readonly property bool isAlone: page.isAlone(appId)
         objectName: "leaveAlone-" + appId
         text: compact ? "" : "Leave alone"
-        icon.name: "object-locked"
+        icon.name: isAlone ? "object-locked" : "object-unlocked"
         display: compact ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
         checkable: true
         checked: isAlone
@@ -356,11 +356,80 @@ Kirigami.ScrollablePage {
             : "Never turn this app down in this profile."
     }
 
+    // An app's volume. The coloured fill is the volume it is at now. The handle is its own
+    // volume, the one it goes back to when nothing ducks it, and is what dragging sets.
+    component VolumeSlider: QQC2.Slider {
+        id: slider
+        required property string appId
+        required property var app
+        readonly property bool playing: !!app && app.streams > 0
+        // A daemon from before this cannot be asked to set it.
+        readonly property bool settable: playing && (app.own_volume ?? null) !== null
+        // Where it would be turned down to when a higher chat speaks, or -1 if it never is:
+        // the top chat, an app left alone, or while the mixer is paused.
+        readonly property real duckedAt: {
+            const levels = page.status ? page.status.ducking : undefined
+            if (!settable || !levels || page.status.paused) return -1
+            if (page.isAlone(appId) || (app.role === "chat" && page.chatIds.indexOf(appId) === 0)) return -1
+            return value * levels[app.role]
+        }
+        objectName: "volume-" + appId
+        implicitWidth: Kirigami.Units.gridUnit * 8
+        enabled: settable
+        from: 0
+        to: 1
+        // For the arrow keys.
+        stepSize: 0.01
+        onMoved: {
+            page.backend.setVolume(appId, value)
+            settle.restart()
+        }
+        // Holds the handle where it was put until the daemon has had time to say so.
+        Timer { id: settle; interval: 800 }
+        Binding on value {
+            when: !slider.pressed && !settle.running
+            value: slider.settable ? slider.app.own_volume : 0
+            restoreMode: Binding.RestoreNone
+        }
+        background: LevelBar {
+            x: slider.leftPadding
+            y: slider.topPadding + (slider.availableHeight - height) / 2
+            width: slider.availableWidth
+            height: implicitHeight
+            value: slider.playing ? Format.volume(slider.app) : 0
+            mark: slider.duckedAt
+            markColor: Kirigami.Theme.neutralTextColor
+            markOpacity: 1
+            fill: slider.app && slider.app.gain < 0.995 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
+        }
+        // Drawn here: the desktop style paints its handle as part of the background.
+        handle: Rectangle {
+            x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
+            y: slider.topPadding + (slider.availableHeight - height) / 2
+            implicitWidth: Kirigami.Units.gridUnit
+            implicitHeight: Kirigami.Units.gridUnit
+            radius: height / 2
+            visible: slider.settable
+            color: Kirigami.Theme.backgroundColor
+            border.width: slider.pressed || slider.visualFocus ? 2 : 1
+            border.color: slider.pressed || slider.visualFocus || slider.hovered
+                ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.4)
+        }
+        QQC2.ToolTip.visible: hovered || pressed
+        QQC2.ToolTip.delay: pressed ? 0 : Kirigami.Units.toolTipDelay
+        QQC2.ToolTip.text: app && app.gain < 0.995
+            ? "Its own volume: " + Format.percent(value) + ". Turned down for now."
+            : "Volume: " + Format.percent(value)
+                + (duckedAt >= 0 ? ". Turned down to " + Format.percent(duckedAt) + " when a higher chat speaks." : "")
+    }
+
     // A thin bar for a level, with an optional mark (the speech threshold).
     component LevelBar: Item {
         id: bar
         property real value: 0
         property real mark: -1
+        property color markColor: Kirigami.Theme.textColor
+        property real markOpacity: 0.6
         property color fill: Kirigami.Theme.highlightColor
         implicitHeight: Kirigami.Units.smallSpacing * 2
         implicitWidth: Kirigami.Units.gridUnit * 8
@@ -385,8 +454,8 @@ Kirigami.ScrollablePage {
             y: -2
             width: 2
             height: parent.height + 4
-            color: Kirigami.Theme.textColor
-            opacity: 0.6
+            color: bar.markColor
+            opacity: bar.markOpacity
         }
     }
 
@@ -588,6 +657,9 @@ Kirigami.ScrollablePage {
                         DragHandler {
                             id: handler
                             target: card
+                            // Not from a control in the card, so the volume slider keeps its drag.
+                            grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType
+                                | PointerHandler.ApprovesTakeOverByAnything
                             cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                             onActiveChanged: {
                                 if (active) return
@@ -693,15 +765,15 @@ Kirigami.ScrollablePage {
                                     Item { Layout.fillWidth: true }
                                     QQC2.Label {
                                         visible: slot.app && slot.app.streams > 0
-                                        text: slot.app ? Format.percent(slot.app.gain) : ""
+                                        text: slot.app ? Format.percent(Format.volume(slot.app)) : ""
                                         font.pointSize: Kirigami.Theme.smallFont.pointSize
                                         color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
                                     }
                                 }
-                                LevelBar {
+                                VolumeSlider {
                                     Layout.fillWidth: true
-                                    value: slot.app && slot.app.streams > 0 ? slot.app.gain : 0
-                                    fill: slot.app && slot.app.gain < 0.995 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
+                                    appId: slot.modelData
+                                    app: slot.app
                                 }
                             }
                             // Which chat hears you when no key is held. The checked one is the default.
@@ -849,10 +921,17 @@ Kirigami.ScrollablePage {
                                 Layout.fillWidth: true
                             }
                         }
-                        LevelBar {
+                        VolumeSlider {
                             Layout.fillWidth: true
-                            value: other.app && other.app.streams > 0 ? other.app.gain : 0
-                            fill: other.app && other.app.gain < 0.995 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
+                            appId: other.modelData
+                            app: other.app
+                        }
+                        QQC2.Label {
+                            // Room for "100%", so the bars line up whatever the number.
+                            Layout.minimumWidth: Kirigami.Units.gridUnit * 2
+                            horizontalAlignment: Text.AlignRight
+                            text: other.app && other.app.streams > 0 ? Format.percent(Format.volume(other.app)) : ""
+                            color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
                         }
                         LeaveAloneButton { appId: other.modelData }
                         QQC2.ToolButton {

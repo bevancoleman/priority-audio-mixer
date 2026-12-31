@@ -103,6 +103,11 @@ pub mod qobject {
         #[cxx_name = "leaveAlone"]
         fn leave_alone(self: &Backend, profile: &QString, app: &QString, leave: bool);
 
+        /// Set an app's own volume, 0 to 1.
+        #[qinvokable]
+        #[cxx_name = "setVolume"]
+        fn set_volume(self: &Backend, app: &QString, volume: f64);
+
         #[qinvokable]
         #[cxx_name = "setDefaultTarget"]
         fn set_default_target(self: &Backend, profile: &QString, chat: &QString);
@@ -313,6 +318,11 @@ impl qobject::Backend {
             app.to_string(),
             leave,
         ));
+    }
+
+    pub fn set_volume(&self, app: &QString, volume: f64) {
+        self.rust()
+            .send(Command::SetVolume(app.to_string(), volume));
     }
 
     pub fn set_default_target(&self, profile: &QString, chat: &QString) {

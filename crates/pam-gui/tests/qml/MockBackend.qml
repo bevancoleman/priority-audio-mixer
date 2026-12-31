@@ -34,6 +34,7 @@ QtObject {
     function setDefaultTarget() { record("setDefaultTarget", arguments) }
     function setField() { record("setField", arguments) }
     function setCues() { record("setCues", arguments) }
+    function setVolume() { record("setVolume", arguments) }
     function leaveAlone() { record("leaveAlone", arguments) }
     function unmuteMicrophone() { record("unmuteMicrophone", arguments) }
     function watchLevels() { record("watchLevels", arguments) }

@@ -644,6 +644,7 @@ A second object, `/runner`, implements `org.kde.krunner1` (`Match`, `Actions`, `
 | `RemoveHotkey` | `s id` | none | Delete a hotkey |
 | `RebindHotkey` | `s id` | none | Open the portal’s chooser (not built: the window opens Plasma's shortcut settings instead) |
 | `SetProfile` | `s name` | none | Switch the active profile |
+| `SetVolume` | `s app, d volume` | none | Set the own volume (0 to 1) of every stream of an app, as a volume mixer would. A ducked app is written at that volume lowered. Nothing is saved. Refused for an app with no stream |
 | `LeaveAlone` | `s profile, s app, b leave` | none | Make a profile never turn an app down (and, for a chat, not mute its microphone when the talk target changes). Only the mute-all key still mutes a chat. Refused for an unknown app or profile |
 | `SetProfileField` | `s profile, s key, v value` | none | Change a duck depth, fade time or speech threshold (`speech_start`, `speech_keep`, `speech_min_ms`) |
 | `WatchLevels` | `b on` | none | Start or stop the `Levels` signal; the daemon only measures for the GUI while it is on |

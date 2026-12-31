@@ -37,11 +37,60 @@ PageTestCase {
         const page = open(Fixtures.status({
             apps: [
                 Fixtures.app("mumble", "chat", { label: "Mumble", speaking: true }),
-                Fixtures.app("music", "media", { label: "Music", gain: 0.2 })
+                Fixtures.app("music", "media", { label: "Music", gain: 0.2, volume: 0.12 })
             ]
         }))
         verify(Tree.findText(page, "speaking"), "the chat is speaking")
-        verify(Tree.findText(page, "ducked 20%"), "the music is ducked")
+        verify(Tree.findText(page, "ducked"), "the music is ducked")
+        verify(Tree.findText(page, "12%"), "and shows the volume it is at, not the ducking share")
+    }
+
+    function slider(page, id) {
+        return Tree.findAll(page, (it) => it.objectName === "volume-" + id)[0]
+    }
+
+    function test_the_handle_is_the_apps_own_volume_while_it_is_ducked() {
+        const page = open(Fixtures.status({
+            apps: [Fixtures.app("music", "media", { label: "Music", gain: 0.2, volume: 0.12, own_volume: 0.6 })]
+        }))
+        fuzzyCompare(slider(page, "music").value, 0.6, 0.001)
+    }
+
+    function test_dragging_a_volume_slider_sets_it_and_does_not_move_the_card() {
+        const page = open(Fixtures.status({
+            apps: [Fixtures.app("mumble", "chat", { label: "Mumble", volume: 0.5, own_volume: 0.5 }),
+                   Fixtures.app("discord", "chat", { label: "Discord", volume: 0.5, own_volume: 0.5 })]
+        }))
+        const s = slider(page, "mumble")
+        const y = s.height / 2
+        // Down as well as along, far enough to pass the other card if the card came too.
+        mouseDrag(s, s.width / 2, y, s.width / 4, 120)
+        verify(backend.called("setVolume").length > 0, "the volume was set")
+        const last = backend.called("setVolume").slice(-1)[0]
+        compare(last[1], "mumble")
+        verify(last[2] > 0.6, "to " + last[2])
+        compare(backend.called("setPriority"), [], "the order is as it was")
+    }
+
+    function test_a_slider_marks_where_the_app_would_be_ducked_to() {
+        const apps = ["mumble", "discord"].map((id) => Fixtures.app(id, "chat", { volume: 0.8, own_volume: 0.8 }))
+        apps.push(Fixtures.app("music", "media", { volume: 0.5, own_volume: 0.5 }))
+        let page = open(Fixtures.status({ apps: apps }))
+        compare(slider(page, "mumble").duckedAt, -1, "nothing outranks the top chat")
+        fuzzyCompare(slider(page, "discord").duckedAt, 0.4, 0.001)
+        fuzzyCompare(slider(page, "music").duckedAt, 0.1, 0.001)
+
+        page = open(Fixtures.status({ apps: apps, leave_alone: ["music"] }))
+        compare(slider(page, "music").duckedAt, -1, "left alone")
+        page = open(Fixtures.status({ apps: apps, paused: true }))
+        compare(slider(page, "discord").duckedAt, -1, "paused")
+    }
+
+    function test_an_app_that_is_not_playing_has_no_volume_to_set() {
+        const page = open(Fixtures.status({
+            apps: [Fixtures.app("mumble", "chat", { label: "Mumble", streams: 0 })]
+        }))
+        verify(!slider(page, "mumble").enabled)
     }
 
     function test_the_daemon_being_away_is_said_so() {
@@ -127,6 +176,7 @@ PageTestCase {
         }))
         const button = leaveAloneButtons(page)[0]
         verify(!button.checked, "ducked by default")
+        compare(button.icon.name, "object-unlocked")
         mouseClick(button)
         compare(backend.called("leaveAlone"), [["leaveAlone", "ops", "game", true]])
 
@@ -137,6 +187,7 @@ PageTestCase {
         }))
         const left = leaveAloneButtons(page)[0]
         verify(left.checked, "ticked while the profile leaves it alone")
+        compare(left.icon.name, "object-locked")
         mouseClick(left)
         compare(backend.called("leaveAlone"), [["leaveAlone", "ops", "game", false]])
         verify(left.checked, "and it follows the daemon, not the click")

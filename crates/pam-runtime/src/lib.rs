@@ -427,6 +427,44 @@ impl<G: Graph> Runtime<G> {
         groups.into_values().collect()
     }
 
+    /// The volume `app` is at when nothing ducks it: the loudest of its streams.
+    fn own_volume_of(&self, app: &str) -> Option<f32> {
+        self.streams
+            .iter()
+            .filter(|(_, m)| m.app == app)
+            .filter_map(|(id, _)| self.tracker.base(*id))
+            .max_by(f32::total_cmp)
+    }
+
+    /// Set the own volume of every stream of `app`, as a volume mixer would: a ducked app is
+    /// written at that volume lowered, and released to it. Nothing is stored here: the system
+    /// remembers a stream's volume. Returns false if the app has no stream.
+    pub fn set_volume(&mut self, app: &str, volume: f32, now_ms: u64) -> bool {
+        let gain = self.faders.get(app).map_or(1.0, |f| f.value(now_ms));
+        let mut ids: Vec<StreamId> = self
+            .streams
+            .iter()
+            .filter(|(_, m)| m.app == app)
+            .map(|(id, _)| *id)
+            .collect();
+        ids.sort();
+        for id in &ids {
+            if let Some(w) = self.tracker.set_base(*id, volume, gain) {
+                self.write(w, now_ms);
+            }
+        }
+        !ids.is_empty()
+    }
+
+    /// The volume `app` is at now: the loudest of its streams.
+    fn volume_of(&self, app: &str) -> Option<f32> {
+        self.streams
+            .iter()
+            .filter(|(_, m)| m.app == app)
+            .filter_map(|(id, _)| Some(self.known.get(id)?.volume))
+            .max_by(f32::total_cmp)
+    }
+
     /// A snapshot for clients.
     #[must_use]
     pub fn status(&self, now_ms: u64) -> Status {
@@ -445,6 +483,8 @@ impl<G: Graph> Runtime<G> {
                     streams: self.streams.values().filter(|m| m.app == a.id).count(),
                     speaking: self.speaking.contains(&a.id),
                     gain: self.faders.get(&a.id).map_or(1.0, |f| f.value(now_ms)),
+                    volume: self.volume_of(&a.id),
+                    own_volume: self.own_volume_of(&a.id),
                     icon: self
                         .streams
                         .iter()

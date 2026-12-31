@@ -143,6 +143,13 @@ impl VolumeTracker {
         self.remember(stream);
     }
 
+    /// The user chose the stream's own volume. It becomes the base, and the stream is written at
+    /// `base * gain`.
+    pub fn set_base(&mut self, stream: StreamId, base: f32, gain: f32) -> Option<SetVolume> {
+        self.streams.get_mut(&stream)?.base = base.clamp(0.0, 1.0);
+        self.apply(stream, gain)
+    }
+
     fn apply(&mut self, stream: StreamId, gain: f32) -> Option<SetVolume> {
         let t = self.streams.get_mut(&stream)?;
         let target = (t.base * gain).clamp(0.0, 1.0);
