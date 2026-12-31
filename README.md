@@ -48,26 +48,45 @@ The percentages are of your own volume for that app, and are the defaults of the
 
 ## Install
 
-Each release publishes two Arch packages (the daemon with `pamctl`, and the window), a binary tarball and a source tarball. Every file has a build provenance attestation, and there are SHA-256 checksums too. Releases are on the [releases page](https://github.com/bevancoleman/priority-audio-mixer/releases). To install the newest on Arch or CachyOS:
+On Arch or CachyOS, add the project's pacman repository. Once, trust the key that signs it:
 
 ```sh
-tag=$(gh release list -R bevancoleman/priority-audio-mixer --limit 1 --json tagName --jq '.[0].tagName')
-gh release download "$tag" -R bevancoleman/priority-audio-mixer -p '*.pkg.tar.zst'
-sudo pacman -U priority-audio-mixer-*.pkg.tar.zst
+sudo pacman-key --recv-keys 7523567733DEA071E369FBB1B72F46DA907FE1BB --keyserver keyserver.ubuntu.com
+sudo pacman-key --lsign-key 7523567733DEA071E369FBB1B72F46DA907FE1BB
+```
+
+If the keyserver cannot be reached, fetch the same key from this repository instead, then run the `--lsign-key` line above:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/bevancoleman/priority-audio-mixer/main/packaging/pacman/priority-audio-mixer.asc
+sudo pacman-key --add priority-audio-mixer.asc
+```
+
+Add this to the end of `/etc/pacman.conf`:
+
+```ini
+[priority-audio-mixer]
+Server = https://github.com/bevancoleman/priority-audio-mixer/releases/download/pacman-repo
+```
+
+Then install, and turn the service on:
+
+```sh
+sudo pacman -Syu priority-audio-mixer-gui
 systemctl --user enable --now pamd.service
 ```
 
-Then open **Priority Audio Mixer** from the application menu (or run `pam-gui`). The first time, it walks you through setup. **[Installing from a release](docs/install.md)** has how to verify the download, upgrade, uninstall and build the packages yourself, and what to do on other distributions. An AUR package is planned (how it gets there: [docs/packaging.md](docs/packaging.md)).
+New releases arrive with your normal `pacman -Syu`. Open **Priority Audio Mixer** from the application menu (or run `pam-gui`); the first time, it walks you through setup. **[Installing](docs/install.md)** has how to verify, upgrade, uninstall and build the packages yourself, and what to do on other distributions.
 
 ## Documentation
 
-- **[Installing from a release](docs/install.md):** download, verify, install, upgrade and uninstall the packages.
+- **[Installing](docs/install.md):** add the pacman repository, verify, upgrade and uninstall.
 - **[User guide](docs/guide.md):** a tour of the window, everyday use, profiles, tuning, the command line, and fixing problems.
 - **[Setting up Discord and Mumble](docs/chat-setup.md):** the settings in each app that make this work best, and the ones that get in the way.
 - [Design](docs/design.md): the rules, the architecture and the decisions behind them.
 - [Ideas for later](docs/ideas.md): features that are not planned, such as smarter speech detection.
 - [Testing](docs/testing.md): the automated tests, the manual test list, and what is not covered.
-- [Packaging](docs/packaging.md): how the Arch package and the AUR entry are made.
+- [Packaging](docs/packaging.md): how the Arch packages and the pacman repository are made.
 
 ## A quick look around
 

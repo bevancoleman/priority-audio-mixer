@@ -699,7 +699,7 @@ Status at 2026-12-20: M0.2, M0.3 and M0.6 pass (M0.2 and M0.6 on synthetic strea
 3. **M3 Hotkeys.** Portal backend, evdev backend, hotkey stack, Mumble rpc, talk target. Works from `pamctl`.
 4. **M4 D-Bus and setup check.** Full interface, all checks S1 to S14.
 5. **M5 GUI.** Now, Apps, Hotkeys, Profiles, Setup check pages, tray, notifications, first-run wizard. Every control live with Undo.
-6. **M6 Package and polish.** AUR publication, translations hook, documentation, crash and soak tests. (The PKGBUILD, systemd unit and release pipeline exist from day one. The `.desktop` file, icon and AppStream metainfo arrive with the GUI in M5.)
+6. **M6 Package and polish.** The pacman repository, translations hook, documentation, crash and soak tests. (The PKGBUILD, systemd unit and release pipeline exist from day one. The `.desktop` file, icon and AppStream metainfo arrive with the GUI in M5.)
 
 ### Test strategy
 
@@ -793,7 +793,7 @@ One workflow, `ci.yml`, on pull requests and pushes to `main`: `fmt`, `clippy`, 
 1. Merging conventional commits to `main` makes `release-please` open or update a release pull request that bumps the version in `Cargo.toml` and the PKGBUILD, and edits `CHANGELOG.md`. A follow-up job refreshes `Cargo.lock` on the release branch, because release-please cannot update workspace crates in it.
 2. Merging that pull request creates the tag and GitHub release. In the same workflow run, build jobs produce: a source tarball, a statically described `x86_64` binary tarball of `pamd` and `pamctl`, and an Arch package built with `makepkg` in an `archlinux` container.
 3. Every artifact gets a SHA-256 checksum file and a build provenance attestation (`gh attestation verify` works on them). The PKGBUILD attached to the release has its checksum filled in.
-4. Publishing to the AUR is a later step (M6): it needs an SSH key secret and an AUR account, so it is not automated yet.
+4. The packages are then signed and published as a pacman repository on a fixed GitHub release tagged `pacman-repo`, so `pacman -Syu` upgrades users ([packaging.md](packaging.md)).
 5. Until the 1.0 definition of done is met, versions stay `0.x` and releases are marked pre-release.
 
 Note on tokens: pull requests and tags created with the default `GITHUB_TOKEN` do not trigger other workflows. The release workflow therefore builds in the same run, and the release pull request needs CI. Set the repository secret `RELEASE_PLEASE_TOKEN` (a fine-grained token with contents and pull-request write) so CI runs on it. Without the secret the pipeline still works, but the release pull request must be merged by an admin bypassing the required check.

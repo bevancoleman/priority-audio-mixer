@@ -1,0 +1,80 @@
+name: Pacman repository
+
+# Publishes a release's Arch packages as a signed pacman repository. The repository is the assets
+# of one fixed release, tagged `pacman-repo`, so users' pacman.conf never changes. The release
+# workflow calls this; it can also be run by hand to publish an existing release again.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to publish, such as v0.1.5
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    concurrency:
+      group: pacman-repo
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      attestations: read
+    env:
+      TAG: ${{ inputs.tag }}
+      REPO_TAG: pacman-repo
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: pacman -Syu --noconfirm git github-cli
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the packages and check where they came from
+        run: |
+          gh release download "$TAG" -p '*.pkg.tar.zst' -D packages
+          for package in packages/*.pkg.tar.zst; do
+            gh attestation verify "$package" --repo "$GH_REPO" \
+              --signer-workflow "$GH_REPO/.github/workflows/release.yml"
+          done
+      - name: Sign and build the repository
+        env:
+          PACMAN_SIGNING_KEY: ${{ secrets.PACMAN_SIGNING_KEY }}
+        run: |
+          public=packaging/pacman/priority-audio-mixer.asc
+          if [ -z "$PACMAN_SIGNING_KEY" ] || [ ! -f "$public" ]; then
+            echo "::error::No signing key. Run scripts/pacman-signing-key.sh (docs/packaging.md)."
+            exit 1
+          fi
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
+          gpg --batch --import <<<"$PACMAN_SIGNING_KEY"
+          fingerprint() { awk -F: '$1 == "fpr" { print $10; exit }'; }
+          secret=$(gpg --with-colons --list-secret-keys | fingerprint)
+          committed=$(gpg --with-colons --show-keys "$public" | fingerprint)
+          if [ "$secret" != "$committed" ]; then
+            echo "::error::PACMAN_SIGNING_KEY does not match $public, which users trust."
+            exit 1
+          fi
+          scripts/pacman-repo.sh packages repo
+          gpgconf --kill all
+          rm -rf "$GNUPGHOME"
+        shell: bash
+      - name: Upload
+        run: |
+          if ! gh release view "$REPO_TAG" >/dev/null 2>&1; then
+            gh release create "$REPO_TAG" --prerelease --latest=false --title 'pacman repository' \
+              --notes 'Served to pacman, and updated by each release. See docs/install.md. Not a version to download by hand.'
+          fi
+          # Packages first, so the database never names a file that is not there yet.
+          gh release upload "$REPO_TAG" repo/*.pkg.tar.zst repo/*.pkg.tar.zst.sig --clobber
+          gh release upload "$REPO_TAG" repo/priority-audio-mixer.db* repo/priority-audio-mixer.files* --clobber

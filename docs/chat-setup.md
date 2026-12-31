@@ -41,7 +41,7 @@ The setup check looks for this for you. It reads Plasma's list of global shortcu
 
 ### Discord as the default chat
 
-The built-in profiles send your microphone to Discord when no key is held, so your squad hears you with no key at all. If you would rather have Discord on a key, choose **Talk to this by default** in the **⋮** menu of the chat you want.
+The built-in profiles send your microphone to Discord when no key is held, so your squad hears you with no key at all. If you would rather have Discord on a key, click **Make default** on the card of the chat you want.
 
 ## Mumble
 

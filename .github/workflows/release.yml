@@ -116,7 +116,7 @@ jobs:
         run: |
           useradd -m builder
           cp -a packaging/arch /build && chown -R builder /build
-          su builder -c 'cd /build && updpkgsums && makepkg -f --noconfirm --nodeps && makepkg --printsrcinfo > .SRCINFO'
+          su builder -c 'cd /build && updpkgsums && makepkg -f --noconfirm --nodeps'
       - name: Checksums of the packages
         # The tarballs have SHA256SUMS (the binaries job). The packages get their own file, so the
         # two jobs never write the same one.
@@ -125,35 +125,19 @@ jobs:
         with:
           subject-path: /build/*.pkg.tar.zst
       - name: Upload to release
-        run: gh release upload "$TAG" /build/*.pkg.tar.zst /build/SHA256SUMS-pacman /build/PKGBUILD /build/priority-audio-mixer.install /build/.SRCINFO --clobber
+        run: gh release upload "$TAG" /build/*.pkg.tar.zst /build/SHA256SUMS-pacman /build/PKGBUILD /build/priority-audio-mixer.install --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
 
-  aur:
-    # Pushes the PKGBUILD to the AUR, so `paru -S priority-audio-mixer-gui` works on Arch and
-    # CachyOS. Off until the repository variable AUR_PUBLISH is set to `true`, because it needs
-    # an AUR account first (see docs/packaging.md). It runs after the package built, so a release
-    # that does not build is never offered.
+  pacman-repo:
+    # Adds the new packages to the pacman repository, so `pacman -Syu` upgrades them.
     needs: [release-please, arch-package]
-    if: needs.release-please.outputs.release_created == 'true' && vars.AUR_PUBLISH == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
-          persist-credentials: false
-      - uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
-        with:
-          pkgname: priority-audio-mixer
-          pkgbuild: packaging/arch/PKGBUILD
-          # The note pacman prints after installing (how to enable the service). The PKGBUILD
-          # names it, so it has to be in the AUR repository too.
-          assets: packaging/arch/priority-audio-mixer.install
-          # The PKGBUILD in the repo has no checksum. This fills it in from the tag's tarball,
-          # and writes the .SRCINFO.
-          updpkgsums: true
-          commit_username: ${{ vars.AUR_COMMIT_NAME }}
-          commit_email: ${{ vars.AUR_COMMIT_EMAIL }}
-          commit_message: Update to ${{ needs.release-please.outputs.tag_name }}
-          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+      attestations: read
+    uses: ./.github/workflows/pacman-repo.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit

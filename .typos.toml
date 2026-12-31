@@ -1,7 +1,10 @@
 [default.extend-words]
 # Qt's own name for a method QML can call (Q_INVOKABLE).
 invokable = "invokable"
+# A fingerprint line in gpg's machine-readable output.
+fpr = "fpr"
 
 [files]
 # CHANGELOG.md is written by release-please and is full of commit hashes.
-extend-exclude = ["Cargo.lock", "CHANGELOG.md", "**/target/**"]
+# Public keys are base64, not words.
+extend-exclude = ["Cargo.lock", "CHANGELOG.md", "**/target/**", "packaging/pacman/*.asc"]

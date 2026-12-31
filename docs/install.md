@@ -1,51 +1,39 @@
-# Installing from a GitHub release
+# Installing
 
-Every release on the [releases page](https://github.com/bevancoleman/priority-audio-mixer/releases) has everything needed to install on Arch Linux and CachyOS, with no other repository and no account. This is the way to install until an AUR package is up (see [packaging.md](packaging.md)).
+On Arch Linux and CachyOS, install from the project's own pacman repository, so that `pacman -Syu` upgrades the mixer along with everything else. The repository is served from the project's GitHub releases, and needs no account.
 
-## What a release contains
+## Add the repository
 
-| File | What it is |
-| --- | --- |
-| `priority-audio-mixer-VERSION-1-x86_64.pkg.tar.zst` | The daemon (`pamd`), the command line (`pamctl`) and the systemd user service. |
-| `priority-audio-mixer-gui-VERSION-1-x86_64.pkg.tar.zst` | The window. It needs the package above. |
-| `SHA256SUMS-pacman` | Checksums of the two packages (releases from 0.1.2). |
-| `priority-audio-mixer-vVERSION-x86_64-linux.tar.gz` | The `pamd` and `pamctl` binaries only, for other distributions. |
-| `priority-audio-mixer-vVERSION-source.tar.gz` | The source. |
-| `SHA256SUMS` | Checksums of the two tarballs. |
-| `PKGBUILD`, `.SRCINFO`, `priority-audio-mixer.install` | The package recipe, to build the packages yourself (the `.install` file from 0.1.2). |
-
-Every `.tar.gz` and `.pkg.tar.zst` also has a build provenance attestation: a signed statement from GitHub that the file was built by this repository's release workflow from the tagged source.
-
-## Install on Arch or CachyOS
-
-Download the packages from the newest release. Both releases so far are marked "Pre-release", which hides them from GitHub's "latest" link, so this finds the newest by tag instead:
+**1. Trust the signing key** (once). The packages and the repository database are signed, and pacman refuses them until you trust the key:
 
 ```sh
-mkdir -p ~/pam && cd ~/pam
-tag=$(gh release list -R bevancoleman/priority-audio-mixer --limit 1 --json tagName --jq '.[0].tagName')
-gh release download "$tag" -R bevancoleman/priority-audio-mixer -p '*.pkg.tar.zst' -p 'SHA256SUMS*'
+sudo pacman-key --recv-keys 7523567733DEA071E369FBB1B72F46DA907FE1BB --keyserver keyserver.ubuntu.com
+sudo pacman-key --lsign-key 7523567733DEA071E369FBB1B72F46DA907FE1BB
 ```
 
-Without the `gh` command line tool, open the release in a browser and download the two `.pkg.tar.zst` files.
-
-**Check them** (recommended):
+If the keyserver cannot be reached, fetch the same key from this repository instead, then run the `--lsign-key` line above:
 
 ```sh
-sha256sum -c SHA256SUMS-pacman                  # from 0.1.2; lists both packages
-for f in *.pkg.tar.zst; do gh attestation verify "$f" --repo bevancoleman/priority-audio-mixer; done
+curl -fsSLO https://raw.githubusercontent.com/bevancoleman/priority-audio-mixer/main/packaging/pacman/priority-audio-mixer.asc
+sudo pacman-key --add priority-audio-mixer.asc
 ```
 
-The checksum catches a damaged download. The attestation shows the file was built by this repository's release workflow, so it also catches a swapped file. `gh attestation verify` prints "Verification succeeded" on a terminal and exits 0; if it prints an error, or exits with anything else, do not install that file. (Tested against the real 0.1.1 packages: they pass, and a copy with one byte added fails.)
+**2. Add the repository** to the end of `/etc/pacman.conf`:
 
-**Install both packages in one command**, so pacman sees that the window needs the daemon:
+```ini
+[priority-audio-mixer]
+Server = https://github.com/bevancoleman/priority-audio-mixer/releases/download/pacman-repo
+```
+
+**3. Install:**
 
 ```sh
-sudo pacman -U priority-audio-mixer-*.pkg.tar.zst
+sudo pacman -Syu priority-audio-mixer-gui       # the window, which brings the daemon with it
 ```
 
-Only the daemon, with no window (a headless machine, or if you only want `pamctl`): install just the daemon file, `priority-audio-mixer-[0-9]*.pkg.tar.zst`.
+Only the daemon, with no window (a headless machine, or if you only want `pamctl`): `sudo pacman -Syu priority-audio-mixer`.
 
-The packages are not signed with a GPG key, which `pacman -U` accepts for a file on disk by default (`LocalFileSigLevel = Optional`). The checksum and the attestation are the checks.
+If you installed the packages by hand before, the same command moves you to the repository. Your config is kept.
 
 ### Turn the service on
 
@@ -63,7 +51,7 @@ Reading hotkeys on Plasma goes through the desktop's shortcut service. Keys that
 
 ## Upgrade
 
-Releases are not in a repository, so there is nothing for `pacman -Syu` to pick up. Repeat the download and `pacman -U` steps for the new release. Your config (`~/.config/priority-audio-mixer/config.toml`) is kept. A running daemon keeps the old version until it is restarted:
+`sudo pacman -Syu` picks up new releases. A running daemon keeps the old version until it is restarted:
 
 ```sh
 systemctl --user restart pamd.service
@@ -78,7 +66,36 @@ systemctl --user disable --now pamd.service     # puts every volume and micropho
 sudo pacman -R priority-audio-mixer-gui priority-audio-mixer
 ```
 
+To remove the repository too, delete its two lines from `/etc/pacman.conf`, and remove the key with `sudo pacman-key --delete 7523567733DEA071E369FBB1B72F46DA907FE1BB`.
+
 That leaves your own files: the config in `~/.config/priority-audio-mixer/` and the daemon's state in `~/.local/state/priority-audio-mixer/`. Delete those directories for a clean slate.
+
+## Download a release by hand
+
+Every version on the [releases page](https://github.com/bevancoleman/priority-audio-mixer/releases) also has its own files, for installing one version or checking where it came from. (The `pacman repository` entry there is the repository itself.)
+
+| File | What it is |
+| --- | --- |
+| `priority-audio-mixer-VERSION-1-x86_64.pkg.tar.zst` | The daemon (`pamd`), the command line (`pamctl`) and the systemd user service. |
+| `priority-audio-mixer-gui-VERSION-1-x86_64.pkg.tar.zst` | The window. It needs the package above. |
+| `SHA256SUMS-pacman` | Checksums of the two packages (releases from 0.1.2). |
+| `priority-audio-mixer-vVERSION-x86_64-linux.tar.gz` | The `pamd` and `pamctl` binaries only, for other distributions. |
+| `priority-audio-mixer-vVERSION-source.tar.gz` | The source. |
+| `SHA256SUMS` | Checksums of the two tarballs. |
+| `PKGBUILD`, `priority-audio-mixer.install` | The package recipe, to build the packages yourself (the `.install` file from 0.1.2). |
+
+Every `.tar.gz` and `.pkg.tar.zst` also has a build provenance attestation: a signed statement from GitHub that the file was built by this repository's release workflow from the tagged source.
+
+```sh
+mkdir -p ~/pam && cd ~/pam
+tag=$(gh release list -R bevancoleman/priority-audio-mixer --json tagName --jq 'map(select(.tagName | startswith("v")))[0].tagName')
+gh release download "$tag" -R bevancoleman/priority-audio-mixer -p '*.pkg.tar.zst' -p 'SHA256SUMS*'
+sha256sum -c SHA256SUMS-pacman
+for f in *.pkg.tar.zst; do gh attestation verify "$f" --repo bevancoleman/priority-audio-mixer; done
+sudo pacman -U priority-audio-mixer-*.pkg.tar.zst
+```
+
+Do not install a file that fails either check. The release files have no GPG signature beside them, which `pacman -U` accepts for a file on disk by default (`LocalFileSigLevel = Optional`).
 
 ## Build the packages yourself
 
@@ -86,7 +103,7 @@ To build from the recipe in a release, instead of using the prebuilt files (this
 
 ```sh
 mkdir -p ~/pam-build && cd ~/pam-build
-tag=$(gh release list -R bevancoleman/priority-audio-mixer --limit 1 --json tagName --jq '.[0].tagName')
+tag=$(gh release list -R bevancoleman/priority-audio-mixer --json tagName --jq 'map(select(.tagName | startswith("v")))[0].tagName')
 gh release download "$tag" -R bevancoleman/priority-audio-mixer -p PKGBUILD -p priority-audio-mixer.install
 makepkg -si
 ```
