@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.7](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.6...v0.1.7) (2026-12-31)
+
+
+### Features
+
+* **gui:** a sidebar for the pages ([#127](https://github.com/bevancoleman/priority-audio-mixer/issues/127)) ([0b692d4](https://github.com/bevancoleman/priority-audio-mixer/commit/0b692d459ed0a23294e04b80e0183a6e2d82c40b))
+
+
+### Bug Fixes
+
+* **gui:** the tray menu no longer shows itself over the window when the daemon starts or stops ([0b692d4](https://github.com/bevancoleman/priority-audio-mixer/commit/0b692d459ed0a23294e04b80e0183a6e2d82c40b))
+* **hotkeys:** register an app id with the desktop portal, which refuses global shortcuts without one ([0b692d4](https://github.com/bevancoleman/priority-audio-mixer/commit/0b692d459ed0a23294e04b80e0183a6e2d82c40b))
+
 ## [0.1.6](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.5...v0.1.6) (2026-12-31)
 
 
