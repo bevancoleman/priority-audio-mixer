@@ -174,11 +174,39 @@ fn names_in(pattern: &str) -> Vec<String> {
         .collect()
 }
 
+/// A match pattern that is just one name, without its `^` and `$`: `^Star Citizen$` gives
+/// `star citizen`. `None` for a pattern that could match several things.
+fn plain_name(pattern: &str) -> Option<String> {
+    let inner = pattern.strip_prefix('^').unwrap_or(pattern);
+    let inner = inner.strip_suffix('$').unwrap_or(inner);
+    let mut name = String::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            // An escaped character stands for itself, unless it is a class such as `\d`.
+            '\\' => name.push(chars.next().filter(|c| !c.is_alphanumeric())?),
+            '.' | '*' | '+' | '?' | '|' | '(' | ')' | '[' | ']' | '{' | '}' | '^' | '$' => {
+                return None;
+            }
+            c => name.push(c),
+        }
+    }
+    (!name.is_empty()).then(|| name.to_lowercase())
+}
+
 /// The icon of the installed program an app is, found from what the app is matched by: its
-/// launcher is named for it, runs it, or has its window class. An app matched only by a name
-/// that is not a program (a game's stream name) finds nothing, rather than something wrong.
+/// launcher is named for it, runs it, or has its window class. A game's stream name, such as
+/// `Star Citizen`, finds the launcher with that whole name. Otherwise nothing is found, rather
+/// than something wrong.
 #[must_use]
 pub fn launcher_icon(app: &pam_config::AppConfig, launchers: &[Launcher]) -> Option<String> {
+    let whole: Vec<String> = app
+        .matches
+        .iter()
+        .flat_map(|m| [&m.binary, &m.name])
+        .flatten()
+        .filter_map(|p| plain_name(p))
+        .collect();
     let wanted: Vec<String> = app
         .matches
         .iter()
@@ -193,9 +221,15 @@ pub fn launcher_icon(app: &pam_config::AppConfig, launchers: &[Launcher]) -> Opt
             || l.window_class == w
             || l.name == w
     };
-    wanted
+    // The whole name first: it says more than any one word of it.
+    whole
         .iter()
-        .find_map(|w| launchers.iter().find(|l| exact(w, l)))
+        .find_map(|w| launchers.iter().find(|l| l.name == *w))
+        .or_else(|| {
+            wanted
+                .iter()
+                .find_map(|w| launchers.iter().find(|l| exact(w, l)))
+        })
         // `vivaldi` runs `vivaldi-stable`.
         .or_else(|| {
             wanted.iter().find_map(|w| {
@@ -920,6 +954,8 @@ mod tests {
                 "vivaldi",
             ),
             launcher("org.gnome.Music", "Music", "gnome-music", "gnome-music"),
+            // As Wine writes it for a game that is not from Steam.
+            launcher("starcitizen.exe", "Star Citizen", "", "starcitizen"),
         ];
         let icon = |a| launcher_icon(&a, &launchers);
         assert_eq!(
@@ -945,5 +981,12 @@ mod tests {
             icon(app(&[("name", "^Subnautica 2$")], "Subnautica 2")),
             None
         );
+        assert_eq!(
+            icon(app(&[("name", "^Star Citizen$")], "Star Citizen")).as_deref(),
+            Some("starcitizen")
+        );
+        // Part of a name, or a pattern for several, is not that game.
+        assert_eq!(icon(app(&[("name", "^Star$")], "Star")), None);
+        assert_eq!(icon(app(&[("name", "^Star C.*$")], "Star")), None);
     }
 }

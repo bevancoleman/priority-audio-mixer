@@ -1082,6 +1082,8 @@ mod tests {
             streams,
             speaking,
             gain,
+            volume: None,
+            own_volume: None,
             icon: None,
             running: streams > 0,
             match_by: String::new(),

@@ -19,6 +19,12 @@ QtObject {
         return { chat: "Voice", game: "Game", media: "Media" }[role] || role
     }
 
+    // The volume an app is at now, 0 to 1. A daemon from before this was sent has only the
+    // ducking share.
+    function volume(app) {
+        return app.volume ?? app.gain
+    }
+
     // What an app is doing, in a few words.
     function stateText(app, paused) {
         if (app.speaking) return "speaking"
@@ -26,7 +32,7 @@ QtObject {
         // running. Discord opens no stream until you join a voice channel.
         if (app.streams === 0) return app.running ? "running, no audio yet" : "not running"
         if (paused) return "paused"
-        if (app.gain < 0.995) return "ducked " + percent(app.gain)
+        if (app.gain < 0.995) return "ducked"
         // A stream only says the app has audio open. A chat has one while you are in its channel.
         return app.role === "chat" ? "connected" : "streaming audio"
     }

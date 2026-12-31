@@ -53,6 +53,8 @@ pub enum Request {
     SetDefaultTarget(String, String, oneshot::Sender<Result<(), String>>),
     /// Have a profile leave an app alone, or stop: profile, app id, whether to leave it alone.
     LeaveAlone(String, String, bool, oneshot::Sender<Result<(), String>>),
+    /// Set an app's own volume (1.0 is 100%): its id and the volume.
+    SetVolume(String, f64, oneshot::Sender<Result<(), String>>),
     /// Add an app: label, role (`chat`, `game` or `media`), program binary, stream name and
     /// Flatpak app id (each may be empty). Replies with its id.
     AddApp(
@@ -341,6 +343,13 @@ impl Control {
     /// Have a profile leave an app alone (never turn it down), or stop doing so.
     async fn leave_alone(&self, profile: String, app: String, leave: bool) -> fdo::Result<()> {
         self.ask(|r| Request::LeaveAlone(profile, app, leave, r))
+            .await?
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// Set an app's own volume, from 0 to 1, as a volume mixer would.
+    async fn set_volume(&self, app: String, volume: f64) -> fdo::Result<()> {
+        self.ask(|r| Request::SetVolume(app, volume, r))
             .await?
             .map_err(fdo::Error::InvalidArgs)
     }

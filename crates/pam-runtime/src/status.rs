@@ -18,6 +18,13 @@ pub struct AppStatus {
     pub speaking: bool,
     /// Where ducking has it, as a share of its own volume: 1.0 is untouched.
     pub gain: f32,
+    /// The volume the app is at now, as a volume mixer shows it (1.0 is 100%): the loudest of
+    /// its streams. `None` while it has no stream.
+    #[serde(default)]
+    pub volume: Option<f32>,
+    /// The volume the app is at when nothing ducks it, on the same scale as `volume`.
+    #[serde(default)]
+    pub own_volume: Option<f32>,
     /// The icon name one of its streams reported, if any.
     #[serde(default)]
     pub icon: Option<String>,

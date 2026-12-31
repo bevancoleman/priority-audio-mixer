@@ -27,7 +27,7 @@ TestCase {
         compare(Format.stateText(app({ streams: 0, running: false }), false), "not running")
         compare(Format.stateText(app({ streams: 0, running: true }), false), "running, no audio yet")
         compare(Format.stateText(app({}), true), "paused")
-        compare(Format.stateText(app({ gain: 0.3, role: "media" }), false), "ducked 30%")
+        compare(Format.stateText(app({ gain: 0.3, role: "media" }), false), "ducked")
         compare(Format.stateText(app({}), false), "connected")
         compare(Format.stateText(app({ role: "media" }), false), "streaming audio")
     }
