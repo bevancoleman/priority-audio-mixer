@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "pam-checks"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "serde",
  "serde_json",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "pam-config"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "pam-engine",
  "regex",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "pam-engine"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "proptest",
  "thiserror",
@@ -675,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "pam-graph"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "pam-engine",
  "thiserror",
@@ -683,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "pam-hotkeys"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "ashpd",
  "evdev",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "pam-pulse"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "libpulse-binding",
  "pam-engine",
@@ -707,7 +707,7 @@ dependencies = [
 
 [[package]]
 name = "pam-runtime"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "pam-config",
  "pam-engine",
@@ -721,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "pamctl"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "clap",
  "futures-util",
@@ -737,7 +737,7 @@ dependencies = [
 
 [[package]]
 name = "pamd"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "clap",
  "futures-util",
