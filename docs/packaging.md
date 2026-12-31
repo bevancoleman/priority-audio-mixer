@@ -34,8 +34,13 @@ Until this is done the `pacman-repo` job fails, and nothing unsigned is ever pub
    It sets the `PACMAN_SIGNING_KEY` Actions secret and writes the public key to
    `packaging/pacman/priority-audio-mixer.asc`.
 2. Move the private key copy somewhere safe, such as a password manager. It has no passphrase.
-3. Commit the public key and merge it.
-4. To publish a release that already exists, without waiting for the next one:
+3. Upload the public key to a keyserver, which is where users fetch it from. It cannot be
+   removed afterwards:
+   ```sh
+   curl https://keyserver.ubuntu.com/pks/add --data-urlencode keytext@packaging/pacman/priority-audio-mixer.asc
+   ```
+4. Commit the public key, put its fingerprint in `README.md` and `install.md`, and merge.
+5. To publish a release that already exists, without waiting for the next one:
    ```sh
    gh workflow run pacman-repo.yml -f tag=v0.1.5
    ```

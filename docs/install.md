@@ -7,11 +7,15 @@ On Arch Linux and CachyOS, install from the project's own pacman repository, so 
 **1. Trust the signing key** (once). The packages and the repository database are signed, and pacman refuses them until you trust the key:
 
 ```sh
+sudo pacman-key --recv-keys 7523567733DEA071E369FBB1B72F46DA907FE1BB --keyserver keyserver.ubuntu.com
+sudo pacman-key --lsign-key 7523567733DEA071E369FBB1B72F46DA907FE1BB
+```
+
+If the keyserver cannot be reached, fetch the same key from this repository instead, then run the `--lsign-key` line above:
+
+```sh
 curl -fsSLO https://raw.githubusercontent.com/bevancoleman/priority-audio-mixer/main/packaging/pacman/priority-audio-mixer.asc
-gpg --show-keys --fingerprint priority-audio-mixer.asc   # look at what you are about to trust
-key=$(gpg --show-keys --with-colons priority-audio-mixer.asc | awk -F: '$1 == "fpr" { print $10; exit }')
 sudo pacman-key --add priority-audio-mixer.asc
-sudo pacman-key --lsign-key "$key"
 ```
 
 **2. Add the repository** to the end of `/etc/pacman.conf`:
@@ -62,7 +66,7 @@ systemctl --user disable --now pamd.service     # puts every volume and micropho
 sudo pacman -R priority-audio-mixer-gui priority-audio-mixer
 ```
 
-To remove the repository too, delete its two lines from `/etc/pacman.conf`, and remove the key with `sudo pacman-key --delete <fingerprint>`.
+To remove the repository too, delete its two lines from `/etc/pacman.conf`, and remove the key with `sudo pacman-key --delete 7523567733DEA071E369FBB1B72F46DA907FE1BB`.
 
 That leaves your own files: the config in `~/.config/priority-audio-mixer/` and the daemon's state in `~/.local/state/priority-audio-mixer/`. Delete those directories for a clean slate.
 

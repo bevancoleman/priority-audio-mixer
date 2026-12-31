@@ -51,11 +51,15 @@ The percentages are of your own volume for that app, and are the defaults of the
 On Arch or CachyOS, add the project's pacman repository. Once, trust the key that signs it:
 
 ```sh
+sudo pacman-key --recv-keys 7523567733DEA071E369FBB1B72F46DA907FE1BB --keyserver keyserver.ubuntu.com
+sudo pacman-key --lsign-key 7523567733DEA071E369FBB1B72F46DA907FE1BB
+```
+
+If the keyserver cannot be reached, fetch the same key from this repository instead, then run the `--lsign-key` line above:
+
+```sh
 curl -fsSLO https://raw.githubusercontent.com/bevancoleman/priority-audio-mixer/main/packaging/pacman/priority-audio-mixer.asc
-gpg --show-keys --fingerprint priority-audio-mixer.asc   # look at what you are about to trust
-key=$(gpg --show-keys --with-colons priority-audio-mixer.asc | awk -F: '$1 == "fpr" { print $10; exit }')
 sudo pacman-key --add priority-audio-mixer.asc
-sudo pacman-key --lsign-key "$key"
 ```
 
 Add this to the end of `/etc/pacman.conf`:
