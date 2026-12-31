@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.5...v0.1.6) (2026-12-31)
+
+
+### Features
+
+* publish a signed pacman repository on GitHub releases ([#123](https://github.com/bevancoleman/priority-audio-mixer/issues/123)) ([71427f0](https://github.com/bevancoleman/priority-audio-mixer/commit/71427f0ea8a9a74c4077b042d93b3d73c0a88083))
+
 ## [0.1.5](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.4...v0.1.5) (2026-12-23)
 
 
