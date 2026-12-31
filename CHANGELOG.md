@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.8](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.7...v0.1.8) (2026-12-31)
+
+
+### Features
+
+* **gui:** set app volumes from the Mixer page ([#129](https://github.com/bevancoleman/priority-audio-mixer/issues/129)) ([2035c16](https://github.com/bevancoleman/priority-audio-mixer/commit/2035c16d38eeadedf8e9f89e4ce446fed45fb091))
+
+
+### Bug Fixes
+
+* **daemon:** find the icon of a game that is not from Steam or Flatpak ([2035c16](https://github.com/bevancoleman/priority-audio-mixer/commit/2035c16d38eeadedf8e9f89e4ce446fed45fb091))
+* **gui:** the Leave alone padlock is closed only while the app is left alone ([2035c16](https://github.com/bevancoleman/priority-audio-mixer/commit/2035c16d38eeadedf8e9f89e4ce446fed45fb091))
+* **gui:** the volume bars show an app's real volume, not the ducking share ([2035c16](https://github.com/bevancoleman/priority-audio-mixer/commit/2035c16d38eeadedf8e9f89e4ce446fed45fb091))
+
 ## [0.1.7](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.6...v0.1.7) (2026-12-31)
 
 
