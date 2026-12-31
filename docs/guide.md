@@ -43,11 +43,11 @@ Run it again whenever you like from **Settings → Run the setup again**.
 
 ## The window
 
-The menu (the gear at the top left) has the pages: **Now**, **Speech detection**, **Ducking**, **Hotkeys**, **Settings**, and **Log** if you turn it on.
+The sidebar on the left lists the pages: **Mixer**, **Speech detection**, **Ducking**, **Hotkeys**, **Settings**, and **Log** if you turn it on. **Collapse** shrinks it to icons, and the window remembers that.
 
-### Now
+### Mixer
 
-![The Now page, quiet: everything playing at full volume](images/now-quiet.png)
+![The Mixer page, quiet: everything playing at full volume](images/now-quiet.png)
 
 This is the page to leave open. From top to bottom:
 
@@ -58,7 +58,7 @@ This is the page to leave open. From top to bottom:
 - **Other apps playing sound.** Anything playing that has no role yet. Drag it onto Voice chats, Games or Media, or use **Add as…**. The eye hides a program for good (text-to-speech, say). **Settings** lists what you have hidden and brings it back.
 - **Your keys and the status.** At the bottom, your hotkeys as little labels (the one you are holding lights up), then the status: "all good", or the number of problems the setup check found.
 
-![The Now page while Mumble is speaking](images/now-talking.png)
+![The Mixer page while Mumble is speaking](images/now-talking.png)
 
 When Mumble speaks, its card turns green and says *speaking*. Discord, the game and the music turn orange and show how far they were turned down. Discord has the microphone (the highlighted card, with a green microphone beside its name), and Mumble's microphone is shown muted.
 
@@ -125,7 +125,7 @@ The setup check tells you if this is needed. It is covered in more detail in [Se
 - **Run the setup again.**
 - **Keep running in the tray.** On (the default): closing the window hides it, and the tray icon brings it back. Off: closing the window quits it. Either way, the daemon keeps ducking.
 - **Show the activity log.** Adds a **Log** page that lists what the daemon detects and decides: who started speaking, what was ducked. It is the first place to look when something does not behave as you expect.
-- **Ignored programs.** The programs you hid from the Now page, with a button to list them again.
+- **Ignored programs.** The programs you hid from the Mixer page, with a button to list them again.
 
 ### From the launcher and the search box
 
@@ -140,7 +140,7 @@ Left click shows or hides the window. Right click gives a menu with **Show the w
 
 ### Pause
 
-![The Now page while paused](images/now-paused.png)
+![The Mixer page while paused](images/now-paused.png)
 
 **Pause the mixer** (the toolbar, the tray, or `pamctl pause`) switches everything off and puts every volume and microphone back, so every chat can hear you and nothing is turned down. It is saved: it stays paused after a restart until you resume. It is for the moments you want the system to leave your audio alone, such as when a call goes wrong. Pausing is quicker and gentler than stopping the service (Settings → Background service), because the daemon keeps running and **Resume** is instant.
 
@@ -207,11 +207,11 @@ The configuration is a plain file, `~/.config/priority-audio-mixer/config.toml`,
 
 ## When something is wrong
 
-The status line at the bottom of the Now page, and `pamctl check`, run the setup check. It reports in plain language and offers the fix. The most common ones:
+The status line at the bottom of the Mixer page, and `pamctl check`, run the setup check. It reports in plain language and offers the fix. The most common ones:
 
 | You see | What it means | What to do |
 | --- | --- | --- |
-| **Nobody can hear you**, or on the Now page "Discord is open, but not in a voice channel, so nobody hears you" | The chat that should hear you is not in a voice channel, so every chat is muted rather than a different one quietly taking your microphone. | Join the voice channel, or click **Make default** on another chat. |
+| **Nobody can hear you**, or on the Mixer page "Discord is open, but not in a voice channel, so nobody hears you" | The chat that should hear you is not in a voice channel, so every chat is muted rather than a different one quietly taking your microphone. | Join the voice channel, or click **Make default** on another chat. |
 | **Discord's microphone is muted** | You were speaking, but something other than this app muted it: the chat's own mute button, or a volume mixer. | Press the button, or run `pamctl unmute discord`. Avoid the chat's own mute while using this app. |
 | **Discord also has F9 in Plasma** | Another app has the same key in Plasma's list of global shortcuts. Plasma gives a key to one app, so one of you never gets it. The app is named in the message. | Remove the key in that app's own keybinds, or in Plasma's shortcut settings (System Settings → Keyboard → Shortcuts), or choose another key here. Mumble's own shortcuts are not checked: see [chat-setup.md](chat-setup.md). |
 | **Press F9 once to check it works** | A key that another app already owns is accepted but never arrives, so only a press proves it. | Press it. If nothing happens, change the key or free it in the other app (see [chat-setup.md](chat-setup.md)). |

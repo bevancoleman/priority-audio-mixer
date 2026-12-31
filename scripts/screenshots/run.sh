@@ -89,7 +89,7 @@ daemon() {
 
 # The settings page lists ignored programs, so it is photographed with none ignored.
 daemon "$here/demo.toml"
-shoot settings settings 880x480
+shoot settings settings 1092x480
 kill "$pamd_pid"; sleep 1
 
 # Everything else, with a real Mumble or Discord (if running) kept out of the "other apps" list.
@@ -106,23 +106,23 @@ record mumble
 record discord
 sleep 3
 
-shoot now-quiet now 880x1080
-shoot hotkeys hotkeys 880x560
-shoot ducking ducking 880x800
-shoot setup-1 setup 880x700 --setup-step 0
-shoot setup-2 setup 880x520 --setup-step 1
-shoot setup-3 setup 880x460 --setup-step 2
+shoot now-quiet now 1092x1080
+shoot hotkeys hotkeys 1092x560
+shoot ducking ducking 1092x800
+shoot setup-1 setup 1092x700 --setup-step 0
+shoot setup-2 setup 1092x520 --setup-step 1
+shoot setup-3 setup 1092x460 --setup-step 2
 
 "$pamctl" pause >/dev/null
 sleep 1
-shoot now-paused now 880x1080
+shoot now-paused now 1092x1080
 "$pamctl" resume >/dev/null
 
 # Mumble starts talking: swap its silent stream for a voice.
 kill "$quiet_mumble" 2>/dev/null || true
 play speech 0.38 mumble
 sleep 4
-shoot now-talking now 880x1080
-shoot speech speech 880x980
+shoot now-talking now 1092x1080
+shoot speech speech 1092x980
 
 echo "pictures are in $out"

@@ -1,5 +1,7 @@
 import QtCore
 import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
 import Qt.labs.platform as Platform
 import org.kde.kirigami as Kirigami
 import io.github.bevancoleman.pam
@@ -8,7 +10,7 @@ Kirigami.ApplicationWindow {
     id: root
 
     title: "Priority Audio Mixer"
-    minimumWidth: Kirigami.Units.gridUnit * 28
+    minimumWidth: Kirigami.Units.gridUnit * (prefs.sidebarCollapsed ? 31 : 40)
     minimumHeight: Kirigami.Units.gridUnit * 20
     // `--size 828x1100` opens at that size, which is how a picture can show a whole long page.
     readonly property var wantedSize: {
@@ -17,7 +19,7 @@ Kirigami.ApplicationWindow {
         const m = i >= 0 && i + 1 < args.length ? /^(\d+)x(\d+)$/.exec(args[i + 1]) : null
         return m ? [parseInt(m[1]), parseInt(m[2])] : null
     }
-    width: wantedSize ? wantedSize[0] : Kirigami.Units.gridUnit * 46
+    width: wantedSize ? wantedSize[0] : Kirigami.Units.gridUnit * 58
     height: wantedSize ? wantedSize[1] : Kirigami.Units.gridUnit * 32
     visible: true
 
@@ -41,6 +43,8 @@ Kirigami.ApplicationWindow {
         property bool closeToTray: true
         // The guided setup has been finished or skipped. Settings can run it again.
         property bool firstRunDone: false
+        // The list of pages is shrunk to its icons.
+        property bool sidebarCollapsed: false
     }
 
     // The tray icon: left click shows or hides the window; the menu pauses ducking, switches
@@ -79,6 +83,10 @@ Kirigami.ApplicationWindow {
         }
         menu: Platform.Menu {
             id: trayMenu
+            // A Menu is "visible" unless told otherwise, and each time it syncs (such as when the
+            // profile entries come and go with the daemon) that shows it over the window. The tray
+            // still opens it on a right click.
+            visible: false
             Platform.MenuItem {
                 text: root.visible ? "Hide the window" : "Show the window"
                 onTriggered: root.visible ? root.hide() : root.showWindow()
@@ -175,48 +183,69 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    globalDrawer: Kirigami.GlobalDrawer {
-        title: "Priority Audio Mixer"
-        titleIcon: "audio-volume-high"
-        isMenu: !root.wideScreen
-        actions: [
-            Kirigami.Action {
-                text: "Now"
-                icon.name: "view-media-equalizer"
-                onTriggered: root.show(nowPage, { backend: backend })
-            },
-            Kirigami.Action {
-                text: "Speech detection"
-                icon.name: "audio-input-microphone"
-                onTriggered: root.show(speechPage, { backend: backend })
-            },
-            Kirigami.Action {
-                text: "Ducking"
-                icon.name: "audio-volume-low"
-                onTriggered: root.show(duckingPage, { backend: backend })
-            },
-            Kirigami.Action {
-                text: "Hotkeys"
-                icon.name: "preferences-desktop-keyboard-shortcut"
-                onTriggered: root.show(hotkeysPage, { backend: backend })
-            },
-            Kirigami.Action {
-                text: "Log"
-                icon.name: "text-x-log"
-                visible: prefs.showLog
-                onTriggered: root.show(logPage, { backend: backend })
-            },
-            Kirigami.Action {
-                text: "Settings"
-                icon.name: "configure"
-                onTriggered: root.show(settingsPage, { prefs: prefs, backend: backend })
+    // The pages, listed down the left and always on screen, so none is hidden behind a button.
+    // It can be shrunk to the icons.
+    globalDrawer: Kirigami.OverlayDrawer {
+        id: sidebar
+        edge: Qt.application.layoutDirection === Qt.RightToLeft ? Qt.RightEdge : Qt.LeftEdge
+        modal: false
+        drawerOpen: true
+        handleVisible: false
+        interactive: false
+        width: Kirigami.Units.gridUnit * (prefs.sidebarCollapsed ? 3 : 12)
+        leftPadding: 0
+        rightPadding: 0
+
+        readonly property int entryDisplay: prefs.sidebarCollapsed
+            ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            Repeater {
+                model: [
+                    { label: "Mixer", icon: "view-media-equalizer", page: "nowPage", component: nowPage },
+                    { label: "Speech detection", icon: "audio-input-microphone", page: "speechPage", component: speechPage },
+                    { label: "Ducking", icon: "audio-volume-low", page: "duckingPage", component: duckingPage },
+                    { label: "Hotkeys", icon: "preferences-desktop-keyboard-shortcut", page: "hotkeysPage", component: hotkeysPage },
+                    { label: "Log", icon: "text-x-log", page: "logPage", component: logPage },
+                    { label: "Settings", icon: "configure", page: "settingsPage", component: settingsPage }
+                ]
+                delegate: QQC2.ItemDelegate {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    text: modelData.label
+                    icon.name: modelData.icon
+                    display: sidebar.entryDisplay
+                    visible: modelData.page !== "logPage" || prefs.showLog
+                    highlighted: root.current !== null && root.current.objectName === modelData.page
+                    onClicked: {
+                        const props = { backend: backend }
+                        if (modelData.page === "settingsPage") props.prefs = prefs
+                        root.show(modelData.component, props)
+                    }
+                    QQC2.ToolTip.visible: prefs.sidebarCollapsed && hovered
+                    QQC2.ToolTip.text: text
+                }
             }
-        ]
+
+            Item { Layout.fillHeight: true }
+
+            QQC2.ItemDelegate {
+                Layout.fillWidth: true
+                text: prefs.sidebarCollapsed ? "Show page names" : "Collapse"
+                icon.name: prefs.sidebarCollapsed ? "sidebar-expand-left" : "sidebar-collapse-left"
+                display: sidebar.entryDisplay
+                onClicked: prefs.sidebarCollapsed = !prefs.sidebarCollapsed
+                QQC2.ToolTip.visible: prefs.sidebarCollapsed && hovered
+                QQC2.ToolTip.text: text
+            }
+        }
     }
 
-    Component { id: nowPage; NowPage {} }
+    Component { id: nowPage; NowPage { objectName: "nowPage" } }
     Component { id: logPage; LogPage { objectName: "logPage" } }
-    Component { id: settingsPage; SettingsPage {} }
+    Component { id: settingsPage; SettingsPage { objectName: "settingsPage" } }
     Component { id: speechPage; SpeechPage {} }
     Component { id: duckingPage; DuckingPage {} }
     Component { id: hotkeysPage; HotkeysPage {} }
@@ -293,7 +322,7 @@ Kirigami.ApplicationWindow {
     Timer {
         running: root.screenshotPath !== ""
         interval: 2500
-        onTriggered: root.pageStack.grabToImage(function (result) {
+        onTriggered: root.QQC2.Overlay.overlay.parent.grabToImage(function (result) {
             console.log("screenshot " + (result.saveToFile(root.screenshotPath) ? "saved" : "FAILED"))
             root.quitApp()
         })

@@ -45,7 +45,7 @@ systemctl --user enable --now pamd.service
 
 That starts it now and on every login. No administrator password is asked for, because it is a user service. Then open **Priority Audio Mixer** from the application menu (or run `pam-gui`), and see the [user guide](guide.md). From 0.1.2, pacman prints this command at the end of the install.
 
-If you skip `enable`, the window's **Start** button (Settings, or the banner on the Now page) starts the daemon until you next log out.
+You can also start it from the window: **Start it** on the Mixer page's warning, **Start** on the Settings page, or **Start the background service** in the tray icon's menu. These start it only until you log out, so run `enable` as above to have it start at every login.
 
 Reading hotkeys on Plasma goes through the desktop's shortcut service. Keys that a chat app also uses are read straight from the keyboard instead, which needs you in the `input` group: `sudo usermod -aG input $USER`, then log out and in. The window's setup check tells you if it applies.
 
@@ -112,6 +112,6 @@ makepkg -si
 
 ## Other distributions
 
-The `x86_64-linux` tarball has `pamd` and `pamctl` (the daemon and the command line) and the licences. Unpack it, put the two programs on your `PATH`, and copy [`packaging/systemd/pamd.service`](../packaging/systemd/pamd.service) to `~/.config/systemd/user/` (change its `ExecStart` to where you put `pamd`), then `systemctl --user daemon-reload` and `systemctl --user enable --now pamd.service`. It needs PipeWire with `pipewire-pulse` and WirePlumber.
+The `x86_64-linux` tarball has `pamd` and `pamctl` (the daemon and the command line) and the licences. Unpack it, put the two programs on your `PATH`, and copy [`packaging/systemd/pamd.service`](../packaging/systemd/pamd.service) to `~/.config/systemd/user/` (change its `ExecStart` to where you put `pamd`), copy [`packaging/desktop/io.github.bevancoleman.PriorityAudioMixer.desktop`](../packaging/desktop/io.github.bevancoleman.PriorityAudioMixer.desktop) to `~/.local/share/applications/` (change its `Exec` to match; without it the desktop portal refuses global shortcuts), then `systemctl --user daemon-reload` and `systemctl --user enable --now pamd.service`. It needs PipeWire with `pipewire-pulse` and WirePlumber.
 
 The window needs Qt 6 and Kirigami, so there is no tarball for it. Build it from the source tarball (`cd crates/pam-gui && cargo build --release --locked`), or manage the daemon with `pamctl` alone. The window looks for the service through systemd and never starts a daemon of its own, so the unit above is needed for its Start and Stop buttons.

@@ -4,6 +4,7 @@
 
 use std::pin::Pin;
 
+use ashpd::AppID;
 use ashpd::desktop::{
     CreateSessionOptions, Session,
     global_shortcuts::{
@@ -11,9 +12,32 @@ use ashpd::desktop::{
     },
 };
 use futures_util::{Stream, StreamExt};
+use tokio::sync::OnceCell;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::chord::KeyEvent;
+
+/// The app id the portal knows the daemon by. A desktop file of this name must be installed.
+const APP_ID: &str = "io.github.bevancoleman.PriorityAudioMixer";
+
+/// Tell the portal who we are. A systemd service such as `pamd.service` gives it no app id, and
+/// it refuses global shortcuts without one. This must come before any other portal call, and the
+/// portal takes it once per connection.
+async fn register() {
+    static REGISTERED: OnceCell<()> = OnceCell::const_new();
+    REGISTERED
+        .get_or_init(|| async {
+            let registered = match AppID::try_from(APP_ID) {
+                Ok(id) => ashpd::register_host_app(id).await,
+                Err(e) => Err(e),
+            };
+            // An older portal has no registry and needs none, so carry on either way.
+            if let Err(e) = registered {
+                tracing::warn!("cannot register with the desktop portal as {APP_ID}: {e}");
+            }
+        })
+        .await;
+}
 
 /// The portal could not be used.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -59,6 +83,7 @@ impl PortalSession {
     /// # Errors
     /// [`PortalError`] when there is no portal, it lacks `GlobalShortcuts`, or the user refuses.
     pub async fn connect(bindings: &[(String, String, String)]) -> Result<Self, PortalError> {
+        register().await;
         let gs = GlobalShortcuts::new().await.map_err(err)?;
         let session = gs
             .create_session(CreateSessionOptions::default())

@@ -1,0 +1,8 @@
+# Names the daemon to the desktop portal, which refuses global shortcuts from a program with no
+# app id. It is hidden: the launcher entry is pam-gui.desktop.
+[Desktop Entry]
+Type=Application
+Name=Priority Audio Mixer
+Icon=priority-audio-mixer
+Exec=pamd
+NoDisplay=true

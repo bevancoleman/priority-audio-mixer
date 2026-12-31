@@ -225,7 +225,7 @@ The left column is what the user sees, the middle is the daemon, and the right c
 | KDE integration crates | `cxx-kde-frameworks` | Verified, partial | Covers KCrash, KCoreAddons, KI18n only, from git, marked subject to change. Do not depend on it for core features. |
 | Audio graph | `libpulse-binding` 2.30 (primary, see Decisions) or `pipewire` 0.10.1, behind a `Graph` trait | Verified, risky | The `pipewire` crate has had many breaking releases. Pin the version. Setting node `Props` volume and mute from this crate is **unverified**. |
 | Audio fallback | `libpulse-binding` 2.30 (pipewire-pulse speaks the PulseAudio protocol) | Verified, spike M0.2 confirmed mute and read-back through this path | Per-stream mute works with `pactl set-source-output-mute`, per-stream volume with `set-sink-input-volume`. Implements the same `Graph` trait. |
-| Hotkeys, primary | XDG GlobalShortcuts portal via `ashpd` 0.14 | Verified API, unverified behavior | The API has `receive_activated` and `receive_deactivated`. Whether Plasma delivers key release reliably on the target machine is **unverified**. |
+| Hotkeys, primary | XDG GlobalShortcuts portal via `ashpd` 0.14 | Verified API, unverified behavior | The API has `receive_activated` and `receive_deactivated`. Whether Plasma delivers key release reliably on the target machine is **unverified**. The portal refuses a program with no app id, so the daemon registers as `io.github.bevancoleman.PriorityAudioMixer` (a hidden desktop file of that name is installed). |
 | Hotkeys, fallback | Raw key events from `/dev/input` (evdev), needs the `input` group | Unverified crate choice | Same approach as the guide: `libinput debug-events` is known to work for this. The Rust `evdev` crate (0.13) is the choice. |
 | Mumble control | Run `mumble rpc starttalking` and `stoptalking` as child processes | Verified | Mumble 1.3.0 and later. There is no rpc for whisper or shout, so those stay on Mumble’s own shortcut. |
 | IPC | D-Bus session bus via `zbus` 6 | Assumed | Daemon exports a service. GUI and CLI are clients. |
@@ -282,11 +282,11 @@ Detection only suggests: a found game appears as a "New game found: Star Citizen
 
 ### Window structure
 
-A Kirigami `ApplicationWindow` with a `GlobalDrawer` holding five pages: Now, Apps, Hotkeys, Profiles, Setup check. A header action opens Settings (start at login, notifications, fade times). On a narrow window the drawer collapses to a hamburger menu.
+A Kirigami `ApplicationWindow` with a sidebar (a non-modal drawer) that is always on screen and lists the pages: Mixer (the "Now" page of the mocks below), Speech detection, Ducking, Hotkeys, Settings, and Log when it is turned on. It collapses to icons, and the window remembers that. The pages are never hidden behind a menu button, which people did not find.
 
 ### Log view (optional)
 
-Users sometimes need to see what the daemon is doing behind the scenes (who started speaking, what was ducked, why a hotkey did nothing). It is **off by default and not in the drawer**: it appears only after the user turns on "Show the activity log" in Settings, and then as a sixth page, Log.
+Users sometimes need to see what the daemon is doing behind the scenes (who started speaking, what was ducked, why a hotkey did nothing). It is **off by default and not in the sidebar**: it appears only after the user turns on "Show the activity log" in Settings, and then as a sixth page, Log.
 
 - The daemon keeps the last 1000 log lines in memory (the same lines it writes to the journal, with time, level and text) and serves them over D-Bus: `GetLog(min_level)` for what is already there, and a `LogLine` signal while a client has asked for it with `WatchLog(true)` (a lease like `WatchLevels`, so nothing is sent when no window shows the log). The GUI never reads the journal or the daemon's stderr, so it works the same for a systemd unit and a terminal run.
 - The page is a monospace list that follows the newest line, with a level filter (Info, Warnings, Errors), a search box, Pause scrolling, Copy and Save as file, so a log can be attached to a bug report.

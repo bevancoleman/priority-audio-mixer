@@ -14,7 +14,7 @@ Kirigami.ScrollablePage {
     // Peak level of each chat, 0 to 1, while this page asks the daemon for it.
     readonly property var levels: applicationWindow().levels
 
-    title: "Now"
+    title: "Mixer"
 
     readonly property real cardHeight: Kirigami.Units.gridUnit * 4.5
     readonly property real cardSpacing: Kirigami.Units.smallSpacing * 2
@@ -394,6 +394,14 @@ Kirigami.ScrollablePage {
         // More space between sections than inside one, so a heading reads as belonging to the
         // cards under it.
         spacing: Kirigami.Units.largeSpacing * 2
+
+        // What this page is for, for someone seeing it first.
+        QQC2.Label {
+            Layout.fillWidth: true
+            text: "Who is talking, who can hear you, and what is turned down, as it happens. Drag chats to change their priority."
+            wrapMode: Text.WordWrap
+            color: Qt.alpha(Kirigami.Theme.textColor, 0.7)
+        }
 
         // Off means off: nothing is ducked and no microphone is switched. It is also saved, so
         // it is easy to forget, which is why this is hard to miss.
