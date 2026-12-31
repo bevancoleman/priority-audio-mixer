@@ -90,7 +90,7 @@ Kirigami.ScrollablePage {
             Layout.maximumWidth: Kirigami.Units.gridUnit * 24
             wrapMode: Text.WordWrap
             color: Kirigami.Theme.disabledTextColor
-            text: "Adds a Log page to the menu that lists what the daemon detects and decides, such as who started speaking and what was ducked. Handy when something does not do what you expect."
+            text: "Adds a Log page to the sidebar that lists what the daemon detects and decides, such as who started speaking and what was ducked. Handy when something does not do what you expect."
         }
         ColumnLayout {
             Kirigami.FormData.label: "Ignored programs:"
@@ -101,7 +101,7 @@ Kirigami.ScrollablePage {
                 Layout.maximumWidth: Kirigami.Units.gridUnit * 24
                 wrapMode: Text.WordWrap
                 color: Kirigami.Theme.disabledTextColor
-                text: "None. Use Ignore on a program under “Other apps playing sound” on the Now page to stop it being listed, for example text-to-speech."
+                text: "None. Use Ignore on a program under “Other apps playing sound” on the Mixer page to stop it being listed, for example text-to-speech."
             }
             Repeater {
                 model: page.ignored

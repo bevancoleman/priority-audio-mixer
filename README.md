@@ -4,9 +4,9 @@ Automatic audio ducking for KDE Plasma on CachyOS and Arch. Hold a key to talk t
 
 > **Status: alpha (0.1).** It works end to end, with a Kirigami window, a tray icon, hotkeys and a command line tool. It has been tested mostly against stand-in apps, so expect rough edges with real Discord and Mumble. [The manual test guide](docs/testing.md) lists what has been checked on a real desktop and what has not.
 
-![The Now page while Mumble is speaking: Discord, the game and the music are turned down, and the microphone is on Discord](docs/images/now-talking.png)
+![The Mixer page while Mumble is speaking: Discord, the game and the music are turned down, and the microphone is on Discord](docs/images/now-talking.png)
 
-*The Now page while someone is speaking in Mumble, which ranks above Discord. Discord, the game and the music are turned down, each by its own amount. The screenshots use stand-in apps, not real ones.*
+*The Mixer page while someone is speaking in Mumble, which ranks above Discord. Discord, the game and the music are turned down, each by its own amount. The screenshots use stand-in apps, not real ones.*
 
 ## What it does
 
@@ -76,6 +76,8 @@ sudo pacman -Syu priority-audio-mixer-gui
 systemctl --user enable --now pamd.service
 ```
 
+You can also start it from the window: **Start it** on the Mixer page's warning, **Start** on the Settings page, or **Start the background service** in the tray icon's menu. These start it only until you log out, so run `enable` as above to have it start at every login.
+
 New releases arrive with your normal `pacman -Syu`. Open **Priority Audio Mixer** from the application menu (or run `pam-gui`); the first time, it walks you through setup. **[Installing](docs/install.md)** has how to verify, upgrade, uninstall and build the packages yourself, and what to do on other distributions.
 
 ## Documentation
@@ -89,6 +91,8 @@ New releases arrive with your normal `pacman -Syu`. Open **Priority Audio Mixer*
 - [Packaging](docs/packaging.md): how the Arch packages and the pacman repository are made.
 
 ## A quick look around
+
+The pages are listed in a sidebar on the left, which **Collapse** shrinks to icons. **Mixer** is the live view shown above.
 
 | | |
 | --- | --- |
