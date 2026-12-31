@@ -1,74 +1,59 @@
 # Packaging for Arch and CachyOS
 
-To install from a release without the AUR, see [install.md](install.md).
+To install, see [install.md](install.md). This page is about how the packages are built and published.
 
-The release workflow already builds both packages (`priority-audio-mixer`, the daemon and
-`pamctl`, and `priority-audio-mixer-gui`, the window) from the tagged source, attests them, and
-attaches them to the GitHub release with a `PKGBUILD` and `.SRCINFO`. This page is about getting
-the same `PKGBUILD` onto the AUR, so that `paru -S priority-audio-mixer-gui` works on Arch and
-CachyOS (CachyOS ships `paru` and `yay`).
+Each release, the release workflow:
 
-The `PKGBUILD` in the repo has `sha256sums=('SKIP')`, which the AUR does not want for a release
-tarball. The release workflow fills in the real checksum (`updpkgsums`). So push the one from
-the release, or let the `aur` job do it.
+1. Builds both packages (`priority-audio-mixer`, the daemon and `pamctl`, and
+   `priority-audio-mixer-gui`, the window) from the tagged source with `packaging/arch/PKGBUILD`,
+   attests them, and attaches them to the GitHub release.
+2. Calls `.github/workflows/pacman-repo.yml`, which downloads those packages, checks their
+   attestations, signs them, and publishes them as a pacman repository.
 
-## One-off setup
+The `PKGBUILD` in the repo has `sha256sums=('SKIP')`. The release workflow fills in the real
+checksum (`updpkgsums`), so the `PKGBUILD` attached to a release has it.
 
-1. Make an account at <https://aur.archlinux.org>.
-2. Make a key used only for the AUR, and add its public half under *My Account → SSH Public Key*:
+## The pacman repository
+
+The repository is the set of assets on one fixed GitHub release, tagged `pacman-repo`, which the
+workflow creates the first time. Its URL never changes. It holds the packages, their signatures,
+and the database (`priority-audio-mixer.db` and `.files`) built by `scripts/pacman-repo.sh`. The
+database lists only the newest version. Older package files stay as assets and can be deleted.
+
+While assets are being replaced, a `pacman -Sy` can fail for a few seconds. Trying again fixes it.
+
+## One-off setup: the signing key
+
+Until this is done the `pacman-repo` job fails, and nothing unsigned is ever published.
+
+1. Make the key. This needs `gpg` and a logged-in `gh`, and takes a path outside the repository
+   for a copy of the private key:
    ```sh
-   ssh-keygen -t ed25519 -f ~/.ssh/aur -C "aur"
-   cat ~/.ssh/aur.pub
+   scripts/pacman-signing-key.sh ~/pam-signing-key.asc
    ```
-3. Check the package in a clean chroot before the first push (`devtools` provides `pkgctl`):
+   It sets the `PACMAN_SIGNING_KEY` Actions secret and writes the public key to
+   `packaging/pacman/priority-audio-mixer.asc`.
+2. Move the private key copy somewhere safe, such as a password manager. It has no passphrase.
+3. Commit the public key and merge it.
+4. To publish a release that already exists, without waiting for the next one:
    ```sh
-   tag=$(gh release list --limit 1 --json tagName --jq '.[0].tagName')
-   gh release download "$tag" -p PKGBUILD -p .SRCINFO -p priority-audio-mixer.install -D /tmp/pam-aur
-   cd /tmp/pam-aur && pkgctl build        # or: makepkg -si
-   namcap PKGBUILD *.pkg.tar.zst           # from the `namcap` package
+   gh workflow run pacman-repo.yml -f tag=v0.1.5
    ```
-4. Push the first version. The AUR creates the repository on the first push, and the branch must
-   be `master`:
-   ```sh
-   git clone ssh://aur@aur.archlinux.org/priority-audio-mixer.git
-   cd priority-audio-mixer
-   cp /tmp/pam-aur/PKGBUILD /tmp/pam-aur/.SRCINFO /tmp/pam-aur/priority-audio-mixer.install .
-   # Add your name and email to the "# Maintainer:" line first.
-   git add PKGBUILD .SRCINFO priority-audio-mixer.install
-   git commit -m "Initial import"
-   git push origin HEAD:master
-   ```
-   One repository serves both packages: the AUR shows a page for `priority-audio-mixer` and one
-   for `priority-audio-mixer-gui`.
 
-## Automatic updates on each release
+The same command republishes after a failed run. Naming an older tag rolls the repository back to
+it, though `pacman -Syu` does not downgrade anyone who already has the newer one.
 
-After that, the `aur` job in `.github/workflows/release.yml` pushes every new release. It stays
-off until you turn it on:
+If the key is lost or leaks, make a new one (delete the old public key file first). Every user then
+has to trust the new key, as in [install.md](install.md).
 
-```sh
-gh secret set AUR_SSH_PRIVATE_KEY < ~/.ssh/aur          # the private key from step 2
-gh variable set AUR_COMMIT_NAME  --body "Your Name"     # shown in the AUR's public history
-gh variable set AUR_COMMIT_EMAIL --body "you@example.com"
-gh variable set AUR_PUBLISH      --body true
-```
+## Notes
 
-The commit name and email are public on the AUR, so they are variables you set, not values in the
-repository. The job runs only after the package has built in the `arch-package` job, so a release
-that does not build is never pushed. To pause publishing, set `AUR_PUBLISH` to anything else.
-
-## After it is on the AUR
-
-- Update the README's Install section (it says "An AUR package is planned").
-- To get it into CachyOS's own repositories (not needed for `paru -S` to work), file a package
-  request with a link to the AUR page: <https://wiki.cachyos.org/support/submitting_package_requests>.
-  CachyOS decides whether to take it.
 - The package installs the daemon's systemd user unit (`/usr/lib/systemd/user/pamd.service`) but
   does not enable it: Arch packages do not turn services on, and a package cannot do it for each
   user. So after installing, a person starts it once with
-  `systemctl --user enable --now pamd.service`, and `priority-audio-mixer.install` prints that
-  after `pacman -S` and after a build from the AUR. Pressing **Start** in the window also starts
-  it, until the next login. Reading keys from the keyboard (when the desktop portal cannot be
-  used) needs membership of the `input` group.
-- The `.install` file travels with the `PKGBUILD`: it is a release asset, and the `aur` job pushes
-  it to the AUR repository with `assets:`.
+  `systemctl --user enable --now pamd.service`, and `priority-audio-mixer.install` prints that.
+  Pressing **Start** in the window also starts it, until the next login. Reading keys from the
+  keyboard (when the desktop portal cannot be used) needs membership of the `input` group.
+- To get it into CachyOS's own repositories, file a
+  [package request](https://wiki.cachyos.org/support/submitting_package_requests). CachyOS
+  decides whether to take it.

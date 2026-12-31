@@ -91,6 +91,12 @@ jobs:
           chown -R builder /build
           su builder -c 'cd /build && makepkg -f --noconfirm --nodeps --skipchecksums'
           namcap /build/PKGBUILD /build/*.pkg.tar.zst || true
+      - name: Build a pacman repository from them, signed with a throwaway key
+        run: |
+          export GNUPGHOME="$(mktemp -d)"
+          gpg --batch --passphrase '' --quick-generate-key 'CI' ed25519 sign never
+          scripts/pacman-repo.sh /build /tmp/repo
+          gpg --verify /tmp/repo/priority-audio-mixer.db.sig /tmp/repo/priority-audio-mixer.db
 
   gui:
     # The Kirigami GUI needs Qt and KDE's Kirigami, so it is built in Arch like the package is.
