@@ -55,7 +55,8 @@ jobs:
             echo "::error::No signing key. Run scripts/pacman-signing-key.sh (docs/packaging.md)."
             exit 1
           fi
-          export GNUPGHOME="$(mktemp -d)"
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
           gpg --batch --import <<<"$PACMAN_SIGNING_KEY"
           fingerprint() { awk -F: '$1 == "fpr" { print $10; exit }'; }
           secret=$(gpg --with-colons --list-secret-keys | fingerprint)

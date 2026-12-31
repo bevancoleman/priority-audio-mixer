@@ -93,7 +93,8 @@ jobs:
           namcap /build/PKGBUILD /build/*.pkg.tar.zst || true
       - name: Build a pacman repository from them, signed with a throwaway key
         run: |
-          export GNUPGHOME="$(mktemp -d)"
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
           gpg --batch --passphrase '' --quick-generate-key 'CI' ed25519 sign never
           scripts/pacman-repo.sh /build /tmp/repo
           gpg --verify /tmp/repo/priority-audio-mixer.db.sig /tmp/repo/priority-audio-mixer.db

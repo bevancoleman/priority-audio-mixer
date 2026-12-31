@@ -6,7 +6,7 @@ audio server with a throw-away null sink (`cargo test --workspace`, and
 is for the parts only a person at the keyboard can check: real Mumble and Discord, real keys,
 real devices.
 
-Nothing here needs a GUI yet. The daemon is configured by a file and reports in its log.
+Most of it can be done with the daemon alone, which is configured by a file and reports in its log.
 
 ## Setup
 
@@ -25,7 +25,8 @@ Edit `~/.config/priority-audio-mixer/config.toml` first:
 - Set the **game** rule to your game's process name (`ps -e | less`), or leave it and ignore the
   game rows below.
 - Set the **music** rule to a player you have (`vlc`, `spotify`, or `firefox` for a browser tab).
-- The Mumble rule matches on the stream name `Mumble`. The Discord rule is a guess until M0.7.
+- The Mumble rule matches on the stream name `Mumble`, and the Discord rule on its program name and
+  voice streams ([chat-setup.md](chat-setup.md#how-the-app-tells-your-chats-apart)).
 
 **Heads up about the default target.** The default config sends your microphone to Discord
 (`default_target = "discord"`). While a Discord call is active and matched, **Mumble's
@@ -80,7 +81,7 @@ about, with the log.
 | T3 | Make a short click or tap the desk near the mic. | No ducking (spike E6: clicks under 150 ms are ignored). |
 | T4 | While music is ducked, move the music app's volume slider in Plasma. | The new slider value becomes the base. When the speech ends music returns to **that** value, not the old one (E3). |
 | T5 | Play music at 50% in its own volume control, then talk. | Ducks to 20% **of 50%** (10% of full), and returns to 50% (base volume is remembered). |
-| T6 | Two chats at once (Mumble loopback and a Discord call), if you can. | The higher-priority chat (Mumble in `ops`) stays full, Discord drops to 35%, music and game drop to the deeper level (E1). |
+| T6 | Two chats at once (Mumble loopback and a Discord call), if you can. | The higher-priority chat (Mumble in `ops`) stays full, Discord drops to 75%, music and game drop to the deeper level (E1). |
 
 **If typing or room noise ducks your audio**, tune the speech detector in the profile
 . The log shows the level that started each speech:
@@ -119,7 +120,7 @@ the daemon does not call rpc).
 | --- | --- | --- |
 | T14 | Start the daemon and watch for `hotkeys registered`. Plasma may show a shortcut dialog the first time: accept it. | `portal=[...F9...]`, and `evdev=[...F10...]` once the whisper hotkey has F10, and `keyboards=` is 1 or more. |
 | T15 | Hold F9 (Mumble in Push To Talk). | Log: `talk target is now mumble`. Mumble shows you transmitting (the talk icon lights, and a second client or the server log sees you). Release: it stops. |
-| T16 | Hold F9 with a Discord call active (this needs the Discord microphone stream to match the rule, see M0.7: if it does not match, nothing is muted). | Discord's **microphone** is muted while held (check in Discord, or `pactl list source-outputs`) and unmuted on release. The log shows both. |
+| T16 | Hold F9 with a Discord call active (this needs the Discord microphone stream to match the rule: if it does not match, nothing is muted). | Discord's **microphone** is muted while held (check in Discord, or `pactl list source-outputs`) and unmuted on release. The log shows both. |
 | T17 | Hold F9 with Mumble **not** running. | Log: `mumble is not running`. Discord is **not** muted (you keep a working microphone) (D2). |
 | T18 | Set Mumble's Mute Self to F10 if it is not already. Tap F10 with the daemon running. | Mumble's mute still flips **and** the daemon logs the target change. Both see the key (M0.5, evdev route). |
 | T19 | Hold F9 and F10 together, release F9. | The microphone stays routed to Mumble until F10 is also released (D4). |
@@ -283,21 +284,8 @@ cd crates/pam-gui && cargo test --locked -- --ignored the_real_user_unit
 
 ### Things that do not work yet (do not report these)
 
-- The GUI, the tray icon and notifications.
-- Profile switching from a hotkey works, but there is no key bound to it by default.
-- Discord match rules are unverified (M0.7).
-- Setup checks S10, S11 and S13 (the rest work: see `pamctl check`).
-
-### When you have a Discord call: M0.7
-
-Join a call, play a sound, and run:
-
-```
-python3 spikes/m07-streams/m07.py
-```
-
-Paste the output. It shows the exact stream properties Discord uses, so the default Discord rule
-can be made right.
+- Setup checks S10 (read-back) and S11 (stuck state) are not built.
+- No profile-switching hotkey has a key bound by default.
 
 ## Reporting a problem
 
