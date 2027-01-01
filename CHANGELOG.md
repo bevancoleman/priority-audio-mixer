@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.9](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.8...v0.1.9) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** upgrade zbus for RUSTSEC-2026-0752 ([#133](https://github.com/bevancoleman/priority-audio-mixer/issues/133)) ([afbee35](https://github.com/bevancoleman/priority-audio-mixer/commit/afbee3522a941aed8541187399d699aad8dd3c82))
+* volume sliders lag behind the drag ([#131](https://github.com/bevancoleman/priority-audio-mixer/issues/131)) ([ff4d643](https://github.com/bevancoleman/priority-audio-mixer/commit/ff4d643f08cadd8285996bfb4b39b61c35192e20))
+
 ## [0.1.8](https://github.com/bevancoleman/priority-audio-mixer/compare/v0.1.7...v0.1.8) (2026-12-31)
 
 
