@@ -21,7 +21,7 @@ env:
 
 # Jobs run in three stages, and a stage starts only if the one before it passed:
 # quick checks (fmt, quality, duplication), then unit tests and lint, then integration
-# (package, gui-integration), which is always last.
+# (package, gui-integration, pipewire), which is always last.
 jobs:
   fmt:
     runs-on: ubuntu-latest
@@ -251,6 +251,22 @@ jobs:
             timeout 60 dbus-run-session -- ./pam-gui --page "$page" --quit-after-ms 2000
           done
 
+  pipewire:
+    # The daemon and its PipeWire backend against a real, private audio server. Integration
+    # tests, so they come last.
+    needs: [clippy, test, doc, deny, gui]
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm git cargo clang libpulse pipewire pipewire-pulse pipewire-audio wireplumber dbus
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: scripts/pipewire-tests.sh
+
   quality:
     # Spelling, unused dependencies, shell scripts and the workflows themselves.
     runs-on: ubuntu-latest
@@ -364,7 +380,7 @@ jobs:
   ci-success:
     # The single required status check. Fails if any job failed or was cancelled.
     if: always()
-    needs: [fmt, quality, duplication, clippy, test, doc, deny, gui, changes, pkgbuild, gui-integration]
+    needs: [fmt, quality, duplication, clippy, test, doc, deny, gui, changes, pkgbuild, gui-integration, pipewire]
     runs-on: ubuntu-latest
     steps:
       - run: |

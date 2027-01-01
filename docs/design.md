@@ -711,7 +711,7 @@ Status at 2026-12-20: M0.2, M0.3 and M0.6 pass (M0.2 and M0.6 on synthetic strea
   checks `target_gain` (a gain is full or its role's duck level, the top chat is never ducked, an app left alone is never
   ducked, an extra trigger never raises a gain, game and media never trigger). Run more cases with `PROPTEST_CASES=20000 cargo test --release -p pam-runtime proptests`.
   A failing case is saved under `proptest-regressions/` and should be committed.
-- **Integration tests** with virtual null sinks and a headless PipeWire in a container, to cover real node churn. Stream add and remove are driven by `pw-cat` or small test clients.
+- **Integration tests** with virtual null sinks and a headless PipeWire in a container, to cover real node churn. Stream add and remove are driven by `pw-cat` or small test clients. They run last in CI; the one that opens a real microphone is run by hand. A failure there means a unit test is missing.
 - **Fault injection:** kill the daemon, restart PipeWire, drop the D-Bus connection, and confirm the recovery rows C1 to C4.
 - **GUI tests** using Qt Quick's test tools against a mock daemon service on a private session bus.
 - **Manual checklist** with Discord and Mumble on a real CachyOS machine, run before each release.
@@ -791,7 +791,7 @@ Crates are added when their milestone starts, not before. The first commit has `
 
 1. Quick checks: `fmt`, `quality`, `duplication`.
 2. Unit tests and lint: `clippy`, `test`, `doc`, `deny`, `gui` (QML tests first, then the window and the daemon's tests on Arch).
-3. Integration, always last: `pkgbuild` (builds the Arch package and a signed repository) and `gui-integration` (opens every page of the built window). A failing integration test points at a gap in the unit tests, so it gets a unit test as well as a fix.
+3. Integration, always last: `pkgbuild` (builds the Arch package and a signed repository), `gui-integration` (opens every page of the built window) and `pipewire` (the daemon and its backend against a private audio server, `scripts/pipewire-tests.sh`). A failing integration test points at a gap in the unit tests, so it gets a unit test as well as a fix.
 
 `ci-success` aggregates them and is the single required check. `pkgbuild` runs on a pull request only when packaging, dependency, build-script or workflow files change; it skips the package's tests, which stage 2 ran. The coverage jobs run on `main` only. Caches are saved only from `main`, so they fit the repository limit. `deny.yml` checks advisories daily. Jobs run on `ubuntu-latest`, and the Arch jobs in an `archlinux` container.
 
