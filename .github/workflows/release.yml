@@ -75,7 +75,11 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev
+        with:
+          # Only main saves: a cache per pull request overflows the repository's 10 GB and
+          # evicts the ones everything else restores from.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: sudo apt-get install -y --no-install-recommends libpulse-dev || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev; }
       - name: Build
         run: cargo build --workspace --release --locked
       - name: Package
@@ -112,11 +116,12 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
+      # Without the package's tests: CI ran them on the commit being released.
       - name: Build with makepkg from the released source tarball
         run: |
           useradd -m builder
           cp -a packaging/arch /build && chown -R builder /build
-          su builder -c 'cd /build && updpkgsums && makepkg -f --noconfirm --nodeps'
+          su builder -c 'cd /build && updpkgsums && makepkg -f --noconfirm --nodeps --nocheck'
       - name: Checksums of the packages
         # The tarballs have SHA256SUMS (the binaries job). The packages get their own file, so the
         # two jobs never write the same one.
