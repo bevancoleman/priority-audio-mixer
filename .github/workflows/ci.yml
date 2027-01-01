@@ -38,6 +38,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev
       - run: rustup toolchain install stable --profile minimal --component clippy --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Only main saves: a cache per pull request overflows the repository's 10 GB and
+          # evicts the ones everything else restores from.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --locked
 
   test:
@@ -49,6 +53,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Only main saves: a cache per pull request overflows the repository's 10 GB and
+          # evicts the ones everything else restores from.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --workspace --locked
 
   doc:
@@ -60,6 +68,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Only main saves: a cache per pull request overflows the repository's 10 GB and
+          # evicts the ones everything else restores from.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo doc --workspace --no-deps --locked
 
   deny:
@@ -70,8 +82,32 @@ jobs:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
+  changes:
+    # Whether a pull request touches anything that could break the package but not the other
+    # jobs. Building it is the slowest job by far. Pushes to main always build it.
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      package: ${{ steps.files.outputs.package }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          package=true
+          if [[ -n "$PR" ]]; then
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
+            pattern='^(packaging/|scripts/pacman-repo\.sh$|\.github/workflows/|LICENSE|README\.md$)|(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml)$|\.qrc$'
+            grep -qE "$pattern" <<<"$files" || package=false
+          fi
+          echo "package=$package" | tee -a "$GITHUB_OUTPUT"
+
   pkgbuild:
     # Builds the Arch package in a clean Arch container, as CachyOS users will.
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
@@ -79,6 +115,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Without the package's tests: the `test` and `gui` jobs run them.
       - name: Build package from the checked-out tree
         run: |
           useradd -m builder
@@ -89,7 +126,7 @@ jobs:
               --transform "s,^\.,priority-audio-mixer-${pkgver}," \
               -czf "/build/priority-audio-mixer-${pkgver}.tar.gz" .
           chown -R builder /build
-          su builder -c 'cd /build && makepkg -f --noconfirm --nodeps --skipchecksums'
+          su builder -c 'cd /build && makepkg -f --noconfirm --nodeps --skipchecksums --nocheck'
           namcap /build/PKGBUILD /build/*.pkg.tar.zst || true
       - name: Build a pacman repository from them, signed with a throwaway key
         run: |
@@ -110,6 +147,9 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # Only main saves: a cache per pull request overflows the repository's 10 GB and
+          # evicts the ones everything else restores from.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: crates/pam-gui
       - name: Format, lint and build
         working-directory: crates/pam-gui
@@ -199,6 +239,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Only main saves: a cache per pull request overflows the repository's 10 GB and
+          # evicts the ones everything else restores from.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-llvm-cov
@@ -227,6 +271,9 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # Only main saves: a cache per pull request overflows the repository's 10 GB and
+          # evicts the ones everything else restores from.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: crates/pam-gui
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
@@ -250,7 +297,7 @@ jobs:
   ci-success:
     # The single required status check. Fails if any job failed or was cancelled.
     if: always()
-    needs: [fmt, clippy, test, doc, deny, pkgbuild, gui, quality, duplication]
+    needs: [fmt, clippy, test, doc, deny, changes, pkgbuild, gui, quality, duplication]
     runs-on: ubuntu-latest
     steps:
       - run: |
