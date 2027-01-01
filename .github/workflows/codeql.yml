@@ -1,13 +1,10 @@
 name: CodeQL
 
 on:
-  # On a PR only when something CodeQL reads changed: it analyses Rust and the workflow files, not
-  # the QML, docs or test notes. Main and the weekly run still cover everything.
+  # On a PR only the workflow files are scanned, when they change. The Rust scan takes several
+  # minutes, so it runs on main and weekly.
   pull_request:
     paths:
-      - "**.rs"
-      - "**/Cargo.toml"
-      - "**/Cargo.lock"
       - ".github/workflows/**"
   push:
     branches: [main]
@@ -26,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [rust, actions]
+        language: ${{ fromJSON(github.event_name == 'pull_request' && '["actions"]' || '["rust", "actions"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
