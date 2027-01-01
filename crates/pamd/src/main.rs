@@ -283,8 +283,8 @@ async fn run<G: Graph>(
             }
             Some(request) = ch.requests.recv() => {
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                recheck |= request.affects_checks();
                 daemon.request(request, ms);
-                recheck = true;
             }
             Some(event) = ch.hotkeys.recv() => {
                 let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
