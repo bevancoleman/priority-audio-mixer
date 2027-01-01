@@ -791,7 +791,7 @@ Crates are added when their milestone starts, not before. The first commit has `
 
 1. Quick checks: `fmt`, `quality`, `duplication`.
 2. Unit tests and lint: `clippy`, `test`, `doc`, `deny`, `gui` (QML tests first, then the window and the daemon's tests on Arch).
-3. Integration, always last: `pkgbuild` (builds the Arch package and a signed repository) `gui-integration` (opens every page of the built window) and `pipewire` (the daemon and its backend against a private audio server, `scripts/pipewire-tests.sh`). A failing integration test points at a gap in the unit tests, so it gets a unit test as well as a fix.
+3. Integration, always last: `pkgbuild` (builds the Arch package and a signed repository), `gui-integration` (opens every page of the built window) and `pipewire` (the daemon and its backend against a private audio server, `scripts/pipewire-tests.sh`). A failing integration test points at a gap in the unit tests, so it gets a unit test as well as a fix.
 
 `ci-success` aggregates them and is the single required check. `pkgbuild` runs on a pull request only when packaging, dependency, build-script or workflow files change; it skips the package's tests, which stage 2 ran. The coverage jobs run on `main` only. Caches are saved only from `main`, so they fit the repository limit. `deny.yml` checks advisories daily. Jobs run on `ubuntu-latest`, and the Arch jobs in an `archlinux` container.
 
