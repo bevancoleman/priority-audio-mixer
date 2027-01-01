@@ -19,6 +19,9 @@ env:
   RUSTFLAGS: -D warnings
   RUSTDOCFLAGS: -D warnings
 
+# Jobs run in three stages, and a stage starts only if the one before it passed:
+# quick checks (fmt, quality, duplication), then unit tests and lint, then integration
+# (package, gui-integration), which is always last.
 jobs:
   fmt:
     runs-on: ubuntu-latest
@@ -30,12 +33,14 @@ jobs:
       - run: cargo fmt --all --check
 
   clippy:
+    needs: [fmt, quality, duplication]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev
+      # Without `apt-get update` first: it takes a minute or more when the mirror is slow.
+      - run: sudo apt-get install -y --no-install-recommends libpulse-dev || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev; }
       - run: rustup toolchain install stable --profile minimal --component clippy --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -45,12 +50,14 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked
 
   test:
+    needs: [fmt, quality, duplication]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev
+      # Without `apt-get update` first: it takes a minute or more when the mirror is slow.
+      - run: sudo apt-get install -y --no-install-recommends libpulse-dev || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev; }
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -60,12 +67,14 @@ jobs:
       - run: cargo test --workspace --locked
 
   doc:
+    needs: [fmt, quality, duplication]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev
+      # Without `apt-get update` first: it takes a minute or more when the mirror is slow.
+      - run: sudo apt-get install -y --no-install-recommends libpulse-dev || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev; }
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -75,6 +84,7 @@ jobs:
       - run: cargo doc --workspace --no-deps --locked
 
   deny:
+    needs: [fmt, quality, duplication]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,7 +116,7 @@ jobs:
 
   pkgbuild:
     # Builds the Arch package in a clean Arch container, as CachyOS users will.
-    needs: changes
+    needs: [changes, clippy, test, doc, deny, gui]
     if: needs.changes.outputs.package == 'true'
     runs-on: ubuntu-latest
     container: archlinux:base-devel
@@ -115,6 +125,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: What the build cache depends on
+        id: key
+        run: |
+          versions="$(pacman -Q rust qt6-base qt6-declarative | tr ' \n' '-_')"
+          pkgver=$(sed -n 's/^pkgver=\([^ ]*\).*/\1/p' packaging/arch/PKGBUILD)
+          echo "key=pkgbuild-${pkgver}-${versions}${{ hashFiles('Cargo.lock', 'crates/pam-gui/Cargo.lock') }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: |
+            /cache/target
+            /cache/gui-target
+            /cache/cargo
+          key: ${{ steps.key.outputs.key }}
       # Without the package's tests: the `test` and `gui` jobs run them.
       - name: Build package from the checked-out tree
         run: |
@@ -126,8 +150,16 @@ jobs:
               --transform "s,^\.,priority-audio-mixer-${pkgver}," \
               -czf "/build/priority-audio-mixer-${pkgver}.tar.gz" .
           chown -R builder /build
-          su builder -c 'cd /build && makepkg -f --noconfirm --nodeps --skipchecksums --nocheck'
+          # Restored build output of the dependencies, if the cache step found any.
+          src=/build/src/priority-audio-mixer-${pkgver}
+          mkdir -p /cache/target /cache/gui-target /cache/cargo "$src/crates/pam-gui"
+          mv /cache/target "$src/target"
+          mv /cache/gui-target "$src/crates/pam-gui/target"
+          chown -R builder /build /cache/cargo
+          su builder -c 'export CARGO_HOME=/cache/cargo; cd /build && makepkg -f --noconfirm --nodeps --skipchecksums --nocheck'
           namcap /build/PKGBUILD /build/*.pkg.tar.zst || true
+          mv "$src/target" /cache/target
+          mv "$src/crates/pam-gui/target" /cache/gui-target
       - name: Build a pacman repository from them, signed with a throwaway key
         run: |
           GNUPGHOME=$(mktemp -d)
@@ -135,9 +167,18 @@ jobs:
           gpg --batch --passphrase '' --quick-generate-key 'CI' ed25519 sign never
           scripts/pacman-repo.sh /build /tmp/repo
           gpg --verify /tmp/repo/priority-audio-mixer.db.sig /tmp/repo/priority-audio-mixer.db
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            /cache/target
+            /cache/gui-target
+            /cache/cargo
+          key: ${{ steps.key.outputs.key }}
 
   gui:
     # The Kirigami GUI needs Qt and KDE's Kirigami, so it is built in Arch like the package is.
+    needs: [fmt, quality, duplication]
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
@@ -150,7 +191,14 @@ jobs:
           # Only main saves: a cache per pull request overflows the repository's 10 GB and
           # evicts the ones everything else restores from.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: crates/pam-gui
+          workspaces: |
+            crates/pam-gui
+            .
+      - name: QML unit tests
+        # Qt's own test runner, offscreen, with a mock in place of the Rust backend. See
+        # tests/qml/run.sh. Needs no build of the app.
+        working-directory: crates/pam-gui
+        run: tests/qml/run.sh
       - name: Format, lint and build
         working-directory: crates/pam-gui
         run: |
@@ -170,13 +218,26 @@ jobs:
           modules=$(find target/debug/build -type d -name qml_modules -path '*qt-build-utils*' | head -1)
           /usr/lib/qt6/bin/qmllint -I /usr/lib/qt6/qml -I "$modules" --max-warnings 0 \
             --unqualified disable --missing-property disable --import disable qml/*.qml
-      - name: QML unit tests
-        # Qt's own test runner, offscreen, with a mock in place of the Rust backend. See
-        # tests/qml/run.sh. Needs no build of the app.
-        working-directory: crates/pam-gui
-        run: tests/qml/run.sh
+      # The daemon's tests again, on Arch: the package builds skip them.
+      - name: Daemon tests
+        run: cargo test --workspace --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pam-gui-debug
+          path: crates/pam-gui/target/debug/pam-gui
+          retention-days: 1
+
+  gui-integration:
+    # The built window, opened for real on every page. An integration test, so it comes last.
+    needs: [clippy, test, doc, deny, gui]
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm qt6-base qt6-declarative qt6-svg kirigami qqc2-desktop-style libpulse dbus ttf-dejavu
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pam-gui-debug
       - name: Open every page with no daemon and with warnings fatal
-        working-directory: crates/pam-gui
         env:
           QT_QPA_PLATFORM: offscreen
           QT_FATAL_WARNINGS: "1"
@@ -184,9 +245,10 @@ jobs:
           # It is about the machine, not the window, so it is the one warning allowed.
           QT_LOGGING_RULES: "kf.iconthemes.warning=false"
         run: |
+          chmod +x pam-gui
           export XDG_CONFIG_HOME="$RUNNER_TEMP/config"
           for page in now log speech ducking hotkeys setup settings; do
-            timeout 60 dbus-run-session -- ./target/debug/pam-gui --page "$page" --quit-after-ms 2000
+            timeout 60 dbus-run-session -- ./pam-gui --page "$page" --quit-after-ms 2000
           done
 
   quality:
@@ -231,12 +293,15 @@ jobs:
   coverage:
     # How much of the code the tests run. A report, not a gate.
     runs-on: ubuntu-latest
+    # Only on main: nothing waits on it.
+    if: github.event_name != 'pull_request'
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev
+      # Without `apt-get update` first: it takes a minute or more when the mirror is slow.
+      - run: sudo apt-get install -y --no-install-recommends libpulse-dev || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev; }
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -262,6 +327,8 @@ jobs:
     # Arch like the `gui` job. Arch has no rustup, so the measuring tools come from its `llvm`
     # package instead of a rustup component. A report, not a gate.
     runs-on: ubuntu-latest
+    # Only on main: nothing waits on it.
+    if: github.event_name != 'pull_request'
     continue-on-error: true
     container: archlinux:base-devel
     steps:
@@ -297,7 +364,7 @@ jobs:
   ci-success:
     # The single required status check. Fails if any job failed or was cancelled.
     if: always()
-    needs: [fmt, clippy, test, doc, deny, changes, pkgbuild, gui, quality, duplication]
+    needs: [fmt, quality, duplication, clippy, test, doc, deny, gui, changes, pkgbuild, gui-integration]
     runs-on: ubuntu-latest
     steps:
       - run: |

@@ -782,12 +782,18 @@ Crates are added when their milestone starts, not before. The first commit has `
 - **Dependabot** watches `cargo` and `github-actions`, weekly, grouped. Security updates are on.
 - Patch and minor updates auto-merge once CI passes. Major updates need a human. `cxx-qt*` and `pipewire` crates are excluded from auto-merge because they break between minor releases.
 - **GitHub Actions are pinned to full commit SHAs** with the version in a comment. Dependabot keeps them current. Workflow permissions default to read-only and are widened per job.
-- `cargo-deny` checks advisories, licenses (allow-list compatible with `MIT OR Apache-2.0`), bans and sources on every PR and weekly.
+- `cargo-deny` checks advisories, licenses (allow-list compatible with `MIT OR Apache-2.0`), bans and sources on every PR and daily.
 - CodeQL scans workflow files on pull requests and on `main`, and Rust on `main` and weekly (not `spikes/`). Secret scanning and push protection are on. Vulnerability reports go through GitHub private reporting (`SECURITY.md`).
 
 ### CI
 
-One workflow, `ci.yml`, on pull requests and pushes to `main`: `fmt`, `clippy`, `test`, `doc`, `deny`, and a `ci-success` job that aggregates them (the single required check). Caching via `rust-cache`, saved only from `main` so the caches fit the repository limit. Jobs run on `ubuntu-latest`. Arch-specific jobs (PKGBUILD build) run in an `archlinux` container. The PKGBUILD job, much the slowest, runs on a pull request only when packaging, dependency, build-script or workflow files change, and skips the package's tests, which `test` and `gui` already run.
+`ci.yml` runs on pull requests and pushes to `main`, in three stages. A stage starts only if the one before it passed, so failures show early:
+
+1. Quick checks: `fmt`, `quality`, `duplication`.
+2. Unit tests and lint: `clippy`, `test`, `doc`, `deny`, `gui` (QML tests first, then the window and the daemon's tests on Arch).
+3. Integration, always last: `pkgbuild` (builds the Arch package and a signed repository) and `gui-integration` (opens every page of the built window). A failing integration test points at a gap in the unit tests, so it gets a unit test as well as a fix.
+
+`ci-success` aggregates them and is the single required check. `pkgbuild` runs on a pull request only when packaging, dependency, build-script or workflow files change; it skips the package's tests, which stage 2 ran. The coverage jobs run on `main` only. Caches are saved only from `main`, so they fit the repository limit. `deny.yml` checks advisories daily. Jobs run on `ubuntu-latest`, and the Arch jobs in an `archlinux` container.
 
 ### Release pipeline
 

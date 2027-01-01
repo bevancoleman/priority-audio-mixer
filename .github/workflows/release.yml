@@ -79,7 +79,7 @@ jobs:
           # Only main saves: a cache per pull request overflows the repository's 10 GB and
           # evicts the ones everything else restores from.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev
+      - run: sudo apt-get install -y --no-install-recommends libpulse-dev || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev; }
       - name: Build
         run: cargo build --workspace --release --locked
       - name: Package
