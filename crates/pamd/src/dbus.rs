@@ -91,6 +91,26 @@ pub enum Request {
     WatchLog(bool, oneshot::Sender<()>),
 }
 
+impl Request {
+    /// Whether the setup checks could come out differently after this request, so they should be
+    /// run again. Not for reading, watching or moving a volume: the checks open every input
+    /// device, which holds the daemon up for a couple of hundred milliseconds, and the window
+    /// asks for the status four times a second and sends a volume for every step of a drag.
+    #[must_use]
+    pub const fn affects_checks(&self) -> bool {
+        !matches!(
+            self,
+            Self::GetState(..)
+                | Self::GetConfig(..)
+                | Self::GetFindings(..)
+                | Self::GetLog(..)
+                | Self::WatchLevels(..)
+                | Self::WatchLog(..)
+                | Self::SetVolume(..)
+        )
+    }
+}
+
 /// The few values that are D-Bus properties. Clients cache properties and learn of changes from
 /// `PropertiesChanged`, so the daemon publishes them as they change.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -529,6 +549,16 @@ pub async fn serve(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reading_and_moving_a_volume_do_not_run_the_checks_again() {
+        use super::*;
+        let text = || oneshot::channel().0;
+        assert!(!Request::GetState(text()).affects_checks());
+        let volume = Request::SetVolume("game".into(), 0.5, oneshot::channel().0);
+        assert!(!volume.affects_checks());
+        assert!(Request::RunChecks(oneshot::channel().0).affects_checks());
+    }
+
     use std::{
         io::{BufRead, BufReader},
         process::{Child, Command, Stdio},
